@@ -155,6 +155,44 @@ sig = Ed25519_Sign( sk_sign, signing_input )    // base64url，无填充
 | `familytree/channel/v1` | 同步频道派生（§9.1） |
 | `familytree/envelope/v1` | relay 信封加密（§9.2） |
 | `familytree/media/v1` | 媒体内容寻址（§8.3） |
+| `familytree/endorsement/v1` | 背书签名（§3.6） |
+
+### 3.6 背书（endorsement）
+
+`identity.recover`、`death.assert`、`content.flag` 的 `endorsements` 数组中，
+每个元素的结构为：
+
+```json
+{ "signer": "<Ed25519 公钥, base64url>", "sig": "<base64url>" }
+```
+
+背书签署的不是事件信封，而是由该事件 `body` 构造的**被背书对象** `T`：
+
+| 事件类型 | `T` |
+|----------|-----|
+| `identity.recover` | `{"type": "identity.recover", person, new_sign_pk, new_enc_pk}` |
+| `death.assert` | `{"type": "death.assert", person, date?}` |
+| `content.flag` | `{"type": "content.flag", target_id, reason}` |
+
+`T` 的各字段从同一事件 `body` 的同名字段原样复制。`body` 中省略的可选字段
+（如 `death.assert.date`）在 `T` 中同样 MUST 省略，MUST NOT 补默认值或写
+`null`（§3.2 第 3 条）。`T` 中未列出的 `body` 字段（如 `death.assert.place`）
+不在背书覆盖范围内。
+
+```
+endorsement_input = "familytree/endorsement/v1" || 0x00 || JCS(T)
+sig = Ed25519_Sign( sk_sign(signer), endorsement_input )   // base64url，无填充
+```
+
+验证与计数规则：
+
+1. 用 `signer` 对 `endorsement_input` 验签；验签失败的元素 MUST NOT 计数。
+2. 同一 `signer` 出现多次时只计一次。要求"不同成员"的场合（§6.2），
+   绑定到同一人物节点的多个 `signer` 也只计一次。
+3. `signer` 不属于该事件对应法定集合的元素 MUST NOT 计数，但不使事件签名
+   失效；该事件按 §4.4 保留，其权限判定随事件集合变化而可修订（§6.3）。
+4. 事件作者自身的 `sig` 不计为背书。作者若要计入法定人数，MUST 同时在
+   `endorsements` 中提供自己的背书元素。
 
 ---
 
@@ -336,7 +374,10 @@ k = max( min(2, |Q(P)|),  ceil(|Q(P)| / 2) )
 ```
 
 `death.assert.endorsements` MUST 包含 ≥ k 个来自 `Q(P)` 中**不同成员**
-对同一 `{person, date}` 的签名。
+对同一 `{person, date}` 的背书（结构、签名输入与计数规则见 §3.6）。
+
+`[待定 T10]` `|Q(P)| ∈ {0, 1}` 时的法定人数下限，以及 `Q(P)` 是否只计入
+已绑定密钥、未确认死亡的成员。按上式 `|Q(P)| = 0` 时 `k = 0`。
 
 **第二层：公示期与本人撤销**
 
@@ -564,7 +605,9 @@ relay 看到的只是一个 32 字节随机串。它不知道 `7f3a9c...` 是谁
 （PhotoDNA / NCMEC）需注册主体方可获取；该做法在公民自由领域存在真实争议。
 
 **下架机制复用权限模型，不新造管理员**：`content.flag` 由家族成员按
-§6.2 的 quorum 规则共同签发，各节点收到后停止展示与分发。
+§6.2 的 quorum 规则共同签发（背书格式见 §3.6），各节点收到后停止展示与分发。
+`[待定 T11]` `content.flag` 的目标是事件 `target_id` 而非人物，其法定集合
+`Q` 取哪个人物尚未规定。
 这不是全局删除（N2 说明了为何做不到），但**家族自己就是自己子树的版主**。
 
 **做不到的事**：开源之后一定有人能改客户端绕过全部客户端侧检查。这对
@@ -604,6 +647,9 @@ k = ceil( 2n / 3 )，且 n ≥ 2
 | **T7** | **离婚后的权限** | 倾向：`union.dissolve` 后互相失去配偶编辑权，但双方对**共同子女**的权限保留（仍是子孙），历史记录全部保留 |
 | **T8** | **新生儿密钥移交后，父母是否保留权限** | 倾向**保留**。§6.1 规则 3 天然导出（子女仍是子孙），且本人签署优先级最高（§7.2），实际影响很小 |
 | **T9** | 创世法定比例（暂定 2/3） | `ceil(2n/3)`，n≥2 |
+| **T10** | `death.assert` 在 `\|Q(P)\| ∈ {0, 1}` 时的法定人数下限；`Q(P)` 是否只计入已绑定密钥、未确认死亡的成员 | 未定。按 §6.2 现行公式 `\|Q(P)\| = 0` 时 `k = 0`，零背书即可进入公示期 |
+| **T11** | `content.flag` 的法定集合 `Q` 取哪个人物 | 未定 |
+| **T12** | 背书重放：§3.6 的 `T` 不含一次性成分，已被 `death.revoke` 撤销的 `death.assert`、已生效的 `identity.recover` 的背书可被原样复制进新事件 | 未定 |
 
 > T6 / T7 / T8 是**家庭法的状态机编码**，是本项目真正的核心难点，绕不过去。
 > 本文档已按推荐方案写入正文；改动它们需同步修订 §6.1。
@@ -623,6 +669,8 @@ k = ceil( 2n / 3 )，且 n ≥ 2
 4. **权限判定**：一组构造的族谱 + 一批事件 → 每条的期望判定结果
 5. **展示排序**：冲突声明集合 → 期望的排序结果（验证 tie-break 确定性）
 6. **死亡确权**：quorum 计算与公示期状态机的边界情形
+7. **背书**：固定密钥 + 固定被背书对象（含可选字段缺省）→ 期望的
+   `endorsement_input` 与 `sig`；含重复 `signer`、验签失败元素的计数结果
 
 **作用**：几十年后有人用某种今天还不存在的语言重写客户端时，
 能拿这组向量验证自己实现对了。没有它，跨实现兼容性靠祈祷。
