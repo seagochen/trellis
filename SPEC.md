@@ -155,6 +155,7 @@ sig = Ed25519_Sign( sk_sign, signing_input )    // base64url，无填充
 | `familytree/channel/v1` | 同步频道派生（§9.1） |
 | `familytree/envelope/v1` | relay 信封加密（§9.2） |
 | `familytree/media/v1` | 媒体内容寻址（§8.3） |
+| `familytree/relay/v1` | relay 消息签名（§9.2） |
 
 ---
 
@@ -478,8 +479,15 @@ A 与 B 建立亲缘关系时，各自计算出同一个不透明频道号：
 ```
 ss         = X25519( sk_enc(A), pk_enc(B) )          // 双方结果相同
 channel_AB = hex( HMAC-SHA256( key = ss,
-                               msg = "familytree/channel/v1" ) )
+                               msg = "familytree/channel/v1" || 0x00 ) )
 ```
+
+`msg` 按 §3.5 由域字符串与单字节 `0x00` 组成，内容部分为空，共 22 字节。
+
+`[待定 T13]` 频道派生所需的对方 `enc_pk` 从何而来：`identity.bind` 只携带
+`sign_pk`，`person → 当前 (sign_pk, enc_pk)` 的推导方式，以及 §6.4 的
+`proof` 是否需携带 `identity.create` / `identity.rotate` / `identity.recover`，
+尚未规定。
 
 relay 看到的只是一个 32 字节随机串。它不知道 `7f3a9c...` 是谁，
 不知道是兄弟还是父子，也不知道发生了什么事。
@@ -498,6 +506,31 @@ relay 看到的只是一个 32 字节随机串。它不知道 `7f3a9c...` 是谁
 ```
 
 `env` 解密后的明文：`{"addr": ["https://...", "..."], "hint": "..."}`
+
+**`env` 的构造**（`ss` 同 §9.1）：
+
+```
+k_env     = HMAC-SHA256( key = ss, msg = "familytree/envelope/v1" || 0x00 )
+nonce     = 24 字节，由 CSPRNG 为每条消息独立生成
+aad       = JCS( {v, channel, head, seq} )        // 取本消息同名字段
+plaintext = JCS( {addr, hint} )
+ct        = XChaCha20-Poly1305_Encrypt( k_env, nonce, plaintext, aad )  // 含 16 字节 tag
+env       = base64url( nonce || ct )
+```
+
+接收方从 `env` 解码后的前 24 字节取 `nonce`，其余为 `ct`，以同样的 `aad`
+解密；解密失败 MUST 丢弃该消息。`aad` 绑定 `v/channel/head/seq`，密文
+不能被移植到其他频道或序号。
+
+**`sig` 的构造**：
+
+```
+relay_input = "familytree/relay/v1" || 0x00 || JCS( {v, channel, head, seq, env} )
+sig         = Ed25519_Sign( sk_sign(发送方), relay_input )   // base64url，无填充
+```
+
+频道由双方对称派生，接收方按 `channel` 查得对端身份，MUST 用对端当前的
+签名公钥验签；验签失败 MUST 丢弃该消息。
 
 **摘要中 MUST NOT 出现任何语义信息**（不得写"A 家添丁了"），只放
 头哈希与加密后的地址。等价于 git 的 ref advertisement：B 发现 `head`
@@ -604,6 +637,7 @@ k = ceil( 2n / 3 )，且 n ≥ 2
 | **T7** | **离婚后的权限** | 倾向：`union.dissolve` 后互相失去配偶编辑权，但双方对**共同子女**的权限保留（仍是子孙），历史记录全部保留 |
 | **T8** | **新生儿密钥移交后，父母是否保留权限** | 倾向**保留**。§6.1 规则 3 天然导出（子女仍是子孙），且本人签署优先级最高（§7.2），实际影响很小 |
 | **T9** | 创世法定比例（暂定 2/3） | `ceil(2n/3)`，n≥2 |
+| **T13** | 频道派生所需的对端 `enc_pk` 如何获得并被信任（含 `identity.rotate` 之后）；`proof` 是否携带 `identity.create` / `identity.rotate` / `identity.recover` | 未定 |
 
 > T6 / T7 / T8 是**家庭法的状态机编码**，是本项目真正的核心难点，绕不过去。
 > 本文档已按推荐方案写入正文；改动它们需同步修订 §6.1。
@@ -619,7 +653,8 @@ k = ceil( 2n / 3 )，且 n ≥ 2
 1. **规范化序列化**：含中日韩人名（NFC 边界情形）、含转义字符、
    键序边界情形 → 期望的 JCS 字节串
 2. **事件 ID 与签名**：固定密钥 + 固定信封 → 期望的 `id` 与 `sig`
-3. **频道派生**：固定双方密钥 → 期望的 `channel`
+3. **频道派生与 relay 消息**：固定双方密钥 + 固定 `nonce` → 期望的
+   `channel`、`env` 与 `sig`
 4. **权限判定**：一组构造的族谱 + 一批事件 → 每条的期望判定结果
 5. **展示排序**：冲突声明集合 → 期望的排序结果（验证 tie-break 确定性）
 6. **死亡确权**：quorum 计算与公示期状态机的边界情形
