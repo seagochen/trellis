@@ -16,6 +16,9 @@
 //! What is a product's stays in it: its colours, its icons, its words, its editor's look.
 //! Trellis's own words for these parts are in `locales/` ([`words`]).
 
+pub mod button;
+pub mod chip;
+pub mod field;
 pub mod fonts;
 pub mod host_key;
 pub mod icons;
