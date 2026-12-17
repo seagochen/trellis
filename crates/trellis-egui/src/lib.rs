@@ -18,10 +18,14 @@
 
 pub mod button;
 pub mod chip;
+pub mod dialog;
+pub mod empty;
 pub mod field;
 pub mod fonts;
 pub mod host_key;
 pub mod icons;
+pub mod pager;
+pub mod surface;
 pub mod theme;
 pub mod title_bar;
 pub mod widgets;
