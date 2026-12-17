@@ -1,0 +1,16 @@
+[package]
+name = "trellis-egui"
+description = "The egui parts every program built on Trellis shares: theme colours, the system's fonts installed, the window's edges and a title bar drawn by the program on Windows, Linux and macOS, tinted icons, small widgets, and the host-key dialog in eight languages"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+egui.workspace = true
+trellis-i18n.workspace = true
+trellis-fonts.workspace = true
+trellis-winframe.workspace = true

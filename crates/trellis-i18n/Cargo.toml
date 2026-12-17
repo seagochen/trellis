@@ -1,0 +1,13 @@
+[package]
+name = "trellis-i18n"
+description = "The words a program shows, in eight languages: Fluent files per language looked up by message id, English the fallback; one language in effect for the whole process, a catalog of messages for each program or crate"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+fluent-bundle = "0.16"

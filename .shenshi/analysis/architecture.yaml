@@ -1,0 +1,66 @@
+version: 1
+title: Trellis 分层
+components:
+- id: i18n
+  label: trellis-i18n
+  paths:
+  - crates/trellis-i18n
+  summary: L0 基础（不启动进程、不联网）：Fluent 语言包的机制。
+- id: fonts
+  label: trellis-fonts
+  paths:
+  - crates/trellis-fonts
+  summary: L0 基础（不启动进程、不联网）：系统字体查找、CJK 排序与基线。
+- id: winframe
+  label: trellis-winframe
+  paths:
+  - crates/trellis-winframe
+  summary: L1 界面：Windows 系统框架内的标题栏；唯一允许 unsafe 的 crate（ffi 模块）。
+- id: egui
+  label: trellis-egui
+  paths:
+  - crates/trellis-egui
+  summary: L1 界面：共用的 egui 部件。
+- id: entry
+  label: trellis
+  paths:
+  - crates/trellis
+  summary: 入口：每个 crate 一个模块、一个 feature，只做 re-export；没有 crate 依赖它。
+relations:
+- from: egui
+  to: i18n
+  label: 部件文案的语言包与界面语言
+- from: egui
+  to: fonts
+  label: 系统字体与基线
+- from: egui
+  to: winframe
+  label: Windows 标题栏
+- from: entry
+  to: i18n
+  label: re-export 为 trellis::i18n
+  evidence:
+  - file: crates/trellis/src/lib.rs
+    line: 8
+    quote: pub use trellis_i18n as i18n;
+- from: entry
+  to: fonts
+  label: re-export 为 trellis::fonts
+  evidence:
+  - file: crates/trellis/src/lib.rs
+    line: 6
+    quote: pub use trellis_fonts as fonts;
+- from: entry
+  to: winframe
+  label: re-export 为 trellis::winframe
+  evidence:
+  - file: crates/trellis/src/lib.rs
+    line: 10
+    quote: pub use trellis_winframe as winframe;
+- from: entry
+  to: egui
+  label: re-export 为 trellis::egui
+  evidence:
+  - file: crates/trellis/src/lib.rs
+    line: 4
+    quote: pub use trellis_egui as egui;

@@ -1,0 +1,45 @@
+version: 1
+specs:
+- id: TS-005
+  title: trellis-i18n 只许被分层表中依赖它的 crate 调用
+  scope:
+  - crates/trellis-i18n/**
+  kind: layering
+  rule:
+    allowed_callers:
+    - crates/trellis-egui/**
+    - crates/trellis/**
+  reason: 桌面组件仅由入口和明确登记的调用方使用。
+  status: confirmed
+- id: TS-006
+  title: trellis-fonts 只许被分层表中依赖它的 crate 调用
+  scope:
+  - crates/trellis-fonts/**
+  kind: layering
+  rule:
+    allowed_callers:
+    - crates/trellis-egui/**
+    - crates/trellis/**
+  reason: 桌面组件仅由入口和明确登记的调用方使用。
+  status: confirmed
+- id: TS-012
+  title: trellis-winframe 只许被分层表中依赖它的 crate 调用
+  scope:
+  - crates/trellis-winframe/**
+  kind: layering
+  rule:
+    allowed_callers:
+    - crates/trellis-egui/**
+    - crates/trellis/**
+  reason: 桌面组件仅由入口和明确登记的调用方使用。
+  status: confirmed
+- id: TS-013
+  title: trellis-egui 只许被分层表中依赖它的 crate 调用
+  scope:
+  - crates/trellis-egui/**
+  kind: layering
+  rule:
+    allowed_callers:
+    - crates/trellis/**
+  reason: 桌面组件仅由入口和明确登记的调用方使用。
+  status: confirmed

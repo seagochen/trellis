@@ -1,0 +1,28 @@
+[workspace]
+resolver = "3"
+members = ["crates/trellis", "crates/trellis-i18n", "crates/trellis-fonts", "crates/trellis-winframe", "crates/trellis-egui"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+
+[workspace.dependencies]
+egui = "0.36"
+trellis-i18n = { path = "crates/trellis-i18n" }
+trellis-fonts = { path = "crates/trellis-fonts" }
+trellis-winframe = { path = "crates/trellis-winframe" }
+trellis-egui = { path = "crates/trellis-egui" }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+dbg_macro = "warn"
+todo = "deny"
+unimplemented = "deny"
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+unreachable = "deny"

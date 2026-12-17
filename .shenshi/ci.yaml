@@ -1,0 +1,11 @@
+hosts: [linux, mac, win]
+mirrors: []
+steps:
+  - name: fmt
+    run: cargo fmt --all --check
+  - name: clippy-all
+    run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+  - name: clippy-default
+    run: cargo clippy --locked --workspace --all-targets -- -D warnings
+  - name: test
+    run: cargo test --locked --workspace --all-features

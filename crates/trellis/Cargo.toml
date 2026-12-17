@@ -1,0 +1,26 @@
+[package]
+name = "trellis"
+description = "Shared desktop UI, fonts, window frames and localization"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+default = []
+i18n = ["dep:trellis-i18n"]
+fonts = ["dep:trellis-fonts"]
+winframe = ["dep:trellis-winframe"]
+egui = ["dep:trellis-egui"]
+
+[dependencies]
+trellis-i18n = { workspace = true, optional = true }
+trellis-fonts = { workspace = true, optional = true }
+trellis-winframe = { workspace = true, optional = true }
+trellis-egui = { workspace = true, optional = true }
+
+[dev-dependencies]
+serde_json = "1"

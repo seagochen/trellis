@@ -1,0 +1,16 @@
+[package]
+name = "trellis-fonts"
+description = "The system's fonts for an interface: Chinese, Japanese and Korean fonts ordered for the interface language with the face of a collection for it, the system's interface and code fonts, and how far each sits off the Latin font's baseline; no font shipped and no user interface library"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+skrifa = "0.44"
+
+[dev-dependencies]
+trellis-i18n.workspace = true

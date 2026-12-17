@@ -1,0 +1,184 @@
+//! A server's host key, before it is trusted or replaced: what the dialog says and shows,
+//! the same in every program built on Trellis (homology#68, Crescent's `host_key`, homology#29).
+//! The program draws the dialog around it, its buttons and what they do: [`title`],
+//! [`body_ui`] and [`go_label`] are its parts. Its words are Trellis's own, in eight
+//! languages ([`crate::words`]).
+
+use egui::{RichText, Ui};
+use trellis_i18n::Arg;
+
+use crate::theme::Theme;
+
+/// What the host presented and what is known of it: `host` as people write it (the port
+/// only when not 22), whether its key `changed`, the keys recorded for it and the one
+/// presented (`(type, fingerprint)`), the known-hosts file it is written to, whether a
+/// terminal's `ssh` reads that file too, and the last error, if any.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct HostKeyFacts {
+    pub host: String,
+    pub changed: bool,
+    pub recorded: Vec<(String, String)>,
+    pub presented: (String, String),
+    pub known_hosts: String,
+    pub shared_with_terminal: bool,
+    pub error: Option<String>,
+}
+
+/// `hostname` with `port` when it is not SSH's own (22, or 0 for none).
+pub fn host_text(hostname: &str, port: u16) -> String {
+    if matches!(port, 22 | 0) { hostname.to_string() } else { format!("{hostname}:{port}") }
+}
+
+/// A key type as people read it: `ssh-ed25519` as `ED25519`, `ecdsa-sha2-nistp256` as it is.
+pub fn key_name(key_type: &str) -> String {
+    key_type.trim_start_matches("ssh-").trim_end_matches("@openssh.com").to_uppercase()
+}
+
+/// Trellis's message `id` with `args`.
+fn say(id: &str, args: &[(&str, Arg)]) -> String {
+    crate::words().text_with(id, args)
+}
+
+/// The dialog's title: a first connection, or a key that changed.
+pub fn title_text(facts: &HostKeyFacts) -> String {
+    let id = if facts.changed { "trellis-hostkey-changed-title" } else { "trellis-hostkey-first-title" };
+    say(id, &[("host", facts.host.clone().into())])
+}
+
+/// [`title_text`], a changed key's in the danger colour (`colours`).
+pub fn title(facts: &HostKeyFacts, colours: &Theme) -> RichText {
+    let text = RichText::new(title_text(facts));
+    if facts.changed { text.color(colours.danger) } else { text }
+}
+
+/// The button that goes ahead: trust, or replace the recorded key.
+pub fn go_label(facts: &HostKeyFacts) -> String {
+    say(if facts.changed { "trellis-hostkey-replace" } else { "trellis-hostkey-trust" }, &[])
+}
+
+/// The dialog's body: what the host's key means (a warning when it changed), the
+/// fingerprints to compare, what trusting writes where, and the last error.
+pub fn body_ui(ui: &mut Ui, facts: &HostKeyFacts) {
+    let colours = Theme::of(ui);
+    let (key_type, fingerprint) = &facts.presented;
+    let paragraph = |ui: &mut Ui, text: String, colour| {
+        ui.add(egui::Label::new(RichText::new(text).color(colour)).wrap());
+    };
+    ui.add_space(8.0);
+    if facts.changed {
+        paragraph(ui, say("trellis-hostkey-changed-warning", &[]), colours.text);
+        ui.add_space(10.0);
+        for (recorded_type, recorded) in &facts.recorded {
+            let label = say("trellis-hostkey-recorded", &[("key_type", key_name(recorded_type).into())]);
+            fingerprint_row(ui, &colours, &label, recorded);
+        }
+        let label = say("trellis-hostkey-current", &[("key_type", key_name(key_type).into())]);
+        fingerprint_row(ui, &colours, &label, fingerprint);
+        ui.add_space(10.0);
+        paragraph(ui, say("trellis-hostkey-changed-steps", &[]), colours.text_muted);
+    } else {
+        paragraph(ui, say("trellis-hostkey-unknown", &[]), colours.text);
+        ui.add_space(10.0);
+        let label = say("trellis-hostkey-fingerprint", &[("key_type", key_name(key_type).into())]);
+        fingerprint_row(ui, &colours, &label, fingerprint);
+        ui.add_space(10.0);
+        let hint =
+            if facts.shared_with_terminal { "trellis-hostkey-trust-hint" } else { "trellis-hostkey-trust-hint-app" };
+        let text = say(hint, &[("known_hosts", facts.known_hosts.clone().into())]);
+        ui.add(egui::Label::new(RichText::new(text).small().color(colours.text_muted)).wrap());
+    }
+    if let Some(error) = &facts.error {
+        ui.add_space(6.0);
+        ui.add(egui::Label::new(RichText::new(error).small().color(colours.danger)).wrap());
+    }
+}
+
+/// A fingerprint under its label, in a box people can select it from.
+fn fingerprint_row(ui: &mut Ui, colours: &Theme, label: &str, fingerprint: &str) {
+    ui.label(RichText::new(label).small().color(colours.text_muted));
+    egui::Frame::new().fill(colours.muted).corner_radius(4.0).inner_margin(6.0).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.add(egui::Label::new(RichText::new(fingerprint).monospace().color(colours.text)).selectable(true).wrap());
+    });
+    ui.add_space(4.0);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn facts(changed: bool) -> HostKeyFacts {
+        HostKeyFacts {
+            host: host_text("gpu", 2222),
+            changed,
+            recorded: vec![("ssh-rsa".into(), "SHA256:old".into())],
+            presented: ("ssh-ed25519".into(), "SHA256:new".into()),
+            known_hosts: "~/.ssh/known_hosts".into(),
+            shared_with_terminal: true,
+            error: changed.then(|| "boom".to_string()),
+        }
+    }
+
+    #[test]
+    fn hosts_and_key_types_are_written_as_people_read_them() {
+        assert_eq!(host_text("gpu", 22), "gpu");
+        assert_eq!(host_text("gpu", 0), "gpu");
+        assert_eq!(host_text("gpu", 2222), "gpu:2222");
+        assert_eq!(key_name("ssh-ed25519"), "ED25519");
+        assert_eq!(key_name("sk-ssh-ed25519@openssh.com"), "SK-SSH-ED25519");
+        assert_eq!(key_name("ecdsa-sha2-nistp256"), "ECDSA-SHA2-NISTP256");
+    }
+
+    #[test]
+    fn the_words_name_the_host_in_every_language() {
+        for language in trellis_i18n::LANGUAGES {
+            trellis_i18n::set_thread_language(Some(language));
+            for changed in [false, true] {
+                assert!(title_text(&facts(changed)).contains("gpu:2222"), "{language}");
+                assert!(!go_label(&facts(changed)).starts_with("trellis-"), "{language}");
+            }
+        }
+        trellis_i18n::set_thread_language(Some("en"));
+        assert_eq!(title_text(&facts(false)), "First connection to gpu:2222");
+        assert_eq!(go_label(&facts(true)), "Replace the key and connect");
+    }
+
+    /// Every text `shapes` draw, in the order drawn.
+    fn texts(shapes: &[egui::epaint::ClippedShape]) -> Vec<String> {
+        fn collect(shape: &egui::Shape, found: &mut Vec<String>) {
+            match shape {
+                egui::Shape::Text(text) => found.push(text.galley.text().to_string()),
+                egui::Shape::Vec(shapes) => shapes.iter().for_each(|shape| collect(shape, found)),
+                _ => {}
+            }
+        }
+        let mut found = Vec::new();
+        shapes.iter().for_each(|clipped| collect(&clipped.shape, &mut found));
+        found
+    }
+
+    /// The body shows the fingerprints to compare, each whole in a text of its own under the
+    /// key type's label: the presented one for a first key; the recorded and the presented
+    /// one for a changed key, with the error.
+    #[test]
+    fn the_body_shows_the_fingerprints_to_compare() {
+        trellis_i18n::set_thread_language(Some("en"));
+        let ctx = egui::Context::default();
+        for changed in [false, true] {
+            let mut output = ctx.run_ui(egui::RawInput::default(), |ui| body_ui(ui, &facts(changed)));
+            output.textures_delta.clear();
+            let shown = texts(&output.shapes);
+            let at = |wanted: &str| shown.iter().position(|text| text == wanted);
+            let presented = at("SHA256:new").unwrap_or_else(|| panic!("no presented fingerprint in {shown:?}"));
+            assert!(shown[presented - 1].contains("ED25519"), "{shown:?}");
+            if changed {
+                let recorded = at("SHA256:old").unwrap_or_else(|| panic!("no recorded fingerprint in {shown:?}"));
+                assert!(shown[recorded - 1].contains("RSA") && recorded < presented, "{shown:?}");
+                assert!(at("boom").is_some(), "{shown:?}");
+            } else {
+                assert!(at("SHA256:old").is_none(), "{shown:?}");
+                assert!(shown.iter().any(|text| text.contains("~/.ssh/known_hosts")), "{shown:?}");
+            }
+        }
+    }
+}
