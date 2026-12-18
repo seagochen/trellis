@@ -12,5 +12,6 @@
 cargo fmt --all --check
 cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
 cargo clippy --locked --workspace --all-targets -- -D warnings
-cargo test --locked --workspace --all-features
+cargo test --locked --workspace --all-features --no-fail-fast
+RUSTDOCFLAGS='-D warnings' cargo doc --locked --no-deps --workspace --all-features
 ```
