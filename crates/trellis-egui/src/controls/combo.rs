@@ -83,7 +83,8 @@ pub fn combo_box(ui: &mut Ui, id_salt: impl egui::AsIdSalt, selected: impl Into<
     let inner = egui::ComboBox::from_id_salt(id_salt)
         .selected_text(selected)
         .wrap_mode(egui::TextWrapMode::Extend)
-        .icon(paint_chevron);
+        .icon(paint_chevron)
+        .close_behavior(crate::nav::MENU_CLOSE);
     ComboBox { inner }
 }
 

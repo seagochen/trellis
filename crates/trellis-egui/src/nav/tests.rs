@@ -266,7 +266,7 @@ fn menu_harness(enabled: bool) -> egui_kittest::Harness<'static, MenuChoices> {
     let mut harness = egui_kittest::Harness::builder().with_size(egui::vec2(600.0, 300.0)).build_ui_state(
         move |ui, choices: &mut MenuChoices| {
             let file = crate::controls::secondary_button(ui, "File");
-            egui::Popup::menu(&file).show(|ui| {
+            menu_popup(&file).show(|ui| {
                 ui.set_min_width(220.0);
                 choices.preferences |= MenuItem::new("Preferences").keys("Ctrl+,").show(ui).clicked();
                 menu_separator(ui);
@@ -381,6 +381,133 @@ fn a_disabled_submenu_item_does_not_open() {
         assert!(harness.query_by_label("folder-a").is_none(), "clicking opens nothing");
     }
     assert_eq!(harness.state().recent, None);
+}
+
+/// What opens a menu of entries in Trellis: a menu bar's name, a button, a combo box.
+#[derive(Clone, Copy, Debug)]
+enum Opener {
+    MenuBar,
+    Button,
+    Combo,
+}
+
+/// What a menu of [`opened_by`] records: where its heading and separator were drawn, and
+/// whether its one enabled entry was chosen.
+struct Entries {
+    opener: Rect,
+    heading: Rect,
+    separator: Rect,
+    chosen: bool,
+}
+
+/// The rows of a menu of entries: a heading, a disabled entry, a separator and an entry.
+fn entries(ui: &mut Ui, drawn: &mut Entries) {
+    let row = |ui: &mut Ui, add: &mut dyn FnMut(&mut Ui)| {
+        let top = ui.min_rect().bottom();
+        add(ui);
+        Rect::from_x_y_ranges(ui.min_rect().x_range(), top..=ui.min_rect().bottom())
+    };
+    drawn.heading = row(ui, &mut |ui| menu_heading(ui, "Clipboard"));
+    MenuItem::new("Paste").enabled(false).show(ui);
+    drawn.separator = row(ui, &mut menu_separator);
+    drawn.chosen |= menu_item(ui, "Copy").clicked();
+}
+
+/// A window whose `opener`, named "Edit", opens [`entries`].
+fn opened_by(opener: Opener) -> egui_kittest::Harness<'static, Entries> {
+    let mut harness = egui_kittest::Harness::builder().with_size(egui::vec2(600.0, 300.0)).build_ui_state(
+        move |ui, drawn: &mut Entries| {
+            drawn.opener = match opener {
+                Opener::MenuBar => crate::shell::menu(ui, "Edit", |ui| entries(ui, drawn)).0.rect,
+                Opener::Button => {
+                    let button = crate::controls::secondary_button(ui, "Edit");
+                    menu_popup(&button).show(|ui| entries(ui, drawn));
+                    button.rect
+                }
+                Opener::Combo => {
+                    crate::controls::combo_box(ui, "edit", "Edit").show_ui(ui, |ui| entries(ui, drawn)).response.rect
+                }
+            };
+        },
+        Entries { opener: Rect::NOTHING, heading: Rect::NOTHING, separator: Rect::NOTHING, chosen: false },
+    );
+    harness.run();
+    let at = harness.state().opener.center();
+    click_at(&mut harness, at);
+    harness
+}
+
+/// A click of the primary button at `at` in `harness`, the pointer moved there first.
+fn click_at(harness: &mut egui_kittest::Harness<'_, Entries>, at: egui::Pos2) {
+    harness.hover_at(at);
+    harness.run();
+    for pressed in [true, false] {
+        let modifiers = egui::Modifiers::NONE;
+        harness.event(Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers });
+    }
+    harness.run();
+}
+
+/// Whatever opens it, a menu stays open when its disabled entry, its heading or its
+/// separator is clicked, and closes when an entry is chosen.
+#[test]
+fn a_menu_stays_open_until_an_entry_is_chosen() {
+    for opener in [Opener::MenuBar, Opener::Button, Opener::Combo] {
+        let mut harness = opened_by(opener);
+        assert!(harness.query_by_label("Copy").is_some(), "{opener:?}: open");
+        let (heading, separator) = (harness.state().heading, harness.state().separator);
+        for at in [harness.get_by_label("Paste").rect().center(), heading.center(), separator.center()] {
+            click_at(&mut harness, at);
+            assert!(harness.query_by_label("Copy").is_some(), "{opener:?}: a click at {at:?} leaves it open");
+        }
+        harness.get_by_label("Copy").click();
+        harness.run();
+        assert!(harness.state().chosen, "{opener:?}");
+        assert!(harness.query_by_label("Copy").is_none(), "{opener:?}: a choice closes it");
+    }
+}
+
+/// The labels among `labels` focused in `harness`.
+fn focused(harness: &egui_kittest::Harness<'_, MenuChoices>, labels: &[&str]) -> Vec<String> {
+    labels
+        .iter()
+        .filter(|label| harness.query_by_label(label).is_some_and(|node| node.is_focused()))
+        .map(|label| label.to_string())
+        .collect()
+}
+
+/// Press `key` in `harness` and let it settle.
+fn press(harness: &mut egui_kittest::Harness<'_, MenuChoices>, key: Key) {
+    harness.key_press(key);
+    harness.run();
+}
+
+/// From the keyboard, as in a desktop menu: → on a submenu's item opens it and moves into it,
+/// ↓ moves down it, ← and Esc go back to the item with the menu still open, Enter chooses.
+#[test]
+fn a_submenu_is_entered_left_and_chosen_from_by_keys() {
+    let rows = ["Preferences", "Remove", "Open recent", "folder-a", "folder-b"];
+    let mut harness = menu_harness(true);
+    open_file_menu(&mut harness);
+    harness.remove_cursor();
+    harness.get_by_label("Open recent").focus();
+    harness.run();
+    press(&mut harness, Key::ArrowRight);
+    assert_eq!(focused(&harness, &rows), ["folder-a"], "→ opens the submenu and enters it");
+    press(&mut harness, Key::ArrowDown);
+    assert_eq!(focused(&harness, &rows), ["folder-b"]);
+    for back in [Key::ArrowLeft, Key::Escape] {
+        press(&mut harness, back);
+        assert_eq!(focused(&harness, &rows), ["Open recent"], "{back:?} goes back to the item");
+        assert!(harness.query_by_label("folder-a").is_none(), "{back:?} closes the submenu");
+        assert!(harness.query_by_label("Preferences").is_some(), "{back:?} leaves the menu open");
+        press(&mut harness, Key::ArrowRight);
+        assert_eq!(focused(&harness, &rows), ["folder-a"], "after {back:?}, → enters again");
+    }
+    press(&mut harness, Key::ArrowDown);
+    press(&mut harness, Key::Enter);
+    assert_eq!(harness.state().recent, Some("folder-b"));
+    assert!(harness.query_by_label("Preferences").is_none(), "a choice closes the whole menu");
 }
 
 /// A menu is as wide as its items need (and its own minimum), not as wide as egui's default

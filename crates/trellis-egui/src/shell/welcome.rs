@@ -3,7 +3,7 @@
 //! something and the list of what was opened lately. The words, icons and what each entry
 //! does are the program's.
 
-use egui::{ImageSource, Popup, Response, RichText, Ui};
+use egui::{ImageSource, Response, RichText, Ui};
 
 use crate::look::{
     MENU_MAX_WIDTH, Palette, ROW_HEIGHT, SPACE_M, SPACE_S, SPACE_XL, SPACE_XXL, WELCOME_MAX_WIDTH,
@@ -133,7 +133,7 @@ pub fn recent_list(
     }
     let Some((icon, words)) = more.filter(|_| entries.len() > RECENT_SHOWN) else { return chosen };
     let more = link(ui, icon, words, "", true);
-    Popup::menu(&more).width(MENU_MAX_WIDTH).show(|ui| {
+    nav::menu_popup(&more).width(MENU_MAX_WIDTH).show(|ui| {
         for (at, entry) in entries.iter().enumerate() {
             if nav::menu_item(ui, &entry.full).clicked() {
                 chosen = Some(at);

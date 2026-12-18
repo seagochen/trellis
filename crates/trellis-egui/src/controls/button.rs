@@ -379,7 +379,7 @@ pub fn close_action(ui: &mut Ui, label: &str) -> Response {
 
 /// The ⋯ that opens a thing's menu (a card's, a row's): an [`icon_action`] showing three
 /// dots; `label` names what it opens (accessible name and tooltip). Open the menu with
-/// `egui::Popup::menu`.
+/// [`crate::nav::menu_popup`].
 pub fn more_action(ui: &mut Ui, label: &str) -> Response {
     action(ui, Icon::More.source(), label, false, ACTION_SIZE, ICON_SIZE).on_hover_text(label)
 }

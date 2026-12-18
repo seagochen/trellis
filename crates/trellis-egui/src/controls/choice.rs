@@ -122,7 +122,7 @@ pub fn selection_popup(ui: &Ui, button: &Response, selected: &mut String, choice
         })
         .fold(MENU_MIN_WIDTH, f32::max)
         .min(MENU_MAX_WIDTH);
-    egui::Popup::menu(button).width(width).show(|ui| {
+    crate::nav::menu_popup(button).width(width).show(|ui| {
         crate::layout::popup_scroll(ui, MENU_MAX_HEIGHT, |ui| {
             ui.set_width(width);
             for (value, name) in choices {

@@ -2,9 +2,12 @@
 //! list's rows and a canvas's shape menu (plain and danger items, Trellis's own
 //! choice rows): a row a control's height, its
 //! text past the room for a tick, a shortcut faint at its right end, filled while under the
-//! pointer, focused or open. A chosen item closes its menu.
+//! pointer, focused or open. A chosen item closes its menu; a click anywhere else in it (a
+//! disabled item, a heading, a separator) leaves it open ([`MENU_CLOSE`]). From the keyboard a
+//! submenu is entered with → and left with ← or Esc ([`submenu_item`]).
 
-use egui::{Color32, Rect, Response, Sense, Ui, Vec2};
+use egui::containers::menu::{MenuState, SubMenu};
+use egui::{Color32, FocusDirection, Id, Key, Modifiers, PopupCloseBehavior, Rect, Response, Sense, Ui, Vec2};
 
 use super::{faint, line, paint_line};
 use crate::icons::Icon;
@@ -16,6 +19,17 @@ use crate::look::{
 /// The room between a menu item's right end and what is drawn there (its shortcut or a
 /// submenu's arrow).
 pub const MENU_TRAILING_INSET: f32 = SPACE_M;
+
+/// How a menu of these entries closes: a chosen entry closes it ([`MenuItem::show`]), and so
+/// does a click outside it; a click on a disabled entry, a heading or a separator does not.
+/// Every Trellis menu closes so: the menu bar's, [`menu_popup`]'s, a combo box's list.
+pub const MENU_CLOSE: PopupCloseBehavior = PopupCloseBehavior::CloseOnClickOutside;
+
+/// The menu of these entries that `button` opens and closes (a ⋯, a link, a menu bar's name):
+/// egui's menu popup, closing as [`MENU_CLOSE`] says.
+pub fn menu_popup(button: &Response) -> egui::Popup<'_> {
+    egui::Popup::menu(button).close_behavior(MENU_CLOSE)
+}
 
 /// An entry of a menu: built with what it says and shows, then [`MenuItem::show`]n.
 #[derive(Clone, Copy, Debug)]
@@ -135,9 +149,10 @@ fn menu_row(ui: &mut Ui, text: &str, trailing: f32, ink: Color32, enabled: bool,
 
 /// An entry that opens a submenu: laid out as a [`MenuItem`], with an arrow at the right.
 /// Hovering or clicking it opens `content` beside it through egui's submenus, so a choice there
-/// closes the whole menu; dimmed and inert unless `enabled`. What `content` gave while shown.
+/// closes the whole menu; dimmed and inert unless `enabled`. From the keyboard, Enter or → on
+/// it opens it (→ also moves into it), and ← inside it or Esc closes it and gives the entry
+/// back its focus, the menu staying open. What `content` gave while shown.
 pub fn submenu_item<R>(ui: &mut Ui, text: &str, enabled: bool, content: impl FnOnce(&mut Ui) -> R) -> Option<R> {
-    use egui::containers::menu::{MenuState, SubMenu};
     let palette = Palette::of(ui);
     let ink = menu_ink(&palette, enabled, false);
     let submenu = SubMenu::id_from_widget_id(ui.next_auto_id());
@@ -152,7 +167,49 @@ pub fn submenu_item<R>(ui: &mut Ui, text: &str, enabled: bool, content: impl FnO
     if !enabled {
         return None;
     }
-    SubMenu::new().show(ui, &response, content).map(|shown| shown.inner)
+    enter_by_key(ui, &response, submenu, open);
+    let mut leave = false;
+    let shown = SubMenu::new().show(ui, &response, |ui| {
+        let inner = content(ui);
+        leave = leaves_by_key(ui);
+        inner
+    });
+    if leave {
+        MenuState::from_ui(ui, |state, _| state.open_item = None);
+        response.request_focus();
+        ui.memory_mut(|memory| memory.move_focus(FocusDirection::None));
+    }
+    shown.map(|shown| shown.inner)
+}
+
+/// → on the focused `response` of a closed `submenu` opens it now and, the next frame, once
+/// it is laid out beside the entry, moves the focus right onto its first entry. egui keeps a
+/// submenu open only once it has been shown, so it is marked shown as it opens.
+fn enter_by_key(ui: &Ui, response: &Response, submenu: Id, open: bool) {
+    let entering = submenu.with("trellis-entering");
+    let was_entering = ui.data_mut(|data| data.remove_temp::<bool>(entering)).is_some();
+    if open && was_entering {
+        ui.memory_mut(|memory| memory.move_focus(FocusDirection::Right));
+    } else if !open && response.has_focus() && ui.input(|input| input.key_pressed(Key::ArrowRight)) {
+        MenuState::mark_shown(ui.ctx(), submenu);
+        MenuState::from_ui(ui, |state, _| state.open_item = Some(submenu));
+        // Not yet laid out, the submenu's entries are not where the arrow would look.
+        ui.memory_mut(|memory| memory.move_focus(FocusDirection::None));
+        ui.data_mut(|data| data.insert_temp(entering, true));
+        ui.ctx().request_repaint();
+    }
+}
+
+/// Whether a key pressed now closes the submenu drawn in `ui` (the deepest open one, drawn
+/// last): Esc, taken so that the menu around it stays open, or ← while one of its entries has
+/// the focus.
+fn leaves_by_key(ui: &mut Ui) -> bool {
+    if ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape)) {
+        return true;
+    }
+    let focused = ui.memory(|memory| memory.focused());
+    let inside = focused.and_then(|id| ui.ctx().read_response(id)).is_some_and(|it| it.layer_id == ui.layer_id());
+    inside && ui.input(|input| input.key_pressed(Key::ArrowLeft))
 }
 
 /// `text` in a menu's faint small capitals: a group's name.

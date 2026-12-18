@@ -32,7 +32,8 @@ pub fn menu_bar_item(ui: &mut Ui, text: &str) -> Response {
 }
 
 /// A menu of the menu bar: its name, and while open its entries drawn by `items` in a menu at
-/// least [`MENU_BAR_MENU_WIDTH`] wide. The name's response (its menu's popup id is
+/// least [`MENU_BAR_MENU_WIDTH`] wide, closed by a choice or a click outside it
+/// ([`crate::nav::MENU_CLOSE`]). The name's response (its menu's popup id is
 /// `egui::Popup::default_response_id` of it, for opening it from elsewhere) and what `items`
 /// gave while open.
 pub fn menu<R>(ui: &mut Ui, name: &str, items: impl FnOnce(&mut Ui) -> R) -> (Response, Option<R>) {
@@ -43,7 +44,7 @@ pub fn menu<R>(ui: &mut Ui, name: &str, items: impl FnOnce(&mut Ui) -> R) -> (Re
     if response.hovered() && other.is_some_and(|other| other != popup && Popup::is_id_open(&ctx, other)) {
         Popup::open_id(&ctx, popup);
     }
-    let inner = Popup::menu(&response)
+    let inner = crate::nav::menu_popup(&response)
         .show(|ui| {
             ui.set_min_width(MENU_BAR_MENU_WIDTH);
             items(ui)

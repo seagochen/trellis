@@ -23,7 +23,9 @@ use egui::{Color32, FontId, Galley, Rect, Ui};
 use crate::look::{BADGE_HEIGHT, LABEL_SIZE, MIX_INAPPLICABLE, Palette, SPACE_S, SPACE_XS, VEIL_HOVER};
 
 pub use bars::{StatusEmphasis, activity_item, activity_text_item, status_item};
-pub use menu::{MenuItem, danger_menu_item, menu_heading, menu_item, menu_separator, submenu_item};
+pub use menu::{
+    MENU_CLOSE, MenuItem, danger_menu_item, menu_heading, menu_item, menu_popup, menu_separator, submenu_item,
+};
 pub use rows::{
     RowEdit, TREE_ICON_LEFT, TREE_ROW_LEAD, TREE_TWISTIE_LEFT, TreeRow, nav_group, nav_item, part_title,
     part_title_elided, quick_row, row_background, row_fill, section_header, tool_separator, tree_loading_row,
