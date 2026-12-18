@@ -192,7 +192,8 @@ pub struct EditorTab<'a> {
     pub pane_chosen: bool,
     /// It has changes not saved: a dot where its close button is.
     pub dirty: bool,
-    /// Changed elsewhere as well as here: its name in the danger colour.
+    /// Changed elsewhere as well as here: its name in the danger colour and, under high
+    /// contrast, the danger tone's icon after it.
     pub conflict: bool,
 }
 
@@ -212,13 +213,21 @@ pub fn editor_tab(ui: &mut Ui, tab: &EditorTab<'_>) -> TabResponse {
     let palette = Palette::of(ui);
     let ink = editor_tab_ink(&palette, tab);
     let galley = line(ui, tab.name, BODY_SIZE, ink);
-    let width = (SPACE_M + ICON_SIZE + SPACE_S + galley.size().x + SPACE_XS + CONTROL_HEIGHT).max(TAB_MIN_WIDTH);
+    let conflict_mark = conflict_mark(&palette, tab);
+    let mark_width = if conflict_mark.is_some() { SPACE_XS + ICON_SMALL } else { 0.0 };
+    let name_width = galley.size().x + mark_width;
+    let width = (SPACE_M + ICON_SIZE + SPACE_S + name_width + SPACE_XS + CONTROL_HEIGHT).max(TAB_MIN_WIDTH);
     let (rect, response) = ui.allocate_exact_size(egui::vec2(width, TAB_HEIGHT), Sense::click());
     paint_editor_tab_ground(ui, rect, tab, response.hovered());
     let x = rect.left() + SPACE_M;
     let at = Rect::from_center_size(egui::pos2(x + ICON_SIZE / 2.0, rect.center().y), Vec2::splat(ICON_SIZE));
     icons::paint(ui.painter(), at, tab.icon.clone(), tab.tint);
+    let name_right = x + ICON_SIZE + SPACE_S + galley.size().x;
     paint_line(ui, galley, x + ICON_SIZE + SPACE_S, rect, ink);
+    if let Some(mark) = conflict_mark {
+        let at = egui::pos2(name_right + SPACE_XS + ICON_SMALL / 2.0, rect.center().y);
+        icons::paint(ui.painter(), Rect::from_center_size(at, Vec2::splat(ICON_SMALL)), mark, ink);
+    }
     let close_rect = Rect::from_center_size(
         egui::pos2(rect.right() - CONTROL_HEIGHT / 2.0, rect.center().y),
         Vec2::splat(DISMISS_SIZE),
@@ -237,6 +246,12 @@ pub fn editor_tab(ui: &mut Ui, tab: &EditorTab<'_>) -> TabResponse {
     response.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Button, true, tab.selected, tab.name));
     let shown = tab.selected || over_tab || tab.dirty;
     TabResponse { response, close: shown && close.clicked() }
+}
+
+/// The mark after an editor tab's name under high contrast when it is in conflict: the danger
+/// tone's icon, so the conflict does not rest on the name's colour.
+fn conflict_mark(palette: &Palette, tab: &EditorTab<'_>) -> Option<Icon> {
+    crate::feedback::tone_icon(crate::look::Tone::Danger).filter(|_| tab.conflict && palette.is_high_contrast())
 }
 
 /// An editor tab's ink: danger on a conflict, the text colour when shown, muted otherwise.

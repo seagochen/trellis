@@ -3,6 +3,9 @@
 //! tone (callouts), a spinner and inline error, warning and busy text (a sunken box of text to
 //! copy is [`crate::layout::well`]). [`notices`] keeps the window's one notice; [`notifications`] the list of all
 //! said, under a bell.
+//!
+//! Under high contrast a banner, a callout and a toast say their tone by more than colour:
+//! the tone's icon ([`tone_icon`]) in its ink, and an edge in `border_strong`.
 
 pub mod notices;
 pub mod notifications;
@@ -11,6 +14,7 @@ use std::time::Instant;
 
 use egui::{Frame, RichText, Ui};
 
+use crate::icons::{Icon, IconImage};
 use crate::look::{
     BANNER_MARGIN, CARD_RADIUS, FLOOR_BASE, FLOOR_GAP, ICON_SIZE, Palette, RADIUS, TOAST_DOT, TOAST_MAX_WIDTH, Tone,
 };
@@ -55,6 +59,36 @@ impl Notice {
     pub fn same(&self, other: &Notice) -> bool {
         self.at == other.at && self.error == other.error && self.text == other.text
     }
+}
+
+/// The icon that says `tone` without its colour: an error's, a warning's, a tick for something
+/// done, an "i" for something to know; none for what matters less.
+pub fn tone_icon(tone: Tone) -> Option<Icon> {
+    match tone {
+        Tone::Danger => Some(Icon::Error),
+        Tone::Warning => Some(Icon::Warning),
+        Tone::Success => Some(Icon::Check),
+        Tone::Info => Some(Icon::Info),
+        Tone::Muted => None,
+    }
+}
+
+/// The mark of `tone` before a message under high contrast: its icon in its ink; none in the
+/// other looks, where the tone's colours say it.
+fn tone_mark(palette: &Palette, tone: Tone) -> Option<IconImage<'static>> {
+    let icon = tone_icon(tone).filter(|_| palette.is_high_contrast())?;
+    Some(crate::icons::image(icon, ICON_SIZE, tone.ink(palette)))
+}
+
+/// The frame of a banner or a callout in `tone`: its soft fill and, under high contrast, an
+/// edge in `border_strong`.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a Trellis surface: egui's Frame made here in the look's colours and margins"
+)]
+fn tone_frame(palette: &Palette, tone: Tone) -> Frame {
+    let edge = if palette.is_high_contrast() { palette.line(palette.border_strong) } else { egui::Stroke::NONE };
+    Frame::new().fill(tone.fill(palette)).stroke(edge).inner_margin(BANNER_MARGIN)
 }
 
 /// The floors of the floating messages at the window's bottom centre, lowest first: each stands
@@ -132,13 +166,13 @@ pub fn toast_frame(ui: &Ui) -> Frame {
     let palette = Palette::of(ui);
     Frame::new()
         .fill(palette.surface)
-        .stroke(palette.line(palette.border))
+        .stroke(palette.line(palette.by_contrast(palette.border, palette.border_strong)))
         .corner_radius(CARD_RADIUS)
         .shadow(ui.visuals().popup_shadow)
         .inner_margin(BANNER_MARGIN)
 }
 
-/// A floating notice: a dot in `tone`'s ink, `text`, then `actions` (buttons) and, when
+/// A floating notice: a dot in `tone`'s ink (its icon under high contrast), `text`, then `actions` (buttons) and, when
 /// `dismissable`, a ×. True when the × was clicked.
 pub fn toast(ui: &mut Ui, tone: Tone, text: &str, dismissable: bool, actions: impl FnOnce(&mut Ui)) -> bool {
     toast_detailed(ui, tone, text, None, dismissable, actions)
@@ -159,8 +193,12 @@ pub fn toast_detailed(
     toast_frame(ui).show(ui, |ui| {
         ui.set_max_width(TOAST_MAX_WIDTH);
         ui.horizontal(|ui| {
-            let (dot, _) = ui.allocate_exact_size(egui::Vec2::splat(TOAST_DOT), egui::Sense::hover());
-            ui.painter().circle_filled(dot.center(), TOAST_DOT / 2.0, tone.ink(&palette));
+            if let Some(mark) = tone_mark(&palette, tone) {
+                ui.add(mark);
+            } else {
+                let (dot, _) = ui.allocate_exact_size(egui::Vec2::splat(TOAST_DOT), egui::Sense::hover());
+                ui.painter().circle_filled(dot.center(), TOAST_DOT / 2.0, tone.ink(&palette));
+            }
             match detail {
                 None => {
                     ui.add(egui::Label::new(RichText::new(text).color(palette.text)).wrap());
@@ -182,13 +220,10 @@ pub fn toast_detailed(
     dismissed
 }
 
-/// A strip across the page or dialog in `tone`'s soft fill: `text` in its ink (pass
+/// A strip across the page or dialog in `tone`'s soft fill (marked under high contrast, see the
+/// module): `text` in its ink (pass
 /// `RichText::new(..).strong()` for a strong one; empty for none), then `actions` in the same
 /// wrapped row and, when `dismissable`, a × at the right end. True when the × was clicked.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "a Trellis surface: egui's Frame made here in the look's colours and margins"
-)]
 pub fn banner(
     ui: &mut Ui,
     tone: Tone,
@@ -200,11 +235,15 @@ pub fn banner(
     let text = text.into();
     let palette = Palette::of(ui);
     let ink = tone.ink(&palette);
-    crate::layout::framed(ui, Frame::new().fill(tone.fill(&palette)).inner_margin(BANNER_MARGIN), |ui| {
+    let mark = tone_mark(&palette, tone);
+    crate::layout::framed(ui, tone_frame(&palette, tone), |ui| {
         let line = |ui: &Ui| egui::vec2(ui.available_width(), ui.spacing().interact_size.y);
         // Reserve the right edge for the × before measuring the rest of the row.
         let row = |ui: &mut Ui| {
             ui.allocate_ui_with_layout(line(ui), Layout::left_to_right(Align::Center).with_main_wrap(true), |ui| {
+                if let Some(mark) = mark {
+                    ui.add(mark);
+                }
                 if !text.is_empty() {
                     ui.add(egui::Label::new(text.color(ink)).wrap());
                 }
@@ -225,16 +264,22 @@ pub fn banner(
     })
 }
 
-/// A full-width box in `tone`'s soft fill around `add_contents`: a warning before a step, a
-/// conflict to answer, a tip.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "a Trellis surface: egui's Frame made here in the look's colours and margins"
-)]
+/// A full-width box in `tone`'s soft fill around `add_contents` (marked under high contrast,
+/// see the module, its icon before the contents): a warning before a step, a conflict to
+/// answer, a tip.
 pub fn callout<R>(ui: &mut Ui, tone: Tone, add_contents: impl FnOnce(&mut Ui) -> R) -> R {
     let palette = Palette::of(ui);
-    let frame = Frame::new().fill(tone.fill(&palette)).corner_radius(RADIUS).inner_margin(BANNER_MARGIN);
-    crate::layout::framed(ui, frame, add_contents)
+    let mark = tone_mark(&palette, tone);
+    crate::layout::framed(ui, tone_frame(&palette, tone).corner_radius(RADIUS), |ui| match mark {
+        Some(mark) => {
+            ui.horizontal_top(|ui| {
+                ui.add(mark);
+                ui.vertical(add_contents).inner
+            })
+            .inner
+        }
+        None => add_contents(ui),
+    })
 }
 
 #[cfg(test)]

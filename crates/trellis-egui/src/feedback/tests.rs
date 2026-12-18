@@ -104,3 +104,61 @@ fn a_toast_with_a_detail_keeps_to_its_width() {
         assert!(shown.response.rect.width() <= TOAST_MAX_WIDTH + 2.0 * BANNER_MARGIN.left as f32 + 4.0);
     });
 }
+
+/// Whether `output` paints an icon (a mesh, as the stand-in icons are) `side` square in `ink`.
+fn paints_icon(output: &egui::FullOutput, side: f32, ink: egui::Color32) -> bool {
+    crate::testing::shapes(&output.shapes).into_iter().any(|shape| match shape {
+        egui::Shape::Mesh(mesh) => {
+            let rect = shape.visual_bounding_rect();
+            (rect.width() - side).abs() < 0.5 && mesh.vertices.iter().all(|vertex| vertex.color == ink)
+        }
+        _ => false,
+    })
+}
+
+/// Whether `output` paints a rect edged in `stroke`.
+fn paints_edge(output: &egui::FullOutput, stroke: egui::Stroke) -> bool {
+    crate::testing::shapes(&output.shapes)
+        .into_iter()
+        .any(|shape| matches!(shape, egui::Shape::Rect(rect) if rect.stroke == stroke))
+}
+
+/// A part showing a message in a tone.
+type Part = fn(&mut Ui, Tone);
+
+/// Under high contrast a banner, a callout and a toast say their tone by more than colour: the
+/// tone's icon in its ink, and an edge in `border_strong`. The standard and glass themes keep
+/// their look: no icon, a toast's dot.
+#[test]
+fn tones_are_marked_by_more_than_colour_under_high_contrast() {
+    for theme in crate::look::Theme::ALL {
+        let palette = theme.palette();
+        let high = palette.is_high_contrast();
+        let ctx = crate::testing::in_theme(theme);
+        crate::testing::with_icons(&ctx);
+        for tone in [Tone::Danger, Tone::Warning, Tone::Success, Tone::Info] {
+            let ink = tone.ink(&palette);
+            let edge = palette.line(palette.border_strong);
+            let parts: [(&str, Part); 3] = [
+                ("banner", |ui, tone| {
+                    banner(ui, tone, "Offline", |_| (), false);
+                }),
+                ("callout", |ui, tone| {
+                    callout(ui, tone, |ui| ui.label("Conflict"));
+                }),
+                ("toast", |ui, tone| {
+                    toast(ui, tone, "Saved", false, |_| ());
+                }),
+            ];
+            for (what, part) in parts {
+                let mut output = frame_ctx(&ctx, Vec::new(), |ui| part(ui, tone));
+                for _ in 0..2 {
+                    output = frame_ctx(&ctx, Vec::new(), |ui| part(ui, tone));
+                }
+                let label = theme.label();
+                assert_eq!(paints_icon(&output, ICON_SIZE, ink), high, "{label}: {what} {tone:?}'s icon");
+                assert_eq!(paints_edge(&output, edge), high, "{label}: {what} {tone:?}'s edge");
+            }
+        }
+    }
+}

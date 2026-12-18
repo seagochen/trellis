@@ -47,7 +47,7 @@ icons! {
     Add => "add",
     /// −: fold, take away, unstage.
     Minus => "minus",
-    /// ✓: keep, confirm, the chosen item.
+    /// ✓: keep, confirm, the chosen item, something done.
     Check => "check",
     /// ⌄: a list opens below, a group is open.
     ChevronDown => "chevron-down",

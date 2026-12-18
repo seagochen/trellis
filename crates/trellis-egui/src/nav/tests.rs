@@ -523,6 +523,42 @@ fn an_editor_tab_closes_by_its_button_only() {
     }
 }
 
+/// Under high contrast a tab changed elsewhere shows the danger tone's icon after its name, so
+/// the conflict does not rest on its name's colour; the standard and glass themes keep their
+/// look.
+#[test]
+fn an_editor_tab_in_conflict_is_marked_by_more_than_colour_under_high_contrast() {
+    for theme in crate::look::Theme::ALL {
+        let palette = theme.palette();
+        let ctx = crate::testing::in_theme(theme);
+        with_icons(&ctx);
+        for conflict in [false, true] {
+            let tab = EditorTab {
+                name: "lib.rs",
+                icon: icon(),
+                tint: palette.accent,
+                selected: false,
+                pane_chosen: true,
+                dirty: false,
+                conflict,
+            };
+            let mut output = frame_ctx(&ctx, Vec::new(), |ui| _ = editor_tab(ui, &tab));
+            for _ in 0..2 {
+                output = frame_ctx(&ctx, Vec::new(), |ui| _ = editor_tab(ui, &tab));
+            }
+            let marked = crate::testing::shapes(&output.shapes).into_iter().any(|shape| match shape {
+                Shape::Mesh(mesh) => {
+                    (shape.visual_bounding_rect().width() - crate::look::ICON_SMALL).abs() < 0.5
+                        && mesh.vertices.iter().all(|vertex| vertex.color == palette.danger)
+                }
+                _ => false,
+            });
+            let expected = conflict && palette.is_high_contrast();
+            assert_eq!(marked, expected, "{}: conflict {conflict}", theme.label());
+        }
+    }
+}
+
 /// A status item's ink and fill follow what it stands on; an activity button is the bar's
 /// width and shows its count.
 #[test]
