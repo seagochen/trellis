@@ -59,8 +59,8 @@ impl Notifications {
     /// Shown, they are read.
     pub fn popup(&mut self, bell: &Response, icons: NotificationIcons<'_>) {
         let mut clear = false;
-        let close = egui::PopupCloseBehavior::CloseOnClickOutside;
-        let shown = egui::Popup::menu(bell).close_behavior(close).show(|ui| {
+        // Closed as a menu is: a click outside it; clearing or reading the list leaves it open.
+        let shown = crate::nav::menu_popup(bell).show(|ui| {
             clear = self.list_ui(ui, icons);
         });
         if shown.is_some() {

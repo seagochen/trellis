@@ -38,6 +38,7 @@ disallowed-methods = [
     { path = "egui::Ui::menu_image_button", reason = "open egui::Popup::menu from a trellis_egui::controls button" },
     { path = "egui::Ui::menu_image_text_button", reason = "open egui::Popup::menu from a trellis_egui::controls button" },
     { path = "egui::Ui::selectable_label", reason = "use ComboBox::choose, controls::combo_option or nav::MenuItem" },
+    { path = "egui::Popup::menu", reason = "use nav::menu_popup, which closes only on a choice or a click outside" },
     { path = "egui::Color32::from_rgb", reason = "take colours from look::Palette or Tone" },
     { path = "egui::Color32::from_rgb_additive", reason = "take colours from look::Palette or Tone" },
     { path = "egui::Color32::from_rgba_premultiplied", reason = "take colours from look::Palette or Tone" },

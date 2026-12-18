@@ -26,7 +26,9 @@ pub const MENU_TRAILING_INSET: f32 = SPACE_M;
 pub const MENU_CLOSE: PopupCloseBehavior = PopupCloseBehavior::CloseOnClickOutside;
 
 /// The menu of these entries that `button` opens and closes (a ⋯, a link, a menu bar's name):
-/// egui's menu popup, closing as [`MENU_CLOSE`] says.
+/// egui's menu popup, closing as [`MENU_CLOSE`] says. clippy.toml refuses egui's own, so that
+/// every menu closes so.
+#[expect(clippy::disallowed_methods, reason = "nav::menu_popup itself: egui's menu popup given MENU_CLOSE")]
 pub fn menu_popup(button: &Response) -> egui::Popup<'_> {
     egui::Popup::menu(button).close_behavior(MENU_CLOSE)
 }

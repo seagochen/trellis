@@ -4,7 +4,7 @@
 //!
 //! **Raw egui constructors** (an egui `Button`, `Frame`, `ComboBox` or `CollapsingHeader`
 //! made directly, a native selectable, `Ui`'s shortcuts that make a button, checkbox, radio,
-//! link or menu button, a colour made from numbers) are refused by clippy's
+//! link or menu button, egui's menu popup, a colour made from numbers) are refused by clippy's
 //! `disallowed-methods`, which resolves the path whatever it is imported as. Trellis's own
 //! `clippy.toml` lists them; a program copies the list into its `clippy.toml`:
 //!
@@ -26,6 +26,7 @@
 //!     { path = "egui::Ui::small_button", reason = "use controls::compact_button" },
 //!     { path = "egui::Ui::checkbox", reason = "use controls::toggle" },
 //!     { path = "egui::Ui::link", reason = "use controls::text_link" },
+//!     { path = "egui::Popup::menu", reason = "use nav::menu_popup" },
 //!     # … `Checkbox`, `RadioButton`, `Link` and `Hyperlink`'s constructors, `Ui::toggle_value`,
 //!     # `radio`, `radio_value`, `hyperlink`, `hyperlink_to`, `collapsing` and the
 //!     # `menu_*button`s, as in Trellis's clippy.toml
