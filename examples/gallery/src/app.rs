@@ -6,7 +6,7 @@ use egui::{ScrollArea, Ui};
 use trellis::egui::data::{self, QuickAnswer, QuickPick, QuickPopup};
 use trellis::egui::icons::{self, Icon};
 use trellis::egui::layout;
-use trellis::egui::look::{self as tokens, Contrast, Look, Material, Palette, Theme};
+use trellis::egui::look::{self as tokens, Contrast, Look, Material, Palette, SystemLook, Theme};
 use trellis::egui::nav::{self, MenuItem, StatusEmphasis};
 use trellis::egui::shell::{self, Part, SideWidth, Slot, StatusTone, TitleBar, Workbench, title_bar};
 use trellis::i18n;
@@ -29,8 +29,14 @@ pub struct Gallery {
     pub bottom: f32,
     /// Whether the image loaders are installed.
     installed: bool,
-    /// The look chosen (material and contrast), and the one installed.
+    /// The look chosen (material and contrast).
     look: Look,
+    /// Whether the look follows the system's settings (`Look::with_system`): never for a PNG,
+    /// which stays the same on every system.
+    follow_system: bool,
+    /// What the system's settings asked for when last read: when the gallery started to follow
+    /// them, and whenever its window gains focus while it does.
+    system: SystemLook,
     /// The look installed, once it is.
     installed_look: Option<Look>,
     /// Quick pick over the pages, while open (the command centre opens it).
@@ -52,6 +58,8 @@ impl Gallery {
             bottom: 0.0,
             installed: false,
             look: Look::STANDARD,
+            follow_system: false,
+            system: SystemLook::default(),
             installed_look: None,
             quick: None,
             pages: Pages::default(),
@@ -73,16 +81,28 @@ impl Gallery {
         self
     }
 
-    /// Install the SVG loader once, the look whenever another is chosen, and the fonts of the
-    /// language in effect (installed again only when it changes).
+    /// The look to draw in: the one chosen, as the system's settings and the window allow
+    /// while the gallery follows them.
+    fn look_in_effect(&self) -> Look {
+        if self.follow_system { self.look.with_system(self.system, self.system_backdrop) } else { self.look }
+    }
+
+    /// Install the SVG loader once, the look whenever another is in effect, and the fonts of
+    /// the language in effect (installed again only when it changes). While the look follows
+    /// the system, its settings are read again whenever the window gains focus.
     fn install(&mut self, ctx: &egui::Context) {
         if !self.installed {
             egui_extras::install_image_loaders(ctx);
             self.installed = true;
         }
-        if self.installed_look != Some(self.look) {
-            tokens::install_look(ctx, self.look);
-            self.installed_look = Some(self.look);
+        let focused = ctx.input(|input| input.events.iter().any(|event| *event == egui::Event::WindowFocused(true)));
+        if self.follow_system && focused {
+            self.system = trellis::winframe::system_look();
+        }
+        let look = self.look_in_effect();
+        if self.installed_look != Some(look) {
+            tokens::install_look(ctx, look);
+            self.installed_look = Some(look);
         }
         let choice = trellis::fonts::Choice {
             language: i18n::language(),
@@ -191,6 +211,13 @@ impl Gallery {
                 if MenuItem::new(name).checked(self.look.contrast == contrast).show(ui).clicked() {
                     self.look.contrast = contrast;
                 }
+            }
+            nav::menu_separator(ui);
+            // The system's high contrast and less transparency over the choice above, as
+            // Look::with_system merges them; glass needs the system's material behind the window.
+            if MenuItem::new("Follow the system").checked(self.follow_system).show(ui).clicked() {
+                self.follow_system = !self.follow_system;
+                self.system = trellis::winframe::system_look();
             }
         });
         shell::menu(ui, "Language", |ui| {
@@ -301,4 +328,30 @@ pub fn run_window() -> eframe::Result {
             Ok(Box::new(gallery.with_render_state(creation.wgpu_render_state.clone())))
         }),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use trellis::egui::look::{Look, SystemLook};
+
+    use super::Gallery;
+
+    /// Following the system, the look chosen gives way to what the system asks and the window
+    /// allows; not following, it stands.
+    #[test]
+    fn the_look_follows_the_system_only_when_asked() {
+        let high_contrast = SystemLook { high_contrast: Some(true), reduce_transparency: None };
+        let less_transparency = SystemLook { high_contrast: None, reduce_transparency: Some(true) };
+        for (system, system_backdrop, followed) in [
+            (SystemLook::default(), true, Look::GLASS),
+            (high_contrast, true, Look::HIGH_CONTRAST),
+            (less_transparency, true, Look::STANDARD),
+            (SystemLook::default(), false, Look::STANDARD),
+        ] {
+            let mut gallery = Gallery { look: Look::GLASS, system, system_backdrop, ..Gallery::new() };
+            assert_eq!(gallery.look_in_effect(), Look::GLASS, "{system:?}, not followed");
+            gallery.follow_system = true;
+            assert_eq!(gallery.look_in_effect(), followed, "{system:?}, backdrop {system_backdrop}");
+        }
+    }
 }

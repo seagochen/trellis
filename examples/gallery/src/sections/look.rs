@@ -1,10 +1,10 @@
-//! The look: the palette's every slot, every theme's palette side by side, the tones, the line
-//! widths, the type scale, the spacing scale, the radii and the heights, read from
-//! `trellis::egui::look` as the theme shown has them.
+//! The look: the palette's every slot, every theme's palette side by side, what following the
+//! system makes of a look, the tones, the line widths, the type scale, the spacing scale, the
+//! radii and the heights, read from `trellis::egui::look` as the theme shown has them.
 
-use egui::{Color32, RichText, Sense, StrokeKind, Ui, Vec2};
+use egui::{Color32, Grid, RichText, Sense, StrokeKind, Ui, Vec2};
 use trellis::egui::controls::tag_frame;
-use trellis::egui::look::{self as tokens, Palette, Theme, Tone};
+use trellis::egui::look::{self as tokens, Look, Palette, SystemLook, Theme, Tone};
 
 use super::{caption, group};
 
@@ -48,6 +48,41 @@ fn slots(palette: &Palette) -> [(&'static str, Color32); 31] {
         ("log", palette.log),
         ("log_ink", palette.log_ink),
     ]
+}
+
+/// What [`Look::with_system`] makes of glass chosen: what the system says, whether the window
+/// has the system's material behind it, the look in effect (in the theme's light or dark).
+fn following_the_system(ui: &mut Ui) {
+    caption(
+        ui,
+        "Look::with_system merges what trellis::winframe::system_look reads with the look chosen. Theme → Follow \
+         the system applies it to this window, read again whenever the window gains focus. Linux says neither \
+         setting and gives no material, so glass falls back to solid there.",
+    );
+    let said = |high_contrast, reduce_transparency| SystemLook { high_contrast, reduce_transparency };
+    let cases = [
+        ("Nothing, or unknown", said(None, None), true),
+        ("High contrast", said(Some(true), None), true),
+        ("Less transparency", said(None, Some(true)), true),
+        ("Nothing, or unknown", said(None, None), false),
+    ];
+    let dark = ui.visuals().dark_mode;
+    let muted = Palette::of(ui).text_muted;
+    Grid::new("gallery-with-system").num_columns(3).spacing(Vec2::new(tokens::SPACE_XL, tokens::SPACE_XS)).show(
+        ui,
+        |ui| {
+            for heading in ["The system asks for", "The system's material behind", "Look::GLASS.with_system"] {
+                ui.label(RichText::new(heading).small().color(muted));
+            }
+            ui.end_row();
+            for (asks, system, backdrop) in cases {
+                ui.label(asks);
+                ui.label(if backdrop { "yes" } else { "no" });
+                ui.label(Theme { look: Look::GLASS.with_system(system, backdrop), dark }.label());
+                ui.end_row();
+            }
+        },
+    );
 }
 
 /// A small swatch's side, in the row of every theme's palette.
@@ -240,6 +275,7 @@ pub fn show(ui: &mut Ui) {
         );
         every_palette(ui, &palette);
     });
+    group(ui, "Following the system", following_the_system);
     group(ui, "Lines", |ui| {
         caption(ui, "A border and the keyboard focus ring at the theme's widths: thicker under high contrast.");
         lines(ui, &palette);

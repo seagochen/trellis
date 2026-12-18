@@ -14,7 +14,7 @@ use crate::app::Gallery;
 use crate::sections::Section;
 
 /// A PNG's width in points.
-const WIDTH: f32 = 1280.0;
+pub const WIDTH: f32 = 1280.0;
 /// The height a page is first laid out in, to learn how tall it is.
 const FIRST_HEIGHT: f32 = 4000.0;
 /// A PNG's least height: room for a dialog over a short page.

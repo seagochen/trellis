@@ -1,9 +1,13 @@
 //! Canvas: the same small picture in two canvases, one fitted as `Fit::Natural` (never past
 //! 100 %: content looked at) and one as `Fit::Fill` (as large as the view: content worked on),
-//! each with the bar of zoom buttons under it and a label drawn on the content.
+//! each with the bar of zoom buttons under it and a labelled box drawn on the content.
 
-use egui::{Pos2, Rect, Stroke, StrokeKind, Ui, Vec2};
+use egui::{Pos2, Rect, Ui, Vec2};
+use trellis::annotate::ClassColour;
+use trellis::annotate::geometry::Geometry;
+use trellis::annotate::paint::{Emphasis, paint_shape};
 use trellis::egui::canvas::{self, Canvas, Fit, IMAGE_ZOOMS, ViewBar};
+use trellis::egui::look::chart::data_colour;
 use trellis::egui::look::{self as tokens, Palette};
 
 use super::{boxed, caption, group};
@@ -12,6 +16,11 @@ use super::{boxed, caption, group};
 const PICTURE: Vec2 = Vec2::new(240.0, 150.0);
 /// A box drawn on the picture, in its own units.
 const BOX: Rect = Rect { min: Pos2::new(60.0, 40.0), max: Pos2::new(170.0, 120.0) };
+/// The picture's colours, RGBA: a sky and a sun. A picture is the program's data, the same
+/// in every theme, opaque, and apart from every theme's canvas ground.
+const SKY: [u8; 4] = [140, 180, 220, 255];
+/// The sun on the sky.
+const SUN: [u8; 4] = [250, 220, 140, 255];
 
 /// The two canvases.
 pub struct State {
@@ -38,7 +47,8 @@ pub fn show(ui: &mut Ui, state: &mut State) {
     });
 }
 
-/// One canvas with its bar, showing the picture.
+/// One canvas with its bar, showing the picture and a box of a class on it, drawn as
+/// trellis::annotate draws a shape, with the class's label.
 fn view(ui: &mut Ui, canvas: &mut Canvas, title: &str) {
     caption(ui, title);
     boxed(ui, 320.0, |ui| {
@@ -46,21 +56,15 @@ fn view(ui: &mut Ui, canvas: &mut Canvas, title: &str) {
             canvas::view_bar(ui, canvas, &ViewBar::standard(), |_| {}, |_| {});
         });
         let (_, view) = canvas.show(ui, PICTURE, true);
-        let palette = Palette::of(ui);
         let painter = ui.painter_at(view.rect);
         let picture = view.rect_to_screen(Rect::from_min_size(Pos2::ZERO, PICTURE));
-        painter.rect_filled(picture, 0.0, palette.surface);
-        painter.circle_filled(picture.center(), picture.height() / 5.0, palette.accent_soft);
-        let shown = view.rect_to_screen(BOX);
-        painter.rect_stroke(
-            shown,
-            0.0,
-            Stroke::new(tokens::annotate::ANNOTATE_LINE, palette.accent),
-            StrokeKind::Outside,
-        );
-        // The class's colour is the program's data; the accent's numbers stand in for it.
-        let class = palette.accent.to_srgba_unmultiplied();
-        canvas::label_chip(&painter, shown.left_top(), "car".to_string(), tokens::OVERLAY_SIZE, class);
+        painter.rect_filled(picture, 0.0, data_colour(SKY));
+        painter.circle_filled(picture.center(), picture.height() / 5.0, data_colour(SUN));
+        // The class's colour is the program's data: the look's second chart hue stands in for it.
+        let class = ClassColour::from(Palette::of(ui).chart().categorical[1]);
+        paint_shape(&painter, &view, &Geometry::Rect(BOX), class, Emphasis::Plain);
+        let corner = view.rect_to_screen(BOX).left_top();
+        canvas::label_chip(&painter, corner, "car".to_string(), tokens::OVERLAY_SIZE, class.to_array());
     });
 }
 
@@ -69,7 +73,10 @@ mod tests {
     use egui::{Event, Modifiers, MouseWheelUnit, PointerButton, TouchPhase, Vec2};
     use egui_kittest::Harness;
 
+    use trellis::egui::look::{Theme, contrast_ratio};
+
     use super::State;
+    use crate::sections::{painted, pictures_on_canvas};
 
     /// The page in a scroll area, as the gallery shows it, with room to scroll below; how far
     /// the page scrolled.
@@ -119,5 +126,21 @@ mod tests {
         }
         harness.run_steps(2);
         assert_eq!(harness.state().0.fill.zoom(), fitted, "a double click fits again");
+    }
+
+    /// The picture in every theme: opaque, and apart from the canvas's ground.
+    #[test]
+    fn the_picture_is_opaque_and_apart_from_the_canvas_in_every_theme() {
+        for theme in Theme::ALL {
+            let mut state = State::default();
+            let shapes = painted(theme, |ui| super::show(ui, &mut state));
+            let canvas = theme.palette().canvas;
+            let pictures = pictures_on_canvas(&shapes, canvas);
+            assert_eq!(pictures.len(), 2, "{theme:?}: a picture in each canvas");
+            for picture in pictures {
+                assert!(picture.is_opaque(), "{theme:?}: {picture:?}");
+                assert!(contrast_ratio(picture, canvas) >= 3.0, "{theme:?}: {picture:?} on {canvas:?}");
+            }
+        }
     }
 }

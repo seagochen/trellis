@@ -64,7 +64,6 @@ pub fn show(ui: &mut Ui, state: &mut State) {
         caption(ui, &format!("Last pressed here: {pressed}. Try Ctrl+S, → or 1."));
     });
     group(ui, "Bindings table", |ui| {
-        caption(ui, "Click a binding and press new keys; a clash with another shortcut is refused.");
         ui.set_max_width(tokens::DIALOG_WIDE_WIDTH);
         if let Some(changed) = shortcuts::table_ui(ui, &GROUPS, shortcut_words, &mut state.rebinding) {
             shortcuts::use_overrides(&changed);
@@ -78,4 +77,26 @@ pub fn show(ui: &mut Ui, state: &mut State) {
     });
     let groups: Vec<&Group> = GROUPS.iter().collect();
     shortcuts::sheet_ui(ui.ctx(), &groups, "Keys are changed in the bindings table.", shortcut_words);
+}
+
+#[cfg(test)]
+mod tests {
+    use egui::Shape;
+    use trellis::egui::look::Theme;
+
+    use super::{State, show};
+    use crate::sections::painted;
+
+    /// The bindings table says how to change a key itself: the page adds no second line
+    /// saying it again.
+    #[test]
+    fn how_to_change_a_key_is_said_once() {
+        let mut state = State::default();
+        let shapes = painted(Theme::ALL[0], |ui| show(ui, &mut state));
+        let telling = shapes
+            .iter()
+            .filter(|(_, shape)| matches!(shape, Shape::Text(text) if text.galley.text().starts_with("Click a")))
+            .count();
+        assert_eq!(telling, 1);
+    }
 }

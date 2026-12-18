@@ -85,7 +85,7 @@ const SECTIONS: &[SectionInfo] = &[
     SectionInfo {
         section: Section::Look,
         name: "look",
-        about: "trellis::egui::look: every theme's palette, tones, line widths, the type, spacing and radius scales, heights",
+        about: "trellis::egui::look: every theme's palette, following the system, tones, line widths, the type, spacing and radius scales, heights",
         icon: Icon::Brush,
         show: |ui, _| look::show(ui),
     },
@@ -332,6 +332,47 @@ fn sized(ui: &mut Ui, height: f32, add: impl FnOnce(&mut Ui)) -> egui::Rect {
     inside.set_clip_rect(rect.intersect(ui.clip_rect()));
     add(&mut inside);
     rect
+}
+
+/// What `show` paints in `theme` on a screen as wide as a PNG's, laid out over two frames:
+/// every shape, nested ones apart, with the rectangle it is clipped to.
+#[cfg(test)]
+fn painted(theme: tokens::Theme, mut show: impl FnMut(&mut Ui)) -> Vec<(egui::Rect, egui::Shape)> {
+    fn walk(clip: egui::Rect, shape: egui::Shape, out: &mut Vec<(egui::Rect, egui::Shape)>) {
+        match shape {
+            egui::Shape::Vec(list) => list.into_iter().for_each(|inner| walk(clip, inner, out)),
+            other => out.push((clip, other)),
+        }
+    }
+    let ctx = egui::Context::default();
+    theme.install(&ctx);
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(crate::shots::WIDTH, 4000.0));
+    let input = || egui::RawInput { screen_rect: Some(screen), ..Default::default() };
+    let mut output = egui::FullOutput::default();
+    for _ in 0..2 {
+        output.textures_delta.clear();
+        output = ctx.run_ui(input(), &mut show);
+    }
+    output.textures_delta.clear();
+    let mut out = Vec::new();
+    output.shapes.into_iter().for_each(|clipped| walk(clipped.clip_rect, clipped.shape, &mut out));
+    out
+}
+
+/// The fill of the first filled rectangle painted after each canvas's ground (a rectangle in
+/// `canvas` taller than a view bar, whose ground is the same colour) among `shapes`: the
+/// picture each canvas shows.
+#[cfg(test)]
+fn pictures_on_canvas(shapes: &[(egui::Rect, egui::Shape)], canvas: egui::Color32) -> Vec<egui::Color32> {
+    let filled: Vec<(egui::Rect, egui::Color32)> = shapes
+        .iter()
+        .filter_map(|(_, shape)| match shape {
+            egui::Shape::Rect(rect) if rect.fill != egui::Color32::TRANSPARENT => Some((rect.rect, rect.fill)),
+            _ => None,
+        })
+        .collect();
+    let ground = |(rect, fill): (egui::Rect, egui::Color32)| fill == canvas && rect.height() > tokens::VIEW_BAR_HEIGHT;
+    filled.windows(2).filter(|pair| ground(pair[0])).map(|pair| pair[1].1).collect()
 }
 
 #[cfg(test)]

@@ -7,8 +7,9 @@ use trellis::egui::icons::Icon;
 use trellis::egui::layout;
 use trellis::egui::look::{self as tokens, Palette, Tone};
 use trellis::egui::nav::{self, EditorTab, MenuItem, StatusEmphasis, TreeRow};
+use trellis::egui::shell::{Part, StatusTone, Workbench};
 
-use super::{caption, group};
+use super::{boxed, caption, group};
 
 /// What the page's navigation holds.
 pub struct State {
@@ -192,42 +193,81 @@ fn menu(ui: &mut Ui, state: &mut State) {
     });
 }
 
-/// An activity bar's items and a status bar's in each emphasis.
+/// The height of a bars' example: an activity bar of four items over a status bar.
+const BARS_HEIGHT: f32 = 4.0 * tokens::ACTIVITY_SIZE + tokens::STATUS_BAR_HEIGHT;
+
+/// An activity bar's items and a status bar's in each emphasis, each in its bar: a workbench
+/// with a plain status bar (Plain items, an Accent one), and one with an accent status bar
+/// (OnAccent items), side by side.
 fn bars(ui: &mut Ui) {
-    let palette = Palette::of(ui);
-    ui.horizontal(|ui| {
-        let frame = layout::outlined_frame(ui, palette.surface, palette.border);
-        layout::framed(ui, frame, |ui| {
-            ui.spacing_mut().item_spacing.y = 0.0;
-            ui.vertical(|ui| {
-                nav::activity_item(ui, Icon::Files, "Explorer", true, None);
-                nav::activity_item(ui, Icon::Search, "Search", false, None);
-                nav::activity_item(ui, Icon::SourceControl, "Source control", false, Some(3));
-                nav::activity_text_item(ui, "Py", "Python", false);
+    ui.columns(2, |columns| {
+        if let [plain, accent] = columns {
+            caption(plain, "StatusTone::Plain: Plain items, and Accent (the remote indicator).");
+            boxed(plain, BARS_HEIGHT, |ui| {
+                Workbench::new("gallery-nav-plain").status_bar(StatusTone::Plain).activity_bar().show(
+                    ui,
+                    |ui, part| match part {
+                        Part::Activity => {
+                            nav::activity_item(ui, Icon::Files, "Explorer", true, None);
+                            nav::activity_item(ui, Icon::Search, "Search", false, None);
+                            nav::activity_item(ui, Icon::SourceControl, "Source control", false, Some(3));
+                            nav::activity_text_item(ui, "Py", "Python", false);
+                        }
+                        Part::Status => {
+                            nav::status_item(ui, Some(Icon::Remote.into()), "server-01", StatusEmphasis::Accent);
+                            nav::status_item(ui, Some(Icon::Branch.into()), "main", StatusEmphasis::Plain);
+                            nav::status_item(ui, Some(Icon::Error.into()), "0", StatusEmphasis::Plain);
+                            nav::rows::tool_separator(ui);
+                            nav::status_item(ui, None, "Ln 12, Col 4", StatusEmphasis::Plain);
+                        }
+                        _ => {}
+                    },
+                );
             });
-        });
-        ui.add_space(tokens::SPACE_XL);
-        ui.vertical(|ui| {
-            let frame = layout::outlined_frame(ui, palette.surface, palette.border);
-            layout::framed(ui, frame, |ui| {
-                ui.horizontal(|ui| {
-                    nav::status_item(ui, Some(Icon::Branch.into()), "main", StatusEmphasis::Plain);
-                    nav::status_item(ui, Some(Icon::Error.into()), "0", StatusEmphasis::Plain);
-                    nav::rows::tool_separator(ui);
-                    nav::status_item(ui, Some(Icon::Remote.into()), "server-01", StatusEmphasis::Accent);
-                    nav::status_item(ui, None, "Ln 12, Col 4", StatusEmphasis::Plain);
+            caption(accent, "StatusTone::Accent: OnAccent items, the status bar while debugging.");
+            boxed(accent, BARS_HEIGHT, |ui| {
+                Workbench::new("gallery-nav-accent").status_bar(StatusTone::Accent).show(ui, |ui, part| {
+                    if part == Part::Status {
+                        nav::status_item(ui, Some(Icon::Debug.into()), "Debugging", StatusEmphasis::OnAccent);
+                        nav::status_item(ui, None, "Paused on breakpoint", StatusEmphasis::OnAccent);
+                    }
                 });
             });
-            caption(ui, "Plain, and Accent (the remote indicator).");
-            ui.add_space(tokens::SPACE_S);
-            let frame = layout::outlined_frame(ui, palette.accent, palette.accent);
-            layout::framed(ui, frame, |ui| {
-                ui.horizontal(|ui| {
-                    nav::status_item(ui, Some(Icon::Debug.into()), "Debugging", StatusEmphasis::OnAccent);
-                    nav::status_item(ui, None, "Paused on breakpoint", StatusEmphasis::OnAccent);
-                });
-            });
-            caption(ui, "OnAccent: a status bar in the accent while debugging.");
-        });
+        }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use egui::Shape;
+    use trellis::egui::look::{self as tokens, Theme};
+
+    use super::{State, show};
+    use crate::sections::painted;
+
+    /// The bars' example in every theme: items of every emphasis on the page, and a status bar
+    /// in the accent as wide as its column.
+    #[test]
+    fn every_status_emphasis_shows_in_its_bar() {
+        for theme in Theme::ALL {
+            let mut state = State::default();
+            let shapes = painted(theme, |ui| show(ui, &mut state));
+            let shown = |wanted: &str| {
+                shapes.iter().any(|(clip, shape)| {
+                    matches!(shape, Shape::Text(text)
+                        if text.galley.text() == wanted && clip.contains_rect(text.visual_bounding_rect()))
+                })
+            };
+            for wanted in ["main", "server-01", "Debugging"] {
+                assert!(shown(wanted), "{theme:?}: {wanted} is not on the page");
+            }
+            let accent = theme.palette().accent;
+            let bar = |shape: &Shape| {
+                matches!(shape, Shape::Rect(rect) if rect.fill == accent
+                    && rect.rect.height() == tokens::STATUS_BAR_HEIGHT
+                    && rect.rect.width() > crate::shots::WIDTH / 4.0)
+            };
+            assert!(shapes.iter().any(|(clip, shape)| bar(shape) && clip.intersects(shape.visual_bounding_rect())));
+        }
+    }
 }

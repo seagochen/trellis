@@ -13,6 +13,7 @@
 use egui::{PointerButton, Pos2, Response, StrokeKind, TextureOptions, Ui, Vec2, pos2};
 use trellis::egui::canvas::{Canvas, View};
 use trellis::egui::controls::{self, ButtonVariant};
+use trellis::egui::look::chart::data_colour;
 use trellis::egui::look::{NO_TINT, Palette};
 use trellis::egui::texture::{PixelError, Texture, WHOLE, rgba_image};
 
@@ -21,6 +22,9 @@ use crate::sections::{boxed, caption, group};
 /// The layer's size in pixels.
 const WIDTH: usize = 160;
 const HEIGHT: usize = 100;
+/// The paper under the layer, RGBA: part of the content, so the program's data, the same in
+/// every theme, opaque, and apart from every theme's canvas ground.
+const PAPER: [u8; 4] = [244, 241, 234, 255];
 /// The brush's radius in screen points: it reaches as far on the screen at every zoom.
 const BRUSH_REACH: f32 = 6.0;
 /// The undo steps kept.
@@ -241,7 +245,7 @@ pub fn show(ui: &mut Ui, brush: &mut Brush) {
     });
 }
 
-/// The canvas: the content's ground and edge, the layer over it, the brush's reach round the pointer.
+/// The canvas: the content's paper and edge, the layer over it, the brush's reach round the pointer.
 fn canvas(ui: &mut Ui, brush: &mut Brush) {
     let palette = Palette::of(ui);
     let colour = palette.chart().categorical[4].to_srgba_unmultiplied();
@@ -249,7 +253,7 @@ fn canvas(ui: &mut Ui, brush: &mut Brush) {
     let (response, view) = brush.canvas.show(ui, Vec2::new(WIDTH as f32, HEIGHT as f32), false);
     brush.read(ui, &response, &view, colour);
     let painter = ui.painter_at(view.rect);
-    painter.rect_filled(view.content_rect(), 0.0, palette.surface);
+    painter.rect_filled(view.content_rect(), 0.0, data_colour(PAPER));
     painter.rect_stroke(view.content_rect(), 0.0, palette.line(palette.border), StrokeKind::Outside);
     if brush.upload(ui).is_ok()
         && let Some(id) = brush.texture.id()
@@ -263,7 +267,10 @@ fn canvas(ui: &mut Ui, brush: &mut Brush) {
 
 #[cfg(test)]
 mod tests {
+    use trellis::egui::look::{Theme, contrast_ratio};
+
     use super::*;
+    use crate::sections::{painted, pictures_on_canvas};
 
     #[test]
     fn a_stroke_is_one_undo_step_of_the_region_it_changed() {
@@ -287,5 +294,18 @@ mod tests {
         let mut brush = Brush::default();
         assert_eq!(brush.stamp(pos2(-20.0, -20.0), 3.0, [1, 2, 3, 4]), None);
         assert_eq!(Region::around(pos2(1.0, 1.0), 3.0), Some(Region { left: 0, top: 0, right: 4, bottom: 4 }));
+    }
+
+    /// The paper in every theme: opaque, and apart from the canvas's ground.
+    #[test]
+    fn the_paper_is_opaque_and_apart_from_the_canvas_in_every_theme() {
+        for theme in Theme::ALL {
+            let mut brush = Brush::default();
+            let shapes = painted(theme, |ui| show(ui, &mut brush));
+            let canvas = theme.palette().canvas;
+            let papers = pictures_on_canvas(&shapes, canvas);
+            assert_eq!(papers.len(), 1, "{theme:?}: the paper on the canvas");
+            assert!(papers[0].is_opaque() && contrast_ratio(papers[0], canvas) >= 3.0, "{theme:?}: {papers:?}");
+        }
     }
 }
