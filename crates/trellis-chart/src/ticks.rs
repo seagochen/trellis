@@ -202,8 +202,8 @@ impl TickFormat {
         let scientific = (largest >= SCIENTIFIC_FROM || ticks.exponent < SCIENTIFIC_BELOW)
             .then(|| if largest > 0.0 { largest.log10().floor() as i32 } else { ticks.exponent });
         let shown = scientific.unwrap_or(0);
-        // Saturating and held: a program's own `Ticks` may carry any exponent.
-        let decimals = usize::try_from(shown.saturating_sub(ticks.exponent)).unwrap_or(0).min(MAX_DECIMALS);
+        // Saturating: a program's own `Ticks` may carry any exponent; `format` holds the decimals.
+        let decimals = usize::try_from(shown.saturating_sub(ticks.exponent)).unwrap_or(0);
         TickFormat { decimals, scientific, thousands }
     }
 
@@ -235,13 +235,15 @@ impl TickFormat {
         if !value.is_finite() {
             return String::new();
         }
+        // Held here, the one place decimals are written: a program's own format may ask any.
+        let decimals = self.decimals.min(MAX_DECIMALS);
         match self.scientific {
             Some(power) if value != 0.0 => {
-                format!("{:.*}e{power}", self.decimals, scale(value, power.saturating_neg()) + 0.0)
+                format!("{:.*}e{power}", decimals, scale(value, power.saturating_neg()) + 0.0)
             }
             Some(_) => "0".to_owned(),
             None => {
-                let text = format!("{:.*}", self.decimals, value + 0.0);
+                let text = format!("{:.*}", decimals, value + 0.0);
                 if self.thousands { grouped(&text) } else { text }
             }
         }
@@ -393,11 +395,25 @@ mod tests {
             for values in [vec![0.0, 1.0], vec![f64::INFINITY, f64::NAN], vec![-f64::MAX, f64::MAX]] {
                 let ticks = Ticks { values, step: 1.0, exponent };
                 let format = TickFormat::for_ticks(&ticks, true);
-                assert!(format.decimals <= MAX_DECIMALS, "{exponent}: {format:?}");
                 let _ = ticks.values.iter().map(|value| format.format(*value)).collect::<Vec<_>>();
             }
             let format = TickFormat { decimals: 2, scientific: Some(exponent), thousands: false };
             let _ = format.format(1.5);
+        }
+    }
+
+    /// A format a program builds with any number of decimals writes at most [`MAX_DECIMALS`]
+    /// of them.
+    #[test]
+    fn a_format_writes_at_most_the_most_decimals() {
+        for decimals in [MAX_DECIMALS, MAX_DECIMALS + 1, usize::MAX] {
+            for scientific in [None, Some(0), Some(-3)] {
+                let format = TickFormat { decimals, scientific, thousands: true };
+                let text = format.format(0.5);
+                let written =
+                    text.split('e').next().and_then(|digits| digits.split_once('.')).map_or(0, |(_, d)| d.len());
+                assert_eq!(written, MAX_DECIMALS, "{decimals} {scientific:?}");
+            }
         }
     }
 
