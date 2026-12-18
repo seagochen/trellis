@@ -14,7 +14,7 @@ use egui::emath::GuiRounding as _;
 use egui::load::{SizeHint, TexturePoll};
 use egui::{Color32, ImageSource, Painter, Pos2, Rect, Response, Sense, TextureOptions, Ui, Vec2, Widget};
 
-use crate::look::{ICON_DEPTH_MIN, ICON_DEPTH_SHIFT, ICON_SMALL, icon_depth};
+use crate::look::{FOLD_LEAD, ICON_DEPTH_MIN, ICON_DEPTH_SHIFT, ICON_SMALL, icon_depth};
 
 /// Declares [`Icon`], [`Icon::ALL`], each icon's name and its SVG from one list: each icon
 /// once, with its file `icons/<name>.svg`.
@@ -353,6 +353,13 @@ impl From<Icon> for ImageSource<'static> {
 pub fn paint_fold(painter: &Painter, centre: Pos2, folded: bool, ink: Color32) {
     let mark = if folded { Icon::ChevronRight } else { Icon::ChevronDown };
     paint(painter, Rect::from_center_size(centre, Vec2::splat(ICON_SMALL)), mark, ink);
+}
+
+/// The folding mark before a title ([`paint_fold`]), its left edge at `left`, centred on `y`.
+/// Where the title starts: [`FOLD_LEAD`] past `left`, so every folding title keeps one gap.
+pub fn paint_fold_before(painter: &Painter, left: f32, y: f32, folded: bool, ink: Color32) -> f32 {
+    paint_fold(painter, Pos2::new(left + ICON_SMALL / 2.0, y), folded, ink);
+    left + FOLD_LEAD
 }
 
 /// Paint `icon` filling `rect` in `ink`, with its depth copy when `rect` is large enough

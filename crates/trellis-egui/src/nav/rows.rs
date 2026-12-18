@@ -8,8 +8,8 @@ use egui::{Color32, FontId, ImageSource, Rect, Response, Sense, Ui, UiBuilder, V
 use super::{hover_fill, line, paint_line};
 use crate::icons;
 use crate::look::{
-    BODY_SIZE, ICON_SIZE, LABEL_SIZE, NAV_ROW_HEIGHT, Palette, RADIUS, ROW_HEIGHT, SEPARATOR_ROOM, SMALL_SIZE, SPACE_M,
-    SPACE_S, SPACE_XS, SPACE_XXS, TAG_MARGIN, TITLE_BAR_HEIGHT, TREE_INDENT, Tone, focus_ring_for,
+    BODY_SIZE, FOLD_LEAD, ICON_SIZE, LABEL_SIZE, NAV_ROW_HEIGHT, Palette, RADIUS, ROW_HEIGHT, SEPARATOR_ROOM,
+    SMALL_SIZE, SPACE_M, SPACE_S, SPACE_XS, SPACE_XXS, TAG_MARGIN, TITLE_BAR_HEIGHT, TREE_INDENT, Tone, focus_ring_for,
 };
 use crate::text::{elided_job, paint_elided, paint_name, paint_whole};
 
@@ -72,15 +72,12 @@ pub fn nav_group(ui: &mut Ui, title: &str, rows: usize, folded: bool) -> Respons
     let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), NAV_ROW_HEIGHT), Sense::click());
     response.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::CollapsingHeader, true, !folded, title));
     row_background(ui, rect, false, response.hovered() || response.has_focus());
-    icons::paint_fold(
-        ui.painter(),
-        rect.left_center() + Vec2::new(SPACE_M + ICON_SIZE / 2.0, 0.0),
-        folded,
-        palette.text_muted,
-    );
+    // The title lines up with the rows' names; the mark keeps the folding gap before it.
+    let left = rect.left() + NAV_TEXT_LEFT - FOLD_LEAD;
+    let text_left = icons::paint_fold_before(ui.painter(), left, rect.center().y, folded, palette.text_muted);
     let text = if folded { format!("{title} ({rows})") } else { title.to_string() };
     let galley = line(ui, &text, BODY_SIZE, palette.text_muted);
-    paint_line(ui, galley, rect.left() + NAV_TEXT_LEFT, rect, palette.text_muted);
+    paint_line(ui, galley, text_left, rect, palette.text_muted);
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
@@ -132,15 +129,11 @@ pub fn section_header(ui: &mut Ui, title: &str, hint: Option<&str>, folded: &mut
     let (rect, response) = ui.allocate_exact_size(egui::vec2(ui.available_width(), ROW_HEIGHT), Sense::click());
     response.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::CollapsingHeader, true, !*folded, title));
     focus_ring_for(ui, &response, rect.shrink(0.5));
-    icons::paint_fold(
-        ui.painter(),
-        egui::pos2(rect.left() + SPACE_XXS + ICON_SIZE / 2.0, rect.center().y),
-        *folded,
-        palette.text,
-    );
+    let left = rect.left() + HEADER_TEXT_LEFT - FOLD_LEAD;
+    let text_left = icons::paint_fold_before(ui.painter(), left, rect.center().y, *folded, palette.text);
     let over = ui.rect_contains_pointer(rect);
     let right = if over { trailing_ui(ui, rect, SPACE_S, actions) } else { rect.right() - SPACE_S };
-    let text = text_rect(rect, rect.left() + HEADER_TEXT_LEFT, right);
+    let text = text_rect(rect, text_left, right);
     paint_name(ui, &title.to_uppercase(), text, LABEL_SIZE, palette.text);
     let response = match hint {
         Some(hint) if !hint.is_empty() => response.on_hover_text(hint),

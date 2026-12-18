@@ -7,11 +7,14 @@ use std::collections::BTreeMap;
 use egui::{Key, Modifiers, RichText, Ui};
 
 use super::{
-    Chord, Group, Mods, Shortcut, Words, chord_text, conflict_in, is_modifier, keys_text, overrides, rebindable,
+    Chord, Group, Mods, Shortcut, Words, chord_text, conflict_in, is_modifier, keycaps, keys_text, overrides,
+    rebindable,
 };
-use crate::controls::{ButtonVariant, enabled_button};
+use crate::controls::{ButtonVariant, button, compact_button, enabled_button};
 use crate::feedback::error_text;
-use crate::look::{Palette, SHORTCUT_ACTION_MIN_WIDTH, SHORTCUT_KEYS_WIDTH, SHORTCUT_RESET_WIDTH, SPACE_S, SPACE_XS};
+use crate::look::{
+    CONTROL_HEIGHT, Palette, SHORTCUT_ACTION_MIN_WIDTH, SHORTCUT_KEYS_WIDTH, SHORTCUT_RESET_WIDTH, SPACE_S, SPACE_XS,
+};
 
 /// Changing keys: the shortcut waiting for its new key, and why the last one was refused.
 ///
@@ -174,10 +177,10 @@ fn record(
     true
 }
 
-/// One shortcut's row: its keys (a button to change them when they can be)
-/// in a column of their own, what it does wrapped in the width left, so that no row widens
-/// the dialog, and a reset once changed. Whether the bindings changed.
-#[expect(clippy::disallowed_methods, reason = "a Trellis control: egui's Button made here and styled from the look")]
+/// One shortcut's row, its parts centred on one line: its keys in a column of their own (a
+/// button that records new ones when they can be changed, else the keys as caps, as the sheet
+/// shows them), what it does wrapped in the width left, so that no row widens the dialog, and
+/// a reset once changed. Whether the bindings changed.
 fn row_ui(
     ui: &mut Ui,
     shortcut: &'static Shortcut,
@@ -185,32 +188,37 @@ fn row_ui(
     rebinding: &mut Rebinding,
     overrides: &mut BTreeMap<String, Chord>,
 ) -> bool {
-    let palette = Palette::of(ui);
     let trellis = crate::words();
     let mut changed = false;
-    ui.horizontal_top(|ui| {
-        let text = RichText::new(keys_text(shortcut, words)).monospace().color(palette.accent_ink);
-        let layout = egui::Layout::left_to_right(egui::Align::Min).with_main_wrap(true);
-        ui.allocate_ui_with_layout(egui::vec2(SHORTCUT_KEYS_WIDTH, 0.0), layout, |ui| {
+    ui.horizontal(|ui| {
+        // Both columns a control high at least, centred on the row: one line for all.
+        let layout = egui::Layout::left_to_right(egui::Align::Center).with_main_wrap(true);
+        ui.allocate_ui_with_layout(egui::vec2(SHORTCUT_KEYS_WIDTH, CONTROL_HEIGHT), layout, |ui| {
             ui.set_width(SHORTCUT_KEYS_WIDTH);
             if !rebindable(shortcut) {
-                ui.add(egui::Label::new(text).wrap());
+                keycaps(ui, &keys_text(shortcut, words));
                 return;
             }
             let recording = rebinding.recording == Some(shortcut.action);
-            let shown = if recording { RichText::new(trellis.text("trellis-shortcut-press")).italics() } else { text };
-            let button = ui.add(egui::Button::new(shown).selected(recording));
-            if button.on_hover_text(trellis.text("trellis-shortcut-change")).clicked() {
+            let (shown, variant) = if recording {
+                (trellis.text("trellis-shortcut-press"), ButtonVariant::Primary)
+            } else {
+                (keys_text(shortcut, words), ButtonVariant::Secondary)
+            };
+            let key = button(ui, shown, variant);
+            if key.on_hover_text(trellis.text("trellis-shortcut-change")).clicked() {
                 rebinding.recording = if recording { None } else { Some(shortcut.action) };
                 rebinding.refused = None;
             }
         });
         let width = (ui.available_width() - SHORTCUT_RESET_WIDTH).max(SHORTCUT_ACTION_MIN_WIDTH);
-        ui.allocate_ui_with_layout(egui::vec2(width, 0.0), egui::Layout::top_down(egui::Align::Min), |ui| {
+        ui.allocate_ui_with_layout(egui::vec2(width, CONTROL_HEIGHT), layout, |ui| {
             ui.set_width(width);
             ui.add(egui::Label::new(words(shortcut.action)).wrap());
         });
-        if overrides.contains_key(shortcut.action) && ui.small_button(trellis.text("trellis-shortcut-reset")).clicked()
+        let reset = trellis.text("trellis-shortcut-reset");
+        if overrides.contains_key(shortcut.action)
+            && compact_button(ui, true, reset, ButtonVariant::Secondary).clicked()
         {
             overrides.remove(shortcut.action);
             changed = true;

@@ -265,7 +265,7 @@ struct MenuChoices {
 fn menu_harness(enabled: bool) -> egui_kittest::Harness<'static, MenuChoices> {
     let mut harness = egui_kittest::Harness::builder().with_size(egui::vec2(600.0, 300.0)).build_ui_state(
         move |ui, choices: &mut MenuChoices| {
-            let file = ui.button("File");
+            let file = crate::controls::secondary_button(ui, "File");
             egui::Popup::menu(&file).show(|ui| {
                 ui.set_min_width(220.0);
                 choices.preferences |= MenuItem::new("Preferences").keys("Ctrl+,").show(ui).clicked();
@@ -644,5 +644,22 @@ fn focused_rows_tabs_and_tool_buttons_have_one_ring_in_every_theme() {
         for (part, count) in rings {
             assert_eq!(count, 1, "{part} in {theme:?}");
         }
+    }
+}
+
+/// A count pill on the chrome is the accent carrying its text, in every theme (a badge over a
+/// picture is the tone's solid fill, `layout`'s tests).
+#[test]
+fn a_count_pill_on_the_chrome_is_the_accent() {
+    for theme in crate::look::Theme::ALL {
+        let ctx = crate::testing::in_theme(theme);
+        let output = crate::testing::frame_ctx(&ctx, Vec::new(), |ui| {
+            tab(ui, "Problems", false, Some(3));
+        });
+        let palette = theme.palette();
+        let pill = crate::testing::fills(&output.shapes)
+            .into_iter()
+            .any(|(rect, fill)| fill == palette.accent && (rect.height() - crate::look::BADGE_HEIGHT).abs() < 0.5);
+        assert!(pill, "{}: the pill in the accent", theme.name());
     }
 }

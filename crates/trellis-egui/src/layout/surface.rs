@@ -2,12 +2,12 @@
 //! [`crate::feedback`]'s), a narrowed column, cards and sections that fold away, stat tiles, copyable text,
 //! the fade over a scroll area with more below, and cards chosen by a click.
 
-use egui::{Color32, Frame, ImageSource, Response, RichText, Ui};
+use egui::{Color32, Frame, ImageSource, Response, RichText, Sense, Ui};
 
 use crate::icons::Icon;
 use crate::look::{
     BANNER_MARGIN, CARD_MARGIN, CARD_RADIUS, FADE_HEIGHT, ICON_SIZE, ICON_SMALL, NAV_ROW_HEIGHT, Palette, RADIUS,
-    SMALL_SIZE, SPACE_M, SPACE_S, SPACE_XS, STAT_TILE_MIN_WIDTH, TITLE_SIZE,
+    SMALL_SIZE, SPACE_M, SPACE_S, SPACE_XS, STAT_TILE_MIN_WIDTH, TITLE_SIZE, VEIL_HOVER,
 };
 
 /// The frame of a card: a surface with a soft border.
@@ -82,44 +82,51 @@ pub fn narrow<R>(ui: &mut Ui, width: f32, contents: impl FnOnce(&mut Ui) -> R) -
     .inner
 }
 
-/// A card that folds away under its title, a + or − at its right end, closed at first (a
-/// preferences group, a run's parameters), `summary` in muted text beside the title saying
-/// what is folded away. `id` keeps whether it is open.
-#[expect(clippy::disallowed_methods, reason = "a Trellis control: egui's Button made here and styled from the look")]
+/// A card that folds away under its title, closed at first (a preferences group, a run's
+/// parameters): the folding mark ([`crate::icons::paint_fold_before`]) then the title, and
+/// `summary` in muted text beside it saying what is folded away; the whole title row folds and
+/// unfolds it. `id` keeps whether it is open.
 pub fn collapsible_card(ui: &mut Ui, id: &str, title: &str, summary: &str, content: impl FnOnce(&mut Ui)) {
     let palette = Palette::of(ui);
     let mut state =
         egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), egui::Id::new(id), false);
     card(ui, |ui| {
-        let mut heading = egui::text::LayoutJob::default();
-        let font = ui.style().text_styles.get(&egui::TextStyle::Button).cloned().unwrap_or_default();
-        heading.append(title, 0.0, egui::TextFormat { font_id: font, color: palette.text, ..Default::default() });
-        if !summary.is_empty() {
-            let format = egui::TextFormat {
-                font_id: egui::FontId::proportional(SMALL_SIZE),
-                color: palette.text_muted,
-                ..Default::default()
-            };
-            heading.append(summary, SPACE_M, format);
+        let (rect, header) = ui.allocate_exact_size(egui::vec2(ui.available_width(), NAV_ROW_HEIGHT), Sense::click());
+        let open = state.is_open();
+        header.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::CollapsingHeader, true, open, title));
+        if header.hovered() {
+            ui.painter().rect_filled(rect, RADIUS, palette.veil(VEIL_HOVER));
         }
-        let header = ui.add_sized(
-            [ui.available_width(), NAV_ROW_HEIGHT],
-            egui::Button::new(heading).right_text("").frame(false).selected(state.is_open()),
-        );
-        if header.clicked() {
+        let text_left =
+            crate::icons::paint_fold_before(ui.painter(), rect.left(), rect.center().y, !open, palette.text);
+        let heading = ui.painter().layout_job(card_heading(ui, title, summary, &palette));
+        let at = egui::pos2(text_left, rect.center().y - heading.size().y / 2.0);
+        ui.painter().with_clip_rect(rect.intersect(ui.clip_rect())).galley(at, heading, palette.text);
+        if header.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
             state.toggle(ui);
         }
-        let mark = if state.is_open() { Icon::Minus } else { Icon::Add };
-        let at = egui::Rect::from_center_size(
-            egui::pos2(header.rect.right() - ICON_SIZE, header.rect.center().y),
-            egui::Vec2::splat(ICON_SMALL),
-        );
-        crate::icons::paint(ui.painter(), at, mark, palette.text_muted);
         state.show_body_unindented(ui, |ui| {
             ui.add_space(SPACE_S);
             content(ui);
         });
     });
+}
+
+/// A [`collapsible_card`]'s title row: `title` in the buttons' text, `summary` small and muted
+/// after it.
+fn card_heading(ui: &Ui, title: &str, summary: &str, palette: &Palette) -> egui::text::LayoutJob {
+    let mut heading = egui::text::LayoutJob::default();
+    let font = ui.style().text_styles.get(&egui::TextStyle::Button).cloned().unwrap_or_default();
+    heading.append(title, 0.0, egui::TextFormat { font_id: font, color: palette.text, ..Default::default() });
+    if !summary.is_empty() {
+        let format = egui::TextFormat {
+            font_id: egui::FontId::proportional(SMALL_SIZE),
+            color: palette.text_muted,
+            ..Default::default()
+        };
+        heading.append(summary, SPACE_M, format);
+    }
+    heading
 }
 
 /// A section that folds away under `title` (a form's group, a log, extra options), made as
@@ -134,11 +141,13 @@ pub fn collapsing(title: impl Into<egui::WidgetText>) -> egui::CollapsingHeader 
     egui::CollapsingHeader::new(title).icon(paint_fold_mark)
 }
 
-/// A [`collapsing`] header's mark over its icon's room: folded until more than half open, in
-/// the header's ink.
+/// A [`collapsing`] header's mark at the header's left end (egui gives the icon's room centred
+/// in the indent, which is the folding mark's [`FOLD_LEAD`](crate::look::FOLD_LEAD)): folded until more than half
+/// open, in the header's ink.
 fn paint_fold_mark(ui: &mut Ui, openness: f32, response: &Response) {
     let ink = ui.style().interact(response).fg_stroke.color;
-    crate::icons::paint_fold(ui.painter(), response.rect.center(), openness <= 0.5, ink);
+    let left = response.rect.center().x - ui.spacing().indent / 2.0;
+    crate::icons::paint_fold_before(ui.painter(), left, response.rect.center().y, openness <= 0.5, ink);
 }
 
 /// A number people compare at a glance (a run's standard metrics): `value` large in a

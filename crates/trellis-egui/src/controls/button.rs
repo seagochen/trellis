@@ -397,19 +397,6 @@ pub fn refresh<'a>(ui: &mut Ui, icon: impl Into<ImageSource<'a>>, text: &str, he
     response.on_hover_text(text)
 }
 
-/// `text` in the link colour, underlined under the pointer, that does something when clicked
-/// (a summary's “Show full content”).
-pub fn text_link(ui: &mut Ui, text: &str) -> Response {
-    let palette = Palette::of(ui);
-    let link = palette.accent_ink;
-    let response =
-        ui.add(egui::Label::new(RichText::new(text).color(link)).sense(Sense::click()).selectable(false).wrap());
-    if response.hovered() {
-        ui.painter().hline(response.rect.x_range(), response.rect.bottom(), palette.line(link));
-    }
-    response.on_hover_cursor(egui::CursorIcon::PointingHand)
-}
-
 #[cfg(test)]
 #[path = "button_tests.rs"]
 mod tests;

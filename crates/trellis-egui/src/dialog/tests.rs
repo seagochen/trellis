@@ -16,11 +16,11 @@ fn invalid_forms_still_offer_cancel_and_ignore_enter() {
                         enter,
                         |ui| {
                             assert_eq!(ui.is_enabled(), ready);
-                            ui.button("Go")
+                            crate::controls::secondary_button(ui, "Go")
                         },
                         |ui| {
                             offered = ui.is_enabled();
-                            ui.button("Cancel")
+                            crate::controls::secondary_button(ui, "Cancel")
                         },
                     )
                 });
@@ -43,7 +43,7 @@ fn width_tiers_are_bounded_and_tall_bodies_leave_the_footer_visible() {
                         let scroll = dialog.scroll(None, false, |ui| {
                             ui.allocate_space(vec2(100.0, 2400.0));
                         });
-                        let footer = dialog.footer(|ui, _| ui.button("Save").rect);
+                        let footer = dialog.footer(|ui, _| crate::controls::secondary_button(ui, "Save").rect);
                         (scroll.inner_rect, scroll.content_size, footer)
                     });
                     let (body, content, footer) = response.inner;
@@ -70,7 +70,7 @@ fn escape_cancels_and_enter_requests_the_primary_action() {
                 });
                 dialog.footer(|ui, enter| {
                     entered |= enter;
-                    let _ = ui.button("Save");
+                    let _ = crate::controls::secondary_button(ui, "Save");
                 });
             });
             cancelled |= response.cancelled;
@@ -93,7 +93,7 @@ fn a_multiline_enter_adds_a_line_without_requesting_the_primary_action() {
                 });
                 dialog.footer(|ui, enter| {
                     entered |= enter;
-                    let _ = ui.button("Save");
+                    let _ = crate::controls::secondary_button(ui, "Save");
                 });
             });
         });

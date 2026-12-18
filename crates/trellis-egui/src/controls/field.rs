@@ -79,7 +79,7 @@ pub enum PathAction {
 
 /// A path field with a … button saying `browse` on hover (what it lists: a server's folders),
 /// or, while `browsing`, a green ✓ and a red × in its place. Without `browsable` it is the
-/// field alone. The field's response and what was asked.
+/// field alone. As wide as the space it is in. The field's response and what was asked.
 pub fn path_field(
     ui: &mut Ui,
     text: &mut String,
@@ -88,23 +88,20 @@ pub fn path_field(
     browsing: bool,
     browsable: bool,
 ) -> (Response, Option<PathAction>) {
-    ui.horizontal(|ui| {
-        let buttons = match (browsable, browsing) {
-            (false, _) => 0.0,
-            (true, false) => 1.0,
-            (true, true) => 2.0,
-        };
-        let height = ui.spacing().interact_size.y;
-        let width = ui.available_width() - buttons * (height + ui.spacing().item_spacing.x);
-        let field = ui.add(text_field(text).hint_text(hint).desired_width(width));
-        let size = Vec2::splat(field.rect.height());
+    let buttons = match (browsable, browsing) {
+        (false, _) => 0,
+        (true, false) => 1,
+        (true, true) => 2,
+    };
+    let width = ui.available_width();
+    path_row(ui, text, hint, width, buttons, |ui, field, size| {
         let mut action = (browsing && field.clicked()).then_some(PathAction::Confirm);
-        let words = crate::words();
         if browsable && !browsing {
-            if icon_button(ui, Icon::Folder, browse, ButtonVariant::Secondary, size).on_hover_text(browse).clicked() {
+            if browse_button(ui, browse, size).clicked() {
                 action = Some(PathAction::Browse);
             }
         } else if browsable {
+            let words = crate::words();
             let (keep, back) = (words.text("trellis-ok"), words.text("trellis-cancel"));
             if icon_button(ui, Icon::Check, &keep, ButtonVariant::Success, size).on_hover_text(&keep).clicked() {
                 action = Some(PathAction::Confirm);
@@ -113,15 +110,14 @@ pub fn path_field(
                 action = Some(PathAction::Cancel);
             }
         }
-        (field, action)
+        action
     })
-    .inner
 }
 
-/// A path field `width` wide and a Browse button. `pick` is the program's file picker: given
-/// the field's id and whether Browse was clicked this frame, the path chosen once it answers.
-/// The path goes in the field as if typed there, without the field's response saying
-/// `changed`. The field's response.
+/// A [`path_field`] `width` wide whose … button opens the program's file picker: `pick`, given
+/// the field's id and whether the button was clicked this frame, answers the path chosen once
+/// it has one. The path goes in the field as if typed there, without the field's response
+/// saying `changed`. The field's response.
 pub fn browse_field(
     ui: &mut Ui,
     text: &mut String,
@@ -129,12 +125,38 @@ pub fn browse_field(
     width: f32,
     pick: impl FnOnce(&Ui, egui::Id, bool) -> Option<String>,
 ) -> Response {
-    let field = ui.add(text_field(text).hint_text(hint).desired_width(width));
-    let clicked = ui.button(crate::words().text("trellis-browse")).clicked();
+    let browse = crate::words().text("trellis-browse");
+    let (field, clicked) = path_row(ui, text, hint, width, 1, |ui, _, size| browse_button(ui, &browse, size).clicked());
     if let Some(path) = pick(ui, field.id, clicked) {
         *text = path;
     }
     field
+}
+
+/// A path field `width` wide in all: the text field, then `buttons` square buttons as tall as
+/// it, added by `add` (given the field's response and their size), on one line. The field's
+/// response and what `add` answers.
+fn path_row<R>(
+    ui: &mut Ui,
+    text: &mut String,
+    hint: &str,
+    width: f32,
+    buttons: usize,
+    add: impl FnOnce(&mut Ui, &Response, Vec2) -> R,
+) -> (Response, R) {
+    ui.horizontal(|ui| {
+        let height = ui.spacing().interact_size.y;
+        let field_width = width - buttons as f32 * (height + ui.spacing().item_spacing.x);
+        let field = ui.add(text_field(text).hint_text(hint).desired_width(field_width));
+        let answer = add(ui, &field, Vec2::splat(field.rect.height()));
+        (field, answer)
+    })
+    .inner
+}
+
+/// The … button of a path field, saying `browse` (accessible name and tooltip).
+fn browse_button(ui: &mut Ui, browse: &str, size: Vec2) -> Response {
+    icon_button(ui, Icon::Folder, browse, ButtonVariant::Secondary, size).on_hover_text(browse)
 }
 
 #[cfg(test)]
@@ -221,5 +243,31 @@ mod tests {
             assert!(!field.changed());
         });
         assert_eq!(text, "/picked");
+    }
+
+    #[test]
+    fn a_browse_field_is_a_path_field_its_button_on_the_field_s_line() {
+        for theme in crate::look::Theme::ALL {
+            let ctx = crate::testing::in_theme(theme);
+            let mut text = String::new();
+            let field = std::cell::Cell::new(Rect::NOTHING);
+            let asked = std::cell::Cell::new(false);
+            let mut run = |events| {
+                frame_ctx(&ctx, events, |ui| {
+                    let shown = browse_field(ui, &mut text, "Folder", 300.0, |_, _, clicked| {
+                        asked.set(asked.get() | clicked);
+                        None
+                    });
+                    field.set(shown.rect);
+                });
+            };
+            run(Vec::new());
+            let field = field.get();
+            assert!(field.width() < 300.0 - field.height(), "{}: the button within the width", theme.name());
+            for event in click(egui::pos2(field.right() + field.height() / 2.0 + 4.0, field.center().y)) {
+                run(vec![event]);
+            }
+            assert!(asked.get(), "{}: the button beside the field, on its line", theme.name());
+        }
     }
 }

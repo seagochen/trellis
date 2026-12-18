@@ -174,8 +174,8 @@ pub const MIX_PRESS_STEP: f32 = 0.18;
 pub const MIX_DISABLED_FILL: f32 = 0.65;
 /// How far a disabled button's text moves towards the surface.
 pub const MIX_DISABLED_TEXT: f32 = 0.6;
-/// How far a disabled mark (a tool button's icon, a welcome page's link) fades into its
-/// ground.
+/// How far a disabled mark (a tool button's icon, a link) fades into its ground
+/// ([`Palette::faint`]).
 pub const MIX_FAINT: f32 = 0.5;
 /// How far text that does not apply (a disabled entry, a step not reached) fades into its
 /// ground.
@@ -234,8 +234,8 @@ pub struct Palette {
     pub text: Color32,
     /// Text that matters less: hints, labels.
     pub text_muted: Color32,
-    /// The accent as a fill: a primary button, a count badge, a status bar in the accent,
-    /// carrying [`Palette::on_accent`].
+    /// The accent as a fill: a primary button, a count pill on the window's chrome (a tab's,
+    /// an activity's), a status bar in the accent, carrying [`Palette::on_accent`].
     pub accent: Color32,
     /// The accent as ink on the page's grounds: links, a chosen tab's or row's name, the
     /// focus ring, an outline or a thin bar in the accent; it reads on the grounds and on
@@ -249,7 +249,11 @@ pub struct Palette {
     pub accent_soft: Color32,
     /// Text on an accent fill (a primary button).
     pub on_accent: Color32,
-    /// A solid accent badge or pill and its text, at least 4.5:1 in both themes.
+    /// The accent as the fill of a badge or pill over a picture ([`Tone::solid`] of
+    /// [`Tone::Info`]), at least 4.5:1 with [`Palette::on_accent_solid`] at rest and as a
+    /// pill under the pointer turns towards [`Palette::shade`]. In the dark themes that shade
+    /// is light, so this fill is lighter than [`Palette::accent`] and its text dark; on the
+    /// chrome a count pill is [`Palette::accent`].
     pub accent_solid: Color32,
     /// Text on [`Palette::accent_solid`].
     pub on_accent_solid: Color32,
@@ -1040,6 +1044,10 @@ pub const OVERLAY_CAPTION_SHARE: f32 = 0.4;
 pub const ICON_SIZE: f32 = 16.0;
 /// See [`ICON_SIZE`].
 pub const ICON_SMALL: f32 = 12.0;
+/// The room from a folding mark's left edge to the title it folds: the mark
+/// ([`ICON_SMALL`]) and a gap. Every folding title keeps it ([`crate::icons::paint_fold_before`]),
+/// egui's collapsing headers too (their indent).
+pub const FOLD_LEAD: f32 = ICON_SMALL + SPACE_XS;
 /// See [`ICON_SIZE`].
 pub const ICON_LARGE: f32 = 24.0;
 /// The smallest side an icon is drawn with its depth: smaller, the lighter copy would blur the
@@ -1147,7 +1155,7 @@ fn apply_spacing(spacing: &mut egui::style::Spacing) {
     spacing.interact_size = Vec2::new(ROW_HEIGHT + SPACE_M, CONTROL_HEIGHT);
     spacing.window_margin = WINDOW_MARGIN;
     spacing.menu_margin = POPUP_MARGIN;
-    spacing.indent = SPACE_M;
+    spacing.indent = FOLD_LEAD;
     spacing.combo_width = 120.0;
     spacing.slider_rail_height = SPACE_XS;
     spacing.icon_width = ICON_SIZE;

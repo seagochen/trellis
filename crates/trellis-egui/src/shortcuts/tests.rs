@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use std::sync::Mutex;
 
 use egui::{Event, Key, Modifiers};
-use egui_kittest::kittest::Queryable;
+use egui_kittest::kittest::{NodeT, Queryable};
 
 use super::preferences::{pressed_key, recorded};
 use super::*;
@@ -230,7 +230,13 @@ fn the_table_records_a_new_key_refuses_a_clash_and_stops_on_escape() {
         harness.run();
         assert_eq!(harness.state().0.waiting(&harness.ctx), None, "Esc stops");
         assert!(harness.state().1.is_none());
-        assert!(harness.query_by_label(&chord_text(&plain(Key::Num1))).is_none(), "1–9 is not a button");
+        let digits = keys_text(&LABEL, said);
+        assert!(harness.query_by_label(&digits).is_some(), "1–9 shown as a cap");
+        let buttons: Vec<String> = harness
+            .query_all_by_role(egui::accesskit::Role::Button)
+            .filter_map(|node| node.accesskit_node().label())
+            .collect();
+        assert!(!buttons.contains(&digits), "1–9 is not a button: {buttons:?}");
     }
     use_overrides(&BTreeMap::new());
 }
@@ -308,6 +314,25 @@ fn closing_the_table_while_a_key_is_recorded_gives_every_shortcut_back() {
     harness.run();
     assert!(harness.state().saved.is_none(), "nothing recorded");
     assert!(overrides().is_empty());
+    use_overrides(&BTreeMap::new());
+}
+
+#[test]
+fn a_row_s_keys_what_it_does_and_its_reset_share_one_line() {
+    let _turn = TURN.lock().expect("no test panics while holding the turn");
+    let mut bound = BTreeMap::new();
+    bound.insert(RECT.action.to_string(), plain(Key::G));
+    use_overrides(&bound);
+    for theme in crate::look::Theme::ALL {
+        let harness = table_harness(theme);
+        let centre = |label: &str| harness.get_by_label(label).rect().center().y;
+        let reset = crate::words().text("trellis-shortcut-reset");
+        let key = centre(&chord_text(&plain(Key::G)));
+        assert!((key - centre(RECT.action)).abs() < 1.0, "{}: the key and the action", theme.name());
+        assert!((key - centre(&reset)).abs() < 1.0, "{}: the key and the reset", theme.name());
+        let digits = centre(&keys_text(&LABEL, said));
+        assert!((digits - centre(LABEL.action)).abs() < 1.0, "{}: caps and the action", theme.name());
+    }
     use_overrides(&BTreeMap::new());
 }
 

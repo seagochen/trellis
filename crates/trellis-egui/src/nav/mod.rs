@@ -83,8 +83,9 @@ fn badge_width(ui: &Ui, count: usize) -> f32 {
     (galley.size().x + SPACE_S).max(BADGE_HEIGHT)
 }
 
-/// A count in a pill (a tab's problems, a view's changes) with its left end at `left`, centred
-/// on `y`. Its width.
+/// A count in a pill on the chrome (a tab's problems, a view's changes) with its left end at
+/// `left`, centred on `y`: [`Palette::accent`] carrying [`Palette::on_accent`], as a primary
+/// button does (a badge over a picture takes [`crate::look::Tone::solid`]). Its width.
 fn badge(ui: &Ui, left: f32, y: f32, count: usize) -> f32 {
     let palette = Palette::of(ui);
     let width = badge_width(ui, count);

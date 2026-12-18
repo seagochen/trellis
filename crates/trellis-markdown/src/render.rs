@@ -470,13 +470,14 @@ fn styled(mut rich: RichText, style: Style, setting: Setting) -> RichText {
     rich
 }
 
-/// A link: in the accent and underlined, opened by the host when clicked, if it may open
-/// ([`opens`]); else its text, its address on hover.
+/// A link: Trellis's ([`controls::text_link`]), opened by the host when clicked, if it may
+/// open ([`opens`]); else its text, its address on hover. Either is one row of the run, as
+/// tall as its text ([`link_job`] measures it).
 fn link_ui(ui: &mut Ui, text: &str, url: &str, style: Style, setting: Setting, cx: &mut Context<'_>) {
     let palette = Palette::of(ui);
     let rich = styled(RichText::new(text).size(setting.size), style, setting);
     if opens(url) {
-        let link = ui.add(egui::Link::new(rich.color(palette.accent_ink).underline())).on_hover_text(url);
+        let link = controls::text_link(ui, rich).on_hover_text(url);
         if link.clicked() {
             cx.host.open_link(ui.ctx(), url.trim());
         }

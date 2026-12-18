@@ -97,7 +97,9 @@ fn a_heading_s_actions_sit_at_its_right() {
         let ctx = crate::testing::in_theme(theme);
         let mut action = Rect::NOTHING;
         frame_ctx(&ctx, Vec::new(), |ui| {
-            action = page_header_with(ui, "Overview", "What the project holds", |ui| ui.button("New").rect);
+            action = page_header_with(ui, "Overview", "What the project holds", |ui| {
+                crate::controls::secondary_button(ui, "New").rect
+            });
             page_header(ui, "Plain", "");
             card_title(ui, "Card");
         });
@@ -538,5 +540,52 @@ fn a_popup_list_is_as_tall_as_its_rows_whatever_it_showed_before() {
             });
         });
         assert_eq!(shown.height(), (count as f32 * row).min(cap), "{count} rows");
+    }
+}
+
+/// Every folding title draws the one mark and keeps one gap after it: a collapsing section, a
+/// foldable card, a side bar's section header and a navigation group, in every theme.
+#[test]
+fn every_folding_title_keeps_one_gap_after_its_mark() {
+    type Fold = fn(&mut egui::Ui);
+    let folds: [(&str, Fold); 4] = [
+        ("collapsing", |ui| {
+            collapsing("Log").show(ui, |ui| ui.label("inside"));
+        }),
+        ("collapsible_card", |ui| {
+            collapsible_card(ui, "card", "Advanced", "", |ui| {
+                ui.label("inside");
+            })
+        }),
+        ("section_header", |ui| crate::nav::section_header(ui, "Outline", None, &mut true, |_| {})),
+        ("nav_group", |ui| {
+            crate::nav::nav_group(ui, "Project", 3, false);
+        }),
+    ];
+    for theme in crate::look::Theme::ALL {
+        let ctx = crate::testing::in_theme(theme);
+        crate::testing::with_icons(&ctx);
+        for (name, fold) in folds {
+            frame_ctx(&ctx, Vec::new(), fold);
+            let output = frame_ctx(&ctx, Vec::new(), fold);
+            let shapes = crate::testing::shapes(&output.shapes);
+            let mark = shapes
+                .iter()
+                .filter_map(|shape| match shape {
+                    Shape::Mesh(mesh) => Some(mesh.calc_bounds()),
+                    _ => None,
+                })
+                .find(|rect| (rect.width() - crate::look::ICON_SMALL).abs() < 0.5)
+                .unwrap_or_else(|| panic!("{name}: the folding mark"));
+            let title = shapes
+                .iter()
+                .find_map(|shape| match shape {
+                    Shape::Text(text) if text.pos.x > mark.right() => Some(text.pos.x),
+                    _ => None,
+                })
+                .unwrap_or_else(|| panic!("{name}: the title"));
+            let gap = title - mark.right();
+            assert!((gap - SPACE_XS).abs() < 0.6, "{} {name}: {gap} after the mark", theme.name());
+        }
     }
 }

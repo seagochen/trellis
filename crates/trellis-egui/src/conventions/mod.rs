@@ -3,7 +3,8 @@
 //! best.
 //!
 //! **Raw egui constructors** (an egui `Button`, `Frame`, `ComboBox` or `CollapsingHeader`
-//! made directly, a native selectable, a colour made from numbers) are refused by clippy's
+//! made directly, a native selectable, `Ui`'s shortcuts that make a button, checkbox, radio,
+//! link or menu button, a colour made from numbers) are refused by clippy's
 //! `disallowed-methods`, which resolves the path whatever it is imported as. Trellis's own
 //! `clippy.toml` lists them; a program copies the list into its `clippy.toml`:
 //!
@@ -21,6 +22,13 @@
 //!     { path = "egui::CollapsingHeader::new", reason = "use layout::collapsing" },
 //!     { path = "egui::Ui::selectable_value", reason = "use ComboBox::choose, combo_option or nav::MenuItem" },
 //!     { path = "egui::Ui::selectable_label", reason = "use ComboBox::choose, combo_option or nav::MenuItem" },
+//!     { path = "egui::Ui::button", reason = "use a trellis_egui::controls button" },
+//!     { path = "egui::Ui::small_button", reason = "use controls::compact_button" },
+//!     { path = "egui::Ui::checkbox", reason = "use controls::toggle" },
+//!     { path = "egui::Ui::link", reason = "use controls::text_link" },
+//!     # … `Checkbox`, `RadioButton`, `Link` and `Hyperlink`'s constructors, `Ui::toggle_value`,
+//!     # `radio`, `radio_value`, `hyperlink`, `hyperlink_to`, `collapsing` and the
+//!     # `menu_*button`s, as in Trellis's clippy.toml
 //!     { path = "egui::Color32::from_rgb", reason = "take colours from look::Palette or Tone" },
 //!     # … every `Color32::from_*` constructor, `egui::Rgba::from_*` and `egui::ecolor::Hsva::new`,
 //!     # as in Trellis's clippy.toml

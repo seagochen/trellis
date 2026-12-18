@@ -10,16 +10,20 @@ use egui::{ImageSource, Rect, Response, RichText, Sense, Ui, Vec2};
 use super::button::ButtonVariant;
 use crate::icons::Icon;
 
-/// A slider with a small handle and its filled part in the accent. egui sizes the handle from
-/// the row's height, so the row is made short here; its number field keeps its own padding.
+/// A slider with a small handle and its filled part in the accent's ink. The rail and the
+/// handle at rest are [`Palette::border_strong`] (egui paints both from one slot), the handle
+/// outlined in the text's line; under the pointer the handle turns to the accent's ink,
+/// lighter (dark) or darker (light), and dragged it is the accent's ink. egui sizes the handle
+/// from the row's height, so the row is made short here; its number field keeps its own
+/// padding.
 pub fn slider(ui: &mut Ui, slider: egui::Slider<'_>) -> Response {
     let palette = Palette::of(ui);
     ui.scope(|ui| {
         ui.spacing_mut().interact_size.y = SLIDER_HEIGHT;
         let visuals = ui.visuals_mut();
         visuals.slider_trailing_fill = true;
-        // The rail and handle are marks on the page: the accent's ink, lighter (dark) or darker
-        // (light) under the pointer.
+        // The filled part, and the handle under the pointer or dragged, in the accent's ink; the
+        // rail and the resting handle share egui's inactive fill.
         visuals.selection.bg_fill = palette.accent_ink;
         visuals.widgets.inactive.bg_fill = palette.border_strong;
         visuals.widgets.hovered.bg_fill = mix(palette.accent_ink, palette.shade(), MIX_HOVER);
@@ -35,6 +39,7 @@ pub fn slider_enabled(ui: &mut Ui, enabled: bool, slider: egui::Slider<'_>) -> R
 }
 
 /// A setting switched on or off, labelled `label`, a control's height; whether it changed.
+#[expect(clippy::disallowed_methods, reason = "a Trellis control: egui's Checkbox made here at the look's height")]
 pub fn toggle(ui: &mut Ui, value: &mut bool, label: &str) -> bool {
     ui.scope(|ui| {
         ui.spacing_mut().interact_size.y = CONTROL_HEIGHT;
@@ -226,6 +231,28 @@ mod tests {
             assert!(!response.enabled());
             assert_eq!(ui.visuals(), &before);
         });
+    }
+
+    #[test]
+    fn a_slider_s_rail_and_resting_handle_share_the_strong_border_its_fill_the_accent_s_ink() {
+        for theme in crate::look::Theme::ALL {
+            let ctx = crate::testing::in_theme(theme);
+            let palette = theme.palette();
+            let output = frame_ctx(&ctx, Vec::new(), |ui| {
+                let mut value = 0.5_f32;
+                slider(ui, egui::Slider::new(&mut value, 0.0..=1.0).show_value(false));
+            });
+            let shapes = crate::testing::shapes(&output.shapes);
+            let handle = shapes.iter().find_map(|shape| match shape {
+                egui::Shape::Circle(circle) => Some(circle.fill),
+                _ => None,
+            });
+            assert_eq!(handle, Some(palette.border_strong), "{}: the resting handle", theme.name());
+            let fills: Vec<egui::Color32> =
+                crate::testing::fills(&output.shapes).into_iter().map(|(_, fill)| fill).collect();
+            assert!(fills.contains(&palette.border_strong), "{}: the rail", theme.name());
+            assert!(fills.contains(&palette.accent_ink), "{}: the filled part", theme.name());
+        }
     }
 
     #[test]

@@ -248,7 +248,7 @@ fn an_icon_button_and_a_link_answer_clicks() {
     let run = |events: Vec<Event>| {
         frame_ctx(&ctx, events, |ui| {
             let button = icon_button(ui, Icon::Check, "Keep", ButtonVariant::Success, Vec2::splat(CONTROL_HEIGHT));
-            let link = text_link(ui, "Show more");
+            let link = crate::controls::text_link(ui, "Show more");
             rects.set((button.rect, link.rect));
             let (a, b) = clicks.get();
             clicks.set((a | button.clicked(), b | link.clicked()));

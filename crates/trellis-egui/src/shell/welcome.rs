@@ -3,14 +3,13 @@
 //! something and the list of what was opened lately. The words, icons and what each entry
 //! does are the program's.
 
-use egui::{ImageSource, Popup, Rect, Response, RichText, Sense, Ui, Vec2};
+use egui::{ImageSource, Popup, Response, RichText, Ui};
 
-use crate::icons;
 use crate::look::{
-    BODY_SIZE, ICON_SIZE, MENU_MAX_WIDTH, MIX_FAINT, Palette, ROW_HEIGHT, SPACE_M, SPACE_S, SPACE_XL, SPACE_XXL,
-    WELCOME_MAX_WIDTH, WELCOME_SECTION_SIZE, WELCOME_SUBTITLE_SIZE, WELCOME_TITLE_SIZE, WELCOME_TOP_MAX,
+    MENU_MAX_WIDTH, Palette, ROW_HEIGHT, SPACE_M, SPACE_S, SPACE_XL, SPACE_XXL, WELCOME_MAX_WIDTH,
+    WELCOME_SECTION_SIZE, WELCOME_SUBTITLE_SIZE, WELCOME_TITLE_SIZE, WELCOME_TOP_MAX,
 };
-use crate::nav;
+use crate::{controls, nav};
 
 /// How many entries the recent list shows before its "more": VS Code's five.
 pub const RECENT_SHOWN: usize = 5;
@@ -51,46 +50,26 @@ pub fn section(ui: &mut Ui, text: &str) {
     ui.add_space(SPACE_S);
 }
 
-/// A link that starts something: `icon` and `text` in the accent, a row high, underlined under
-/// the pointer; `hint` on hover. Faint and inert unless `enabled`.
+/// A link that starts something: `icon` and `text` as a [`controls::icon_link`]; `hint` on
+/// hover. Faint and inert unless `enabled`.
 pub fn link(ui: &mut Ui, icon: ImageSource<'_>, text: &str, hint: &str, enabled: bool) -> Response {
-    let palette = Palette::of(ui);
-    let ink = if enabled { palette.accent_ink } else { palette.faint(palette.accent_ink, palette.page, MIX_FAINT) };
-    let sense = if enabled { Sense::click() } else { Sense::hover() };
-    let galley = nav::line(ui, text, BODY_SIZE, ink);
-    let size = egui::vec2(ICON_SIZE + SPACE_S + galley.size().x, ROW_HEIGHT);
-    let (rect, response) = ui.allocate_exact_size(size, sense);
-    let icon_rect =
-        Rect::from_min_size(egui::pos2(rect.left(), rect.center().y - ICON_SIZE / 2.0), Vec2::splat(ICON_SIZE));
-    icons::paint(ui.painter(), icon_rect, icon, ink);
-    let at = egui::pos2(rect.left() + ICON_SIZE + SPACE_S, rect.center().y - galley.size().y / 2.0);
-    let text_rect = Rect::from_min_size(at, galley.size());
-    ui.painter().galley(at, galley, ink);
-    if response.hovered() {
-        ui.painter().hline(text_rect.x_range(), text_rect.bottom(), palette.line(ink));
-    }
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Link, enabled, text));
-    let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
+    let response = ui.add_enabled_ui(enabled, |ui| controls::icon_link(ui, icon, text)).inner;
     if hint.is_empty() { response } else { response.on_hover_text(hint).on_disabled_hover_text(hint) }
 }
 
-/// An entry of the recent list: a name as a link, then where it is, faint.
+/// An entry of the recent list, a row high: a name as a [`controls::text_link`], then where it
+/// is, muted, cut short when the row is too narrow. The link's response.
 pub fn recent(ui: &mut Ui, name: &str, place: &str) -> Response {
     let palette = Palette::of(ui);
-    let name_galley = nav::line(ui, name, BODY_SIZE, palette.accent_ink);
-    let place_galley = nav::line(ui, place, BODY_SIZE, palette.text_muted);
-    let width = (name_galley.size().x + SPACE_M + place_galley.size().x).min(ui.available_width());
-    let (rect, response) = ui.allocate_exact_size(egui::vec2(width, ROW_HEIGHT), Sense::click());
-    let at = egui::pos2(rect.left(), rect.center().y - name_galley.size().y / 2.0);
-    let name_rect = Rect::from_min_size(at, name_galley.size());
-    ui.painter().galley(at, name_galley, palette.accent_ink);
-    if response.hovered() {
-        ui.painter().hline(name_rect.x_range(), name_rect.bottom(), palette.line(palette.accent_ink));
-    }
-    let after = egui::pos2(name_rect.right() + SPACE_M, at.y);
-    ui.painter().with_clip_rect(rect).galley(after, place_galley, palette.text_muted);
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Link, true, name));
-    response.on_hover_cursor(egui::CursorIcon::PointingHand)
+    let row = egui::Layout::left_to_right(egui::Align::Center);
+    ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), ROW_HEIGHT), row, |ui| {
+        ui.set_min_height(ROW_HEIGHT);
+        ui.spacing_mut().item_spacing.x = SPACE_M;
+        let link = controls::text_link(ui, name);
+        ui.add(egui::Label::new(RichText::new(place).color(palette.text_muted)).truncate().selectable(false));
+        link
+    })
+    .inner
 }
 
 /// A link of the start list.

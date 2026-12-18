@@ -143,7 +143,7 @@ mod tests {
             let run = |events, kept: &mut Notifications| {
                 let mut bell = egui::Rect::NOTHING;
                 frame_ctx(&ctx, events, |ui| {
-                    let response = ui.button("bell");
+                    let response = crate::controls::secondary_button(ui, "bell");
                     bell = response.rect;
                     kept.popup(&response, icons());
                 });
