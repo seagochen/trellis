@@ -316,11 +316,12 @@ fn caption(ui: &mut Ui, text: &str) {
 }
 
 /// A box `height` tall across the page, outlined, for parts that take all the room they are
-/// given (panels, scroll areas, canvases): `add` draws in it, clipped to it.
+/// given (panels, scroll areas, canvases): `add` draws in it, clipped to it. The outline is
+/// square like the clip, so a part that fills its room shows nothing past the outline.
 fn boxed(ui: &mut Ui, height: f32, add: impl FnOnce(&mut Ui)) {
     let rect = sized(ui, height, add);
     let palette = Palette::of(ui);
-    ui.painter().rect_stroke(rect, tokens::RADIUS, palette.line(palette.border), StrokeKind::Outside);
+    ui.painter().rect_stroke(rect, 0.0, palette.line(palette.border), StrokeKind::Outside);
 }
 
 /// `add` in a space as wide as what is left and `height` high, on the page itself (what sits
@@ -345,6 +346,35 @@ mod tests {
         names.sort_unstable();
         names.dedup();
         assert_eq!(names.len(), Section::ALL.len(), "no two alike");
+    }
+
+    /// A box's outline has the corners of what fills it, since a part is clipped to the box's
+    /// rectangle: a canvas's ground in every theme shows nothing past the outline.
+    #[test]
+    fn a_box_s_outline_has_the_corners_of_what_fills_it() {
+        for theme in tokens::Theme::ALL {
+            let ctx = egui::Context::default();
+            theme.install(&ctx);
+            let mut inside = egui::Rect::NOTHING;
+            let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+                boxed(ui, 200.0, |ui| {
+                    inside = ui.max_rect();
+                    trellis::egui::canvas::Canvas::default().show(ui, Vec2::new(64.0, 48.0), false);
+                });
+            });
+            output.textures_delta.clear();
+            let rects: Vec<egui::epaint::RectShape> = output
+                .shapes
+                .iter()
+                .filter_map(|clipped| match &clipped.shape {
+                    egui::Shape::Rect(rect) if rect.rect == inside => Some(rect.clone()),
+                    _ => None,
+                })
+                .collect();
+            let outline = rects.iter().find(|rect| !rect.stroke.is_empty()).expect("the box's outline");
+            let ground = rects.iter().find(|rect| rect.fill == theme.palette().canvas).expect("the canvas's ground");
+            assert_eq!(outline.corner_radius, ground.corner_radius, "{theme:?}");
+        }
     }
 
     #[test]
