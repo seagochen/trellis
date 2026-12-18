@@ -5,14 +5,24 @@
 //! Numeric ticks are "nice numbers" with loose labelling: the step is 1, 2 or 5 × 10^k, the
 //! first tick at or below the least value and the last at or above the greatest, so the ticks
 //! span the data; among such steps the one whose tick count is nearest the target wins, the
-//! count kept between two and the target plus two.
+//! count kept between two and the target plus two, and never past a thousand (a larger
+//! target takes a larger step).
+//!
+//! Any numbers make ticks: ends are made finite, held within ±1e300 and ordered, and kept at
+//! least 1e-300 apart, before any step is worked out, so no logarithm, power or count
+//! overflows.
 
 /// The largest magnitude an axis handles; beyond it values are clamped, so no step or tick
 /// overflows.
 const LIMIT: f64 = 1e300;
+/// The narrowest span an axis handles: a narrower one (a subnormal span) is widened, so no
+/// step underflows.
+const SMALLEST: f64 = 1.0 / LIMIT;
 /// How close to a whole number of steps a value may be and count as on it (in steps): absorbs
 /// the rounding of decimal steps such as 0.1.
 const SNAP: f64 = 1e-9;
+/// The most ticks an axis has: a larger target takes a larger step, never a cut.
+const MAX_TICKS: usize = 1_000;
 
 /// A numeric axis's ticks.
 #[derive(Clone, Debug, PartialEq)]
@@ -37,14 +47,17 @@ impl Ticks {
     }
 }
 
-/// Ticks spanning `low` to `high`, about `target` of them (at least two, at most `target + 2`;
-/// a target below two counts as two). Ends in either order; a non-finite end gives way to the
-/// other, both non-finite give 0 to 1; a single value is widened 5% each way (0 to ±0.5).
+/// Ticks spanning `low` to `high`, about `target` of them (at least two, at most `target + 2`
+/// and a thousand; a target below two counts as two, one past 998 as 998). Ends in either
+/// order; a non-finite end gives way to the other, both non-finite give 0 to 1; a single
+/// value, or a span narrower than 1e-300, is widened 5% each way (±0.5 about a value too
+/// small for that).
 pub fn nice_ticks(low: f64, high: f64, target: usize) -> Ticks {
-    let target = target.max(2);
+    let target = target.clamp(2, MAX_TICKS - 2);
     let (low, high) = span(low, high);
     let raw = (high - low) / target as f64;
     let base = raw.log10().floor() as i32;
+    let coarsest = Candidate::new(low, high, 5.0, base + 2);
     let mut best: Option<(usize, f64, Candidate)> = None;
     for exponent in base - 1..=base + 2 {
         for multiple in [1.0, 2.0, 5.0] {
@@ -59,24 +72,33 @@ pub fn nice_ticks(low: f64, high: f64, target: usize) -> Ticks {
             }
         }
     }
-    best.map_or_else(|| Candidate::new(low, high, 1.0, base).ticks(), |(_, _, candidate)| candidate.ticks())
+    // The coarsest step has the fewest ticks, within the target plus two by the base's choice.
+    best.map_or(coarsest, |(_, _, candidate)| candidate).ticks()
 }
 
-/// The ends as an axis can use them: finite, clamped, ascending, apart.
-fn span(low: f64, high: f64) -> (f64, f64) {
+/// The ends as an axis can use them: finite, clamped, ascending. A zoomed window is kept to
+/// these, so its width never overflows.
+pub(crate) fn ends(low: f64, high: f64) -> (f64, f64) {
     let clamp = |v: f64| v.clamp(-LIMIT, LIMIT);
-    let (low, high) = match (low.is_finite(), high.is_finite()) {
+    match (low.is_finite(), high.is_finite()) {
         (true, true) => (clamp(low.min(high)), clamp(low.max(high))),
         (true, false) => (clamp(low), clamp(low)),
         (false, true) => (clamp(high), clamp(high)),
         (false, false) => (0.0, 1.0),
-    };
+    }
+}
+
+/// The ends as nice ticks can span them ([`ends`]), and apart: by more than a trillionth of
+/// their magnitude and [`SMALLEST`].
+fn span(low: f64, high: f64) -> (f64, f64) {
+    let (low, high) = ends(low, high);
     let magnitude = low.abs().max(high.abs());
-    if high - low > magnitude * 1e-12 {
+    if high - low > (magnitude * 1e-12).max(SMALLEST) {
         return (low, high);
     }
     let centre = low / 2.0 + high / 2.0;
-    let pad = if centre == 0.0 { 0.5 } else { centre.abs() * 0.05 };
+    let pad = centre.abs() * 0.05;
+    let pad = if pad < SMALLEST { 0.5 } else { pad };
     (centre - pad, centre + pad)
 }
 
@@ -117,16 +139,18 @@ impl Candidate {
         self.at(self.last) - self.at(self.first)
     }
 
+    /// Its ticks: as many as [`Candidate::count`], which the target keeps to [`MAX_TICKS`]
+    /// (held there all the same, as a count past it would not fit in memory).
     fn ticks(&self) -> Ticks {
-        let count = self.count().min(1_000);
+        let count = self.count().min(MAX_TICKS);
         let values = (0..count).map(|i| self.at(self.first + i as f64)).collect();
         Ticks { values, step: self.at(1.0), exponent: self.exponent }
     }
 }
 
-/// `value` × 10^`exponent`, dividing for a negative power.
+/// `value` × 10^`exponent`, dividing for a negative power (`i32::MIN` taken as one more).
 fn scale(value: f64, exponent: i32) -> f64 {
-    if exponent >= 0 { value * 10f64.powi(exponent) } else { value / 10f64.powi(-exponent) }
+    if exponent >= 0 { value * 10f64.powi(exponent) } else { value / 10f64.powi(exponent.saturating_neg()) }
 }
 
 /// The ticks of `low` to `high` that lie inside it, for a window or a colour bar whose ends are
@@ -152,6 +176,9 @@ const SCIENTIFIC_FROM: f64 = 1e6;
 const SCIENTIFIC_BELOW: i32 = -4;
 /// The significant digits a value on its own is written with.
 const VALUE_DIGITS: i32 = 4;
+/// The most decimals a number is written with: past any `f64`'s own (the least subnormal is
+/// about 5e-324).
+const MAX_DECIMALS: usize = 340;
 
 /// How a chart writes its numbers. An axis writes every tick with the same decimals, or every
 /// tick in scientific notation when they are very large (a million or more) or their step very
@@ -175,7 +202,8 @@ impl TickFormat {
         let scientific = (largest >= SCIENTIFIC_FROM || ticks.exponent < SCIENTIFIC_BELOW)
             .then(|| if largest > 0.0 { largest.log10().floor() as i32 } else { ticks.exponent });
         let shown = scientific.unwrap_or(0);
-        let decimals = usize::try_from(shown - ticks.exponent).unwrap_or(0);
+        // Saturating and held: a program's own `Ticks` may carry any exponent.
+        let decimals = usize::try_from(shown.saturating_sub(ticks.exponent)).unwrap_or(0).min(MAX_DECIMALS);
         TickFormat { decimals, scientific, thousands }
     }
 
@@ -209,7 +237,7 @@ impl TickFormat {
         }
         match self.scientific {
             Some(power) if value != 0.0 => {
-                format!("{:.*}e{power}", self.decimals, scale(value, -power) + 0.0)
+                format!("{:.*}e{power}", self.decimals, scale(value, power.saturating_neg()) + 0.0)
             }
             Some(_) => "0".to_owned(),
             None => {
@@ -312,6 +340,65 @@ mod tests {
         assert!(tiny.values.len() >= 2 && tiny.values.iter().all(|v| v.is_finite()));
         assert!(nice_ticks(0.0, 1.0, 0).values.len() >= 2);
         assert!(nice_ticks(f64::MIN_POSITIVE, 2.0 * f64::MIN_POSITIVE, 5).values.len() >= 2);
+    }
+
+    /// Whatever the finite ends (subnormal, as far apart as the finite numbers go) and the
+    /// target (up to `usize::MAX`), the ticks are finite, ascending, at most [`MAX_TICKS`] and
+    /// the target plus two, and cover the data (within [`LIMIT`]): a larger target takes a
+    /// larger step, never a cut.
+    #[test]
+    fn any_finite_span_and_target_is_covered_by_a_bounded_number_of_ticks() {
+        let ends = [
+            -f64::MAX,
+            -1e300,
+            -1.0,
+            -5e-324,
+            0.0,
+            5e-324,
+            1e-310,
+            f64::MIN_POSITIVE,
+            1e-300,
+            80.97469194773616,
+            80.97469194784401,
+            66.0,
+            1e300,
+            f64::MAX,
+        ];
+        let targets = [0, 1, 2, 5, 200, 998, 999, 1_000, 5_000, 1 << 40, usize::MAX - 1, usize::MAX];
+        for (low, high) in ends.iter().flat_map(|a| ends.iter().map(move |b| (*a, *b))) {
+            for target in targets {
+                let ticks = nice_ticks(low, high, target);
+                let n = ticks.values.len();
+                let most = target.max(2).saturating_add(2).min(MAX_TICKS);
+                assert!(n >= 2 && n <= most, "{low}..{high} target {target}: {n} ticks");
+                assert!(ticks.step > 0.0 && ticks.step.is_finite(), "{low}..{high} target {target}: {ticks:?}");
+                assert!(ticks.values.iter().all(|v| v.is_finite()), "{low}..{high} target {target}");
+                assert!(ticks.values.windows(2).all(|pair| pair[0] < pair[1]), "{low}..{high} target {target}");
+                let (lo, hi) = (low.min(high).max(-LIMIT), low.max(high).min(LIMIT));
+                // A value a rounding past a tick counts as on it ([`SNAP`]).
+                let slack = ticks.step * 1e-6 + lo.abs().max(hi.abs()) * 4.0 * f64::EPSILON;
+                assert!(
+                    ticks.low() <= lo + slack && ticks.high() >= hi - slack,
+                    "{lo}..{hi} target {target}: not covered"
+                );
+            }
+        }
+    }
+
+    /// A program's own ticks and formats, however odd their exponents, are written without
+    /// panicking.
+    #[test]
+    fn any_exponent_is_written() {
+        for exponent in [i32::MIN, -400, -1, 0, 400, i32::MAX] {
+            for values in [vec![0.0, 1.0], vec![f64::INFINITY, f64::NAN], vec![-f64::MAX, f64::MAX]] {
+                let ticks = Ticks { values, step: 1.0, exponent };
+                let format = TickFormat::for_ticks(&ticks, true);
+                assert!(format.decimals <= MAX_DECIMALS, "{exponent}: {format:?}");
+                let _ = ticks.values.iter().map(|value| format.format(*value)).collect::<Vec<_>>();
+            }
+            let format = TickFormat { decimals: 2, scientific: Some(exponent), thousands: false };
+            let _ = format.format(1.5);
+        }
     }
 
     /// Whatever the range and the room, at least two ticks, all inside the range.
