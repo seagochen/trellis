@@ -254,6 +254,33 @@ fn the_panel_folds_to_its_tab_row_and_maximizes_to_all_but_one() {
     }
 }
 
+/// The lowest floating message, a toast, stands clear of a workbench's status bar by the gap
+/// that parts two messages.
+#[test]
+fn the_lowest_floating_message_stands_clear_of_the_status_bar() {
+    use crate::feedback::{Floor, bottom_message, toast};
+    for theme in crate::look::Theme::ALL {
+        let ctx = crate::testing::in_theme(theme);
+        let bench = Workbench::new("bench").status_bar(StatusTone::Plain);
+        let (mut status, mut message) = (Rect::NOTHING, Rect::NOTHING);
+        for _ in 0..3 {
+            frame_ctx(&ctx, Vec::new(), |ui| {
+                bench.clone().show(ui, |ui, part| {
+                    if part == Part::Status {
+                        status = ui.max_rect();
+                    }
+                });
+                message = bottom_message(ui.ctx(), Floor::Status, false, |ui| {
+                    toast(ui, crate::look::Tone::Muted, "Copying", false, |_| ());
+                    ui.min_rect()
+                });
+            });
+        }
+        assert_eq!(status.bottom(), screen().bottom());
+        assert!(message.bottom() + crate::look::FLOOR_GAP <= status.top() + 0.5, "{message:?} over {status:?}");
+    }
+}
+
 /// Split panes: their places in order, the press's pane read before drawing, one pane drawn in
 /// the area itself.
 #[test]

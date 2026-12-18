@@ -823,8 +823,9 @@ pub const DIALOG_FOOTER_ROOM: f32 = 64.0;
 pub const TOAST_MAX_WIDTH: f32 = 460.0;
 /// Side of the dot that gives a floating notice's tone.
 pub const TOAST_DOT: f32 = 8.0;
-/// How far over the window's bottom edge the lowest floating message stands.
-pub const FLOOR_BASE: f32 = 20.0;
+/// How far over the window's bottom edge the lowest floating message stands: over a status
+/// bar, by the gap that parts two messages.
+pub const FLOOR_BASE: f32 = STATUS_BAR_HEIGHT + FLOOR_GAP;
 /// The room between two floating messages stacked at the window's bottom.
 pub const FLOOR_GAP: f32 = SPACE_S;
 

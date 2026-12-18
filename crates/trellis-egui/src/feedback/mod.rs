@@ -92,7 +92,8 @@ fn tone_frame(palette: &Palette, tone: Tone) -> Frame {
 }
 
 /// The floors of the floating messages at the window's bottom centre, lowest first: each stands
-/// on the ones under it, so none covers another.
+/// on the ones under it, so none covers another, and the lowest over a status bar
+/// ([`FLOOR_BASE`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Floor {
     /// A lasting status: what is being copied, a sync's conflicts.
