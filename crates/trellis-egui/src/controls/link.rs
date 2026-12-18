@@ -21,11 +21,16 @@ pub fn icon_link<'a>(ui: &mut Ui, icon: impl Into<ImageSource<'a>>, text: &str) 
     paint_link(ui, Some(icon.into()), RichText::new(text), ROW_HEIGHT)
 }
 
-/// The ink a link is drawn in: the accent's, faint while disabled ([`Palette::faint`], which
-/// keeps it readable under high contrast).
+/// The ink a link is drawn in: the accent's, faint while disabled ([`Palette::faint`]). Under
+/// high contrast, as a disabled button's text, egui's fade of the disabled `Ui` is the only
+/// one, which keeps it readable ([`Palette::disabled_alpha`]).
 fn link_ink(ui: &Ui) -> Color32 {
     let palette = Palette::of(ui);
-    if ui.is_enabled() { palette.accent_ink } else { palette.faint(palette.accent_ink, palette.page, MIX_FAINT) }
+    if ui.is_enabled() || palette.is_high_contrast() {
+        palette.accent_ink
+    } else {
+        palette.faint(palette.accent_ink, palette.page, MIX_FAINT)
+    }
 }
 
 /// A link of `text` after `icon` (if any), at least `height` tall, the text centred on it and
@@ -116,6 +121,16 @@ mod tests {
                 |shape| matches!(shape, egui::Shape::LineSegment { stroke, .. } if stroke.color != palette.accent_ink),
             );
             assert!(faint && !underlined(&output.shapes, palette.accent_ink), "{}: faint", theme.name());
+            if palette.is_high_contrast() {
+                let readable = shapes.iter().all(|shape| match shape {
+                    egui::Shape::LineSegment { stroke, .. } => {
+                        crate::look::contrast_ratio(crate::look::over(stroke.color, palette.page), palette.page)
+                            >= crate::look::INK_CONTRAST
+                    }
+                    _ => true,
+                });
+                assert!(readable, "{}: a disabled link still reads under high contrast", theme.name());
+            }
             assert!((rect.get().height() - ROW_HEIGHT).abs() < 0.5, "an icon link is a row high");
             for event in click(rect.get().center()) {
                 run(vec![event]);
