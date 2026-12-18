@@ -10,7 +10,8 @@ use egui::{Event, Key, Pos2, Rect, Ui};
 use super::*;
 use crate::look::{
     ACTIVITY_SIZE, COMMAND_CENTRE_MAX_WIDTH, EDITOR_MIN_WIDTH, MENU_BAR_MENU_WIDTH, PANEL_HEIGHT, ROW_HEIGHT,
-    SIDE_BAR_MIN_WIDTH, SIDE_BAR_WIDTH, STATUS_BAR_HEIGHT, TAB_HEIGHT, TITLE_BAR_HEIGHT, WELCOME_MAX_WIDTH,
+    SIDE_BAR_MIN_WIDTH, SIDE_BAR_WIDTH, SPACE_S, STATUS_BAR_HEIGHT, TAB_HEIGHT, TITLE_BAR_HEIGHT, WELCOME_MAX_WIDTH,
+    WINDOW_BUTTON_WIDTH,
 };
 use crate::testing::icon;
 use crate::testing::{click, frame_ctx, key, screen, themed};
@@ -23,48 +24,57 @@ fn frames(ctx: &egui::Context, events: Vec<Event>, add: impl Fn(&mut Ui)) {
     frame_ctx(ctx, Vec::new(), &add);
 }
 
-/// The title bar lays out the program's parts: leading at the left, trailing before the
-/// window's buttons, the centre box in the middle; the whole bar is registered, so a click on
-/// it does not dismiss a dialog in front.
+/// The title bar lays out the program's parts the way each system has it, on any computer:
+/// leading at the left after the room for macOS's buttons, trailing before the window's
+/// buttons (where the bar draws them), the centre box in the middle; the whole bar is
+/// registered, so a click on it does not dismiss a dialog in front.
 #[test]
 fn the_title_bar_places_the_program_s_parts_and_registers_the_whole_bar() {
+    let _regions = title_bar::CAPTION_REGIONS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     for theme in crate::look::Theme::ALL {
-        let ctx = crate::testing::in_theme(theme);
-        let placed: RefCell<HashMap<Slot, Rect>> = RefCell::new(HashMap::new());
-        let bar = Cell::new(Rect::NOTHING);
-        let draw = |ui: &mut Ui| {
-            let shown = TitleBar::new("bar").centre().show(ui, |ui, slot| {
-                let (rect, _) = ui.allocate_exact_size(egui::vec2(60.0, ROW_HEIGHT), egui::Sense::click());
-                placed.borrow_mut().insert(slot, if slot == Slot::Centre { ui.max_rect() } else { rect });
-            });
-            bar.set(shown.rect);
-        };
-        frame_ctx(&ctx, Vec::new(), draw);
-        assert_eq!(bar.get().height(), TITLE_BAR_HEIGHT, "the look's height");
-        let placed = placed.borrow().clone();
-        let (leading, trailing, centre) = (placed[&Slot::Leading], placed[&Slot::Trailing], placed[&Slot::Centre]);
-        assert!(leading.left() < 40.0, "{leading:?}");
-        assert!(trailing.right() < screen().right() - 2.0 * crate::look::WINDOW_BUTTON_WIDTH || !title_bar::drawn());
-        assert!(
-            leading.right() < centre.left() && centre.right() < trailing.left(),
-            "{leading:?} {centre:?} {trailing:?}"
-        );
-        assert!((centre.center().x - screen().center().x).abs() < 1.0, "centred: {centre:?}");
-        assert!(centre.width() <= COMMAND_CENTRE_MAX_WIDTH);
-        frames(&ctx, click(egui::pos2(300.0, 10.0)), draw);
-        let input = egui::RawInput {
-            screen_rect: Some(screen()),
-            events: click(egui::pos2(300.0, 10.0)),
-            ..Default::default()
-        };
-        let mut seen = false;
-        let mut output = ctx.run_ui(input, |ui| {
-            draw(ui);
-            seen |= crate::window::clicked_on_bar(ui.ctx());
-        });
-        output.textures_delta.clear();
-        assert!(seen, "a click on the bar is the bar's");
+        for platform in title_bar::Platform::ALL {
+            title_bar_on(theme, platform);
+        }
     }
+}
+
+/// [`the_title_bar_places_the_program_s_parts_and_registers_the_whole_bar`] in `theme`, the way
+/// `platform` has the bar.
+fn title_bar_on(theme: crate::look::Theme, platform: title_bar::Platform) {
+    let ctx = crate::testing::in_theme(theme);
+    let placed: RefCell<HashMap<Slot, Rect>> = RefCell::new(HashMap::new());
+    let bar = Cell::new(Rect::NOTHING);
+    let draw = |ui: &mut Ui| {
+        let shown = TitleBar::new("bar").centre().show_on(platform, ui, |ui, slot| {
+            let (rect, _) = ui.allocate_exact_size(egui::vec2(60.0, ROW_HEIGHT), egui::Sense::click());
+            placed.borrow_mut().insert(slot, if slot == Slot::Centre { ui.max_rect() } else { rect });
+        });
+        bar.set(shown.rect);
+    };
+    frame_ctx(&ctx, Vec::new(), draw);
+    assert_eq!(bar.get().height(), TITLE_BAR_HEIGHT, "the look's height");
+    let placed = placed.borrow().clone();
+    let (leading, trailing, centre) = (placed[&Slot::Leading], placed[&Slot::Trailing], placed[&Slot::Centre]);
+    let room = platform.leading_room();
+    assert_eq!(leading.left(), bar.get().left() + room + SPACE_S, "{platform:?}: {leading:?}");
+    let buttons = if platform.drawn() { 3.0 * WINDOW_BUTTON_WIDTH } else { 0.0 };
+    assert_eq!(trailing.right(), bar.get().right() - buttons - SPACE_S, "{platform:?}: {trailing:?}");
+    assert!(
+        leading.right() < centre.left() && centre.right() < trailing.left(),
+        "{platform:?}: {leading:?} {centre:?} {trailing:?}"
+    );
+    assert!((centre.center().x - screen().center().x).abs() < 1.0, "{platform:?}: centred: {centre:?}");
+    assert!(centre.width() <= COMMAND_CENTRE_MAX_WIDTH);
+    frames(&ctx, click(egui::pos2(300.0, 10.0)), draw);
+    let input =
+        egui::RawInput { screen_rect: Some(screen()), events: click(egui::pos2(300.0, 10.0)), ..Default::default() };
+    let mut seen = false;
+    let mut output = ctx.run_ui(input, |ui| {
+        draw(ui);
+        seen |= crate::window::clicked_on_bar(ui.ctx());
+    });
+    output.textures_delta.clear();
+    assert!(seen, "{platform:?}: a click on the bar is the bar's");
 }
 
 /// A narrow bar leaves the centre box out rather than over the program's parts.

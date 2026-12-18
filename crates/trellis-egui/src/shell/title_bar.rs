@@ -34,11 +34,17 @@ pub const CUSTOM: bool = cfg!(not(target_os = "macos"));
 /// (`trellis_winframe`): on Windows.
 pub const SYSTEM_FRAME: bool = cfg!(windows);
 
+/// Held by the tests that tell the system where the caption is
+/// (`Platform::Windows { caption_taken: true }`): the regions are the process's, so a test that
+/// reads them back must not meet another one writing them.
+#[cfg(test)]
+pub(super) static CAPTION_REGIONS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// Which system's way the bar follows. The public functions follow this computer's
 /// ([`Platform::current`]); each way is a value, so that the tests check all three on any
 /// computer through the same code.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Platform {
+pub(super) enum Platform {
     /// Windows: the system's frame kept, its caption taken by `trellis_winframe` once
     /// `caption_taken`.
     Windows { caption_taken: bool },
@@ -49,6 +55,11 @@ enum Platform {
 }
 
 impl Platform {
+    /// Every way, for the tests that check them all on any computer.
+    #[cfg(test)]
+    pub(super) const ALL: [Platform; 4] =
+        [Self::Windows { caption_taken: true }, Self::Windows { caption_taken: false }, Self::Linux, Self::Mac];
+
     /// This computer's.
     fn current() -> Self {
         if SYSTEM_FRAME {
@@ -70,8 +81,13 @@ impl Platform {
         matches!(self, Self::Windows { .. })
     }
 
+    /// The room at the bar's left end for the system's buttons: macOS's, none elsewhere.
+    pub(super) fn leading_room(self) -> f32 {
+        if self.custom() { 0.0 } else { WINDOW_MAC_BUTTONS }
+    }
+
     /// See [`drawn`].
-    fn drawn(self) -> bool {
+    pub(super) fn drawn(self) -> bool {
         match self {
             Self::Windows { caption_taken } => caption_taken,
             Self::Linux => true,
@@ -109,9 +125,7 @@ pub fn leading(ui: &mut Ui) {
 
 /// [`leading`] the way `platform` needs it.
 fn leading_on(platform: Platform, ui: &mut Ui) {
-    if !platform.custom() {
-        ui.add_space(WINDOW_MAC_BUTTONS);
-    }
+    ui.add_space(platform.leading_room());
 }
 
 /// A window button of the bar.
@@ -302,41 +316,46 @@ impl TitleBar {
     }
 
     /// Draw the bar at the top of what `ui` has left; `slot` draws the program's parts.
+    pub fn show(self, ui: &mut Ui, slot: impl FnMut(&mut Ui, Slot)) -> egui::Response {
+        self.show_on(Platform::current(), ui, slot)
+    }
+
+    /// [`show`](Self::show) the way `platform` lays the bar out.
     #[expect(
         clippy::disallowed_methods,
         reason = "a Trellis surface: egui's Frame made here in the look's colours and margins"
     )]
-    pub fn show(self, ui: &mut Ui, slot: impl FnMut(&mut Ui, Slot)) -> egui::Response {
+    pub(super) fn show_on(self, platform: Platform, ui: &mut Ui, slot: impl FnMut(&mut Ui, Slot)) -> egui::Response {
         let frame = egui::Frame::new().fill(Palette::of(ui).surface);
         egui::Panel::top(self.id)
             .resizable(false)
             .exact_size(TITLE_BAR_HEIGHT)
             .frame(frame)
-            .show(ui, |ui| self.contents(ui, slot))
+            .show(ui, |ui| self.contents(platform, ui, slot))
             .response
     }
 
     /// The bar's row: leading, then right to left the buttons and trailing, the space between
     /// them, and the box over its middle.
-    fn contents(self, ui: &mut Ui, mut slot: impl FnMut(&mut Ui, Slot)) {
+    fn contents(self, platform: Platform, ui: &mut Ui, mut slot: impl FnMut(&mut Ui, Slot)) {
         let bar = ui.max_rect();
         set_bar(ui.ctx(), bar);
         ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
-            leading(ui);
+            leading_on(platform, ui);
             ui.add_space(SPACE_S);
             slot(ui, Slot::Leading);
             let leading_end = ui.min_rect().right();
             let mut centre = None;
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let maximize = buttons(ui);
+                let maximize = buttons_on(platform, ui);
                 ui.add_space(SPACE_S);
                 slot(ui, Slot::Trailing);
                 let trailing_start = if ui.min_rect().width() > 0.0 { ui.min_rect().left() } else { bar.right() };
                 centre =
                     self.centre.then(|| centre_rect(bar, leading_end + SPACE_M, trailing_start - SPACE_M)).flatten();
                 let space = rest_of_row(ui, leading_end);
-                drag_area(ui, space, maximize, centre.as_slice());
+                drag_area_on(platform, ui, space, maximize, centre.as_slice());
             });
             if let Some(centre) = centre {
                 let layout = egui::Layout::left_to_right(egui::Align::Center);
@@ -473,6 +492,7 @@ mod tests {
     #[test]
     fn on_windows_the_bar_draws_the_buttons_and_tells_the_system_where_its_caption_is() {
         let platform = Platform::Windows { caption_taken: true };
+        let _regions = CAPTION_REGIONS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let ctx = egui::Context::default();
         let (maximize, space) = check_buttons(&ctx, platform);
         let hole = Rect::from_min_size(Pos2::new(100.0, 4.0), Vec2::new(80.0, 22.0));
@@ -514,7 +534,12 @@ mod tests {
             (builder.fullsize_content_view, builder.title_shown, builder.titlebar_shown, builder.decorations),
             (Some(true), Some(false), Some(false), None)
         );
-        for (platform, room) in [(Platform::Mac, WINDOW_MAC_BUTTONS), (Platform::Linux, 0.0)] {
+        for platform in Platform::ALL {
+            let room = match platform {
+                Platform::Mac => WINDOW_MAC_BUTTONS,
+                Platform::Windows { .. } | Platform::Linux => 0.0,
+            };
+            assert_eq!(platform.leading_room(), room, "{platform:?}");
             let mut output = ctx.run_ui(RawInput::default(), |ui| {
                 ui.horizontal(|ui| {
                     let start = ui.cursor().left();
