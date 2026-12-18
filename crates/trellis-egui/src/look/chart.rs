@@ -308,14 +308,15 @@ impl Palette {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::super::{
         DARK, GLASS_DARK, GLASS_LIGHT, HIGH_CONTRAST_DARK, HIGH_CONTRAST_LIGHT, LIGHT, Theme, contrast_ratio,
         linear_rgb,
     };
     use super::*;
 
-    fn linear(colour: Color32) -> [f64; 3] {
+    /// `colour` as linear light.
+    pub(in crate::look) fn linear(colour: Color32) -> [f64; 3] {
         linear_rgb(colour).map(f64::from)
     }
 
@@ -341,7 +342,7 @@ mod tests {
     }
 
     /// Euclidean distance in OKLab ×100.
-    fn delta_e(a: [f64; 3], b: [f64; 3]) -> f64 {
+    pub(in crate::look) fn delta_e(a: [f64; 3], b: [f64; 3]) -> f64 {
         let (a, b) = (oklab(a), oklab(b));
         100.0 * ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
     }

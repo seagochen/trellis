@@ -379,8 +379,10 @@ pub const HIGH_CONTRAST_LIGHT: Palette = Palette {
     success_solid: Color32::from_rgb(0x14, 0x53, 0x2D),
     on_success: Color32::WHITE,
     success_soft: Color32::from_rgb(0xE6, 0xF6, 0xEC),
-    warning: Color32::from_rgb(0x7C, 0x2D, 0x12),
-    warning_solid: Color32::from_rgb(0x7C, 0x2D, 0x12),
+    // A dark brown, not the orange of the other themes: at 7:1 an orange sits on top of the
+    // danger red, so the warning stands apart by being darker.
+    warning: Color32::from_rgb(0x4E, 0x16, 0x00),
+    warning_solid: Color32::from_rgb(0x4E, 0x16, 0x00),
     on_warning: Color32::WHITE,
     warning_soft: Color32::from_rgb(0xFD, 0xF1, 0xE2),
     overlay_neutral: Color32::from_rgb(0x27, 0x27, 0x2A),
@@ -1399,6 +1401,36 @@ mod tests {
                 {
                     let ratio = least_contrast(edge, ground);
                     assert!(ratio >= least, "{}: {what} {edge:?} on {ground:?}: {ratio:.2}", theme.label());
+                }
+            }
+        }
+    }
+
+    /// The least distance between two status colours under high contrast, in OKLab ΔE ×100
+    /// (the measure the chart's hues are held to): the data-viz method's normal-vision floor
+    /// for colours meant to be told apart, the one neighbouring series keep. The 7:1 floor
+    /// drives every status ink of the light theme dark, towards each other; this keeps them
+    /// apart for normal vision. Colour-vision deficiency is not held to it (red and orange meet
+    /// there by nature): a tone's icon carries it for every vision.
+    const STATUS_DISTANCE: f64 = 15.0;
+
+    /// Under high contrast danger, warning and success stand apart as inks (text, icons) and
+    /// as solid fills (badges): a warning is never read as an error.
+    #[test]
+    fn status_colours_stand_apart_under_high_contrast() {
+        use chart::tests::{delta_e, linear};
+        for theme in Theme::ALL.into_iter().filter(|theme| theme.look.contrast == Contrast::High) {
+            let palette = theme.palette();
+            for (what, set) in [
+                ("ink", [palette.danger, palette.warning, palette.success]),
+                ("solid", [palette.danger, palette.warning_solid, palette.success_solid]),
+            ] {
+                for (index, a) in set.iter().enumerate() {
+                    for b in &set[index + 1..] {
+                        let distance = delta_e(linear(*a), linear(*b));
+                        let label = theme.label();
+                        assert!(distance >= STATUS_DISTANCE, "{label}: {what} {a:?} and {b:?}: ΔE {distance:.1}");
+                    }
                 }
             }
         }
