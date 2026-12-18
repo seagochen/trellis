@@ -3,8 +3,7 @@
 use egui::{Response, RichText, Ui, UiBuilder};
 
 use crate::look::{
-    CARD_RADIUS, KANBAN_COLUMN_MIN_WIDTH, KANBAN_MIN_HEIGHT, PROGRESS_HEIGHT, Palette, SPACE_M, SPACE_S, SPACE_XL,
-    SPACE_XS,
+    CARD_RADIUS, KANBAN_COLUMN_MIN_WIDTH, KANBAN_MIN_HEIGHT, PROGRESS_HEIGHT, Palette, SPACE_S, SPACE_XS,
 };
 
 /// One column of a board: its title, its cards' items, and what an empty one says.
@@ -33,25 +32,37 @@ pub fn kanban<T: Clone + Send + Sync + 'static>(
 ) -> Option<(T, usize)> {
     let mut dropped = None;
     let count = columns.len().max(1) as f32;
-    let width = ((ui.available_width() - SPACE_M * (count - 1.0)) / count).max(KANBAN_COLUMN_MIN_WIDTH);
+    let gap = ui.spacing().item_spacing;
+    // Whole points: egui places each column at a whole point, so a fraction would add up.
+    let width = ((ui.available_width() - gap.x * (count - 1.0)) / count).floor().max(KANBAN_COLUMN_MIN_WIDTH);
     let height = ui.available_height().max(KANBAN_MIN_HEIGHT);
-    let margin = SPACE_S;
-    // Below the column's title row.
-    let body = height - (2.0 * SPACE_XL - SPACE_S);
+    // egui lays the drop zone out with this frame's border but paints it with the widgets'
+    // resting one, or the focus ring under a dragged card: room for the wider of the two.
+    let widgets = &ui.visuals().widgets;
+    let mut border = widgets.inactive.bg_stroke;
+    border.width = border.width.max(widgets.active.bg_stroke.width);
+    let frame = egui::Frame::new()
+        .fill(Palette::of(ui).muted)
+        .stroke(border)
+        .corner_radius(CARD_RADIUS)
+        .inner_margin(SPACE_S as i8);
+    let inner = frame.total_margin().sum();
     ui.horizontal_top(|ui| {
         for (index, column) in columns.iter().enumerate() {
             ui.vertical(|ui| {
                 ui.set_width(width);
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new(&column.title).strong());
-                    ui.label(RichText::new(column.items.len().to_string()).weak());
-                });
-                let frame = egui::Frame::new()
-                    .fill(Palette::of(ui).muted)
-                    .corner_radius(CARD_RADIUS)
-                    .inner_margin(margin as i8);
+                let title = ui
+                    .horizontal(|ui| {
+                        ui.label(RichText::new(&column.title).strong());
+                        ui.label(RichText::new(column.items.len().to_string()).weak());
+                    })
+                    .response
+                    .rect
+                    .height();
+                // What is left below the title row, inside the zone's border and margin.
+                let body = (height - title - gap.y - inner.y).max(0.0);
                 let (_, payload) = ui.dnd_drop_zone::<T, ()>(frame, |ui| {
-                    ui.set_width(width - 2.0 * margin);
+                    ui.set_width(width - inner.x);
                     ui.set_min_height(body);
                     column_cards(ui, (salt, index), column, body, &mut card);
                 });

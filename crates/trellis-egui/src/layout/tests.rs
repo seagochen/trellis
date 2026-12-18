@@ -277,6 +277,51 @@ fn a_board_shows_its_columns() {
     assert!(said("Nothing yet") && said("To do"));
 }
 
+/// A board keeps to the room it is given in every theme: its columns' borders and lower
+/// corners whole, a card dragged over a column (its border then the focus ring) included.
+#[test]
+fn a_board_keeps_to_its_room_in_every_theme() {
+    let room = Rect::from_min_size(pos2(20.0, 30.0), vec2(900.0, 400.0));
+    let columns = vec![
+        Column { title: "To do".to_string(), items: vec![1u32, 2], empty: String::new() },
+        Column { title: "Doing".to_string(), items: vec![3], empty: String::new() },
+        Column { title: "Done".to_string(), items: Vec::new(), empty: "Nothing yet".to_string() },
+    ];
+    for theme in crate::look::Theme::ALL {
+        for dragging in [false, true] {
+            let ctx = crate::testing::in_theme(theme);
+            let draw = |events| {
+                if dragging {
+                    egui::DragAndDrop::set_payload(&ctx, 9u32);
+                }
+                frame_ctx(&ctx, events, |ui| {
+                    let mut inside = ui.new_child(egui::UiBuilder::new().max_rect(room));
+                    kanban(&mut inside, "board", &columns, |ui, item| {
+                        kanban_card(ui, item, true, |ui| {
+                            ui.label(item.to_string());
+                        });
+                    });
+                })
+            };
+            // The second frame hit-tests the first's columns.
+            draw(vec![Event::PointerMoved(room.center())]);
+            let output = draw(Vec::new());
+            let painted = crate::testing::shapes(&output.shapes);
+            let ringed = painted
+                .iter()
+                .any(|shape| matches!(shape, Shape::Rect(rect) if rect.stroke == theme.palette().focus_ring()));
+            assert_eq!(ringed, dragging, "{theme:?}: the column under a dragged card is ringed");
+            for shape in painted {
+                let bounds = shape.visual_bounding_rect();
+                assert!(
+                    !bounds.is_positive() || room.expand(0.01).contains_rect(bounds),
+                    "{theme:?} (dragging: {dragging}): {bounds:?} leaves the board's room {room:?}"
+                );
+            }
+        }
+    }
+}
+
 /// A foldable card opens on a click on its title; a choice card answers clicks only while
 /// choosable; an option card is disabled the same way.
 #[test]
