@@ -26,7 +26,7 @@ A theme has three dimensions:
 
 - **Light or dark**: egui's own theme, following the system unless the program chooses;
 - **Material**: solid, or glass (`Material::Glass`): translucent page, surface and muted grounds over the system's window material. Canvases, code, chart plots, logs, inputs, menus and dialogs stay opaque;
-- **Contrast**: standard, or high (`Contrast::High`): all text at least 7:1 on its ground, borders at least 3:1, thicker borders and focus rings, states marked by more than colour. High contrast ignores glass.
+- **Contrast**: standard (body text at least 7:1, quieter text and every ink drawn as text, such as a tone's, the accent's or a chip's, at least 4.5:1 on the ground it actually sits on, glass over any desktop; control edges at least 3:1), or high (`Contrast::High`): all text at least 7:1 on its ground, borders at least 3:1, thicker borders and focus rings, states marked by more than colour. High contrast ignores glass.
 
 A program installs one with `look::install_look(ctx, Look { material, contrast })`; `look::install(ctx)` is the solid, standard look. `Look::with_system` merges what the system asks for (read with `trellis::winframe::system_look`) and falls back to solid when the window got no material.
 

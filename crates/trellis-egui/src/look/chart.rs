@@ -42,7 +42,7 @@
 
 use egui::Color32;
 
-use super::{Contrast, Look, Material, Palette, RADIUS_SMALL, opaque};
+use super::{Contrast, Look, Material, Palette, RADIUS_SMALL};
 
 /// A chart's lines (series, regression fits, outlines): 2 points.
 pub const CHART_LINE: f32 = 2.0;
@@ -291,16 +291,18 @@ impl Palette {
         };
         let (sequential, diverging) =
             if self.dark { (SEQUENTIAL_DARK, DIVERGING_DARK) } else { (SEQUENTIAL_LIGHT, DIVERGING_LIGHT) };
+        // The plot is opaque, so glass shares its solid theme's chart colours: its own edges
+        // and quieter text are set for a translucent ground.
+        let solid = Look { material: Material::Solid, ..self.look }.palette(self.dark);
         ChartColours {
-            plot: opaque(self.surface),
+            plot: solid.surface,
             categorical,
             sequential,
             diverging,
             redundant: high,
-            grid: opaque(self.border),
-            axis: opaque(self.border_strong),
-            // The solid theme's quieter text: glass shares its solid theme's chart colours.
-            other: opaque(Look { material: Material::Solid, ..self.look }.palette(self.dark).text_muted),
+            grid: solid.border,
+            axis: solid.border_strong,
+            other: solid.text_muted,
         }
     }
 }

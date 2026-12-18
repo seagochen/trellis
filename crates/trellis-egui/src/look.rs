@@ -38,7 +38,10 @@ pub enum Material {
 /// How far apart a theme's colours stand.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Contrast {
-    /// The everyday colours: text at 7:1 and quieter text at 4.5:1 on every ground.
+    /// The everyday colours: text at 7:1, quieter text and every ink drawn as text (a tone's,
+    /// the accent's, a tag's) at 4.5:1 on every ground it sits on, a control's edge at 3:1
+    /// against what is beside it, dividers quiet but never gone ([`TEXT_CONTRAST`],
+    /// [`INK_CONTRAST`], [`EDGE_CONTRAST`], [`DIVIDER_CONTRAST`]).
     #[default]
     Standard,
     /// For people who need more: every text 7:1 on its ground, borders 3:1 against what is
@@ -169,9 +172,33 @@ pub const MIX_FAINT: f32 = 0.5;
 pub const MIX_INAPPLICABLE: f32 = 0.45;
 /// How far a help icon at rest fades into the surface, until the pointer is over it.
 pub const MIX_RESTING: f32 = 0.18;
+/// How far a tag's colour is mixed into the surface for its fill ([`Palette::tint`]) in the
+/// light themes.
+pub const MIX_TINT: f32 = 0.14;
+/// See [`MIX_TINT`]: in the dark themes, where a fainter tint would not show.
+pub const MIX_TINT_DARK: f32 = 0.28;
+/// How many steps a tag's colour may take towards the text's colour to read on its tint
+/// ([`Palette::tag_ink`]).
+pub const TAG_INK_STEPS: u8 = 8;
 /// How opaque a glass theme's page, surface and muted grounds are: enough that text keeps
-/// 4.5:1 over a white or a black desktop.
+/// [`TEXT_CONTRAST`] and quieter text [`INK_CONTRAST`] over a white or a black desktop.
 pub const GLASS_ALPHA: u8 = 208;
+
+/// The least contrast of body text on every ground, and of every text under high contrast:
+/// WCAG's AAA.
+pub const TEXT_CONTRAST: f32 = 7.0;
+/// The least contrast quieter text and every ink drawn as text (a tone's, the accent's, a
+/// tag's) keep on the grounds they sit on, their own soft fills included: WCAG's AA. Under
+/// high contrast they keep [`TEXT_CONTRAST`] ([`Palette::ink_floor`]).
+pub const INK_CONTRAST: f32 = 4.5;
+/// The least contrast a control's edge (an input's, a checkbox's, a key cap's), and under high
+/// contrast every border, keeps against the grounds beside it: WCAG 1.4.11's for what
+/// identifies a control.
+pub const EDGE_CONTRAST: f32 = 3.0;
+/// The least contrast a divider or a card's edge keeps against the grounds beside it outside
+/// high contrast: they only group what is readable on its own (WCAG 1.4.11 asks nothing of
+/// them) and stay quiet, but never vanish, a glass one over any desktop included.
+pub const DIVIDER_CONTRAST: f32 = 1.1;
 
 /// The colours one theme is made of, and which theme that is.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -182,9 +209,10 @@ pub struct Palette {
     pub surface: Color32,
     /// A surface one step off: hovered rows, placeholders, side bars, disabled fills.
     pub muted: Color32,
-    /// A border.
+    /// A divider or a card's edge: at least [`DIVIDER_CONTRAST`] against the grounds.
     pub border: Color32,
-    /// A border that stands out: inputs, hovered controls.
+    /// A control's edge (inputs, unticked checkboxes, key caps, secondary buttons): at least
+    /// [`EDGE_CONTRAST`] against the grounds.
     pub border_strong: Color32,
     /// Text.
     pub text: Color32,
@@ -194,8 +222,10 @@ pub struct Palette {
     /// carrying [`Palette::on_accent`].
     pub accent: Color32,
     /// The accent as ink on the page's grounds: links, a chosen tab's or row's name, the
-    /// focus ring, an outline or a thin bar in the accent. In the dark theme it is lighter than
-    /// [`Palette::accent`], which must stay dark enough to carry white text.
+    /// focus ring, an outline or a thin bar in the accent; it reads on the grounds and on
+    /// [`Palette::accent_soft`] at [`Palette::ink_floor`]. In the dark themes it is lighter
+    /// than [`Palette::accent`], which must stay dark enough to carry white text, and in glass
+    /// it keeps its contrast over any desktop.
     pub accent_ink: Color32,
     /// The accent under the pointer.
     pub accent_hover: Color32,
@@ -207,13 +237,15 @@ pub struct Palette {
     pub accent_solid: Color32,
     /// Text on [`Palette::accent_solid`].
     pub on_accent_solid: Color32,
-    /// Danger: errors, destructive steps.
+    /// Danger: errors, destructive steps; as text, it reads on the grounds and on
+    /// [`Palette::danger_soft`] at [`Palette::ink_floor`].
     pub danger: Color32,
     /// Danger-tinted background.
     pub danger_soft: Color32,
     /// Text on a danger fill.
     pub on_danger: Color32,
-    /// Success as text, icons and tags.
+    /// Success as text, icons and tags, read on the grounds and on [`Palette::success_soft`] at
+    /// [`Palette::ink_floor`].
     pub success: Color32,
     /// A success button's fill: `success` is too light to carry text.
     pub success_solid: Color32,
@@ -221,7 +253,8 @@ pub struct Palette {
     pub on_success: Color32,
     /// Success-tinted background.
     pub success_soft: Color32,
-    /// A warning as text, icons and tags.
+    /// A warning as text, icons and tags, read on the grounds and on [`Palette::warning_soft`]
+    /// at [`Palette::ink_floor`].
     pub warning: Color32,
     /// A warning badge or button's fill.
     pub warning_solid: Color32,
@@ -254,7 +287,7 @@ pub const LIGHT: Palette = Palette {
     surface: Color32::WHITE,
     muted: Color32::from_rgb(0xF0, 0xF0, 0xF2),
     border: Color32::from_rgb(0xE4, 0xE4, 0xE7),
-    border_strong: Color32::from_rgb(0xD1, 0xD1, 0xD6),
+    border_strong: Color32::from_rgb(0x87, 0x87, 0x8F),
     text: Color32::from_rgb(0x18, 0x18, 0x1B),
     text_muted: Color32::from_rgb(0x6B, 0x6B, 0x74),
     accent: Color32::from_rgb(0x25, 0x63, 0xEB),
@@ -264,14 +297,14 @@ pub const LIGHT: Palette = Palette {
     on_accent: Color32::WHITE,
     accent_solid: Color32::from_rgb(0x25, 0x63, 0xEB),
     on_accent_solid: Color32::WHITE,
-    danger: Color32::from_rgb(0xDC, 0x26, 0x26),
+    danger: Color32::from_rgb(0xD2, 0x23, 0x23),
     danger_soft: Color32::from_rgb(0xFE, 0xF1, 0xF1),
     on_danger: Color32::WHITE,
-    success: Color32::from_rgb(0x16, 0xA3, 0x4A),
+    success: Color32::from_rgb(0x15, 0x7C, 0x3C),
     success_solid: Color32::from_rgb(0x15, 0x80, 0x3D),
     on_success: Color32::WHITE,
     success_soft: Color32::from_rgb(0xF0, 0xFD, 0xF4),
-    warning: Color32::from_rgb(0xD9, 0x77, 0x06),
+    warning: Color32::from_rgb(0xAF, 0x50, 0x0A),
     warning_solid: Color32::from_rgb(0xB4, 0x53, 0x09),
     on_warning: Color32::WHITE,
     warning_soft: Color32::from_rgb(0xFE, 0xF7, 0xE6),
@@ -291,11 +324,11 @@ pub const DARK: Palette = Palette {
     surface: Color32::from_rgb(0x19, 0x19, 0x1C),
     muted: Color32::from_rgb(0x23, 0x23, 0x27),
     border: Color32::from_rgb(0x2C, 0x2C, 0x31),
-    border_strong: Color32::from_rgb(0x3F, 0x3F, 0x46),
+    border_strong: Color32::from_rgb(0x6E, 0x6E, 0x76),
     text: Color32::from_rgb(0xEC, 0xEC, 0xEF),
     text_muted: Color32::from_rgb(0xA1, 0xA1, 0xAA),
     accent: Color32::from_rgb(0x25, 0x63, 0xEB),
-    accent_ink: Color32::from_rgb(0x3B, 0x82, 0xF6),
+    accent_ink: Color32::from_rgb(0x4C, 0x92, 0xF8),
     accent_hover: Color32::from_rgb(0x1D, 0x4E, 0xD8),
     accent_soft: Color32::from_rgb(0x1C, 0x2A, 0x45),
     on_accent: Color32::WHITE,
@@ -398,22 +431,37 @@ pub const HIGH_CONTRAST_DARK: Palette = Palette {
     look: Look::HIGH_CONTRAST,
 };
 
-/// The light theme in glass: [`LIGHT`] with translucent grounds, and quieter text dark enough
-/// to read over a black desktop.
-pub const GLASS_LIGHT: Palette = glass(LIGHT, Color32::from_rgb(0x4A, 0x4A, 0x52));
+/// The light theme in glass: [`LIGHT`] with translucent grounds, and quieter text, inks and
+/// edges dark enough to keep their contrast over any desktop, a black one included.
+pub const GLASS_LIGHT: Palette = Palette {
+    border: Color32::from_rgb(0xB8, 0xB8, 0xBE),
+    border_strong: Color32::from_rgb(0x6A, 0x6A, 0x72),
+    text_muted: Color32::from_rgb(0x4A, 0x4A, 0x52),
+    accent_ink: Color32::from_rgb(0x1E, 0x44, 0xBC),
+    danger: Color32::from_rgb(0x9D, 0x1B, 0x1B),
+    success: Color32::from_rgb(0x15, 0x5C, 0x31),
+    warning: Color32::from_rgb(0x85, 0x3A, 0x0E),
+    ..glass(LIGHT)
+};
 
-/// The dark theme in glass: [`DARK`] with translucent grounds, and quieter text light enough
-/// to read over a white desktop.
-pub const GLASS_DARK: Palette = glass(DARK, Color32::from_rgb(0xC4, 0xC4, 0xCC));
+/// The dark theme in glass: [`DARK`] with translucent grounds, and quieter text, inks and
+/// edges light enough to keep their contrast over any desktop, a white one included.
+pub const GLASS_DARK: Palette = Palette {
+    border: Color32::from_rgb(0x55, 0x55, 0x5C),
+    border_strong: Color32::from_rgb(0x9C, 0x9C, 0xA4),
+    text_muted: Color32::from_rgb(0xC4, 0xC4, 0xCC),
+    accent_ink: Color32::from_rgb(0x8F, 0xC2, 0xFD),
+    danger: Color32::from_rgb(0xFC, 0xA8, 0xA8),
+    ..glass(DARK)
+};
 
-/// `base` with its page, surface and muted grounds at [`GLASS_ALPHA`] and `text_muted` for
-/// its quieter text. Every other slot stays opaque: a canvas, a log, fills and inks.
-const fn glass(base: Palette, text_muted: Color32) -> Palette {
+/// `base` with its page, surface and muted grounds at [`GLASS_ALPHA`]; every other slot stays
+/// opaque (a canvas, a log, fills and inks), the glass theme choosing its own inks and edges.
+const fn glass(base: Palette) -> Palette {
     Palette {
         page: translucent(base.page),
         surface: translucent(base.surface),
         muted: translucent(base.muted),
-        text_muted,
         look: Look::GLASS,
         ..base
     }
@@ -454,6 +502,12 @@ impl Palette {
     /// Whether this is a glass palette, its grounds translucent.
     pub fn is_glass(&self) -> bool {
         self.look.material == Material::Glass
+    }
+
+    /// The least contrast an ink drawn as text keeps on its ground in this theme:
+    /// [`INK_CONTRAST`], or [`TEXT_CONTRAST`] under high contrast.
+    pub fn ink_floor(&self) -> f32 {
+        self.by_contrast(INK_CONTRAST, TEXT_CONTRAST)
     }
 
     /// `standard`, or `high` under high contrast: every width that thickens for people with
@@ -534,9 +588,21 @@ impl Palette {
         if self.is_dark() { Color32::WHITE } else { Color32::BLACK }
     }
 
-    /// The tinted fill of a tag in `colour`.
+    /// The tinted fill of a tag in `colour`: the colour mixed into the opaque surface, so what
+    /// lies under the tag (a glass ground, a hovered row) cannot take its ink's contrast away.
     pub fn tint(&self, colour: Color32) -> Color32 {
-        colour.gamma_multiply(if self.is_dark() { 0.28 } else { 0.14 })
+        mix(opaque(self.surface), opaque(colour), if self.is_dark() { MIX_TINT_DARK } else { MIX_TINT })
+    }
+
+    /// The ink of a tag's text and icon in `colour`: the colour itself where it reads on its
+    /// [`Palette::tint`] at [`Palette::ink_floor`], else moved towards the text's colour in
+    /// [`TAG_INK_STEPS`] steps until it does (the text's colour reads on every tint).
+    pub fn tag_ink(&self, colour: Color32) -> Color32 {
+        let (colour, fill) = (opaque(colour), self.tint(colour));
+        (0..=TAG_INK_STEPS)
+            .map(|step| mix(colour, self.text, f32::from(step) / f32::from(TAG_INK_STEPS)))
+            .find(|ink| contrast_ratio(*ink, fill) >= self.ink_floor())
+            .unwrap_or(self.text)
     }
 }
 
@@ -1139,12 +1205,32 @@ pub fn mix(from: Color32, to: Color32, amount: f32) -> Color32 {
 
 /// The WCAG 2 contrast ratio of two opaque colours.
 pub fn contrast_ratio(a: Color32, b: Color32) -> f32 {
-    let relative = |colour: Color32| {
-        let [r, g, b] = linear_rgb(colour);
-        0.2126 * r + 0.7152 * g + 0.0722 * b
-    };
-    let (light, dark) = (relative(a).max(relative(b)), relative(a).min(relative(b)));
-    (light + 0.05) / (dark + 0.05)
+    luminance_ratio(luminance(a), luminance(b))
+}
+
+/// The least contrast an opaque `ink` has on `ground` as shown, whatever lies behind it. An
+/// opaque ground is itself; a translucent one (glass) takes every colour between itself over a
+/// black and over a white desktop, so the ink's contrast is the one at the nearer of those
+/// ends, or 1 when some desktop between them makes the ground as light as the ink.
+pub fn least_contrast(ink: Color32, ground: Color32) -> f32 {
+    let (ink, darkest, lightest) =
+        (luminance(ink), luminance(over(ground, Color32::BLACK)), luminance(over(ground, Color32::WHITE)));
+    if (darkest..=lightest).contains(&ink) {
+        1.0
+    } else {
+        luminance_ratio(ink, darkest).min(luminance_ratio(ink, lightest))
+    }
+}
+
+/// WCAG 2's relative luminance of an opaque `colour`, 0 for black to 1 for white.
+fn luminance(colour: Color32) -> f32 {
+    let [r, g, b] = linear_rgb(colour);
+    0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+
+/// The WCAG 2 contrast ratio of two relative luminances.
+fn luminance_ratio(a: f32, b: f32) -> f32 {
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
 }
 
 /// The red, green and blue of an opaque `colour` as linear light, each 0 to 1: sRGB's
@@ -1206,31 +1292,124 @@ mod tests {
         assert_eq!(Look::HIGH_CONTRAST.with_system(system(Some(false), None), false), Look::HIGH_CONTRAST);
     }
 
-    /// The grounds text sits on, as shown: a glass ground over a white and over a black
-    /// desktop (the worst cases), a solid one as it is.
-    fn shown_grounds(palette: &Palette) -> Vec<Color32> {
-        let grounds = [palette.page, palette.surface, palette.muted];
-        if palette.is_glass() {
-            grounds.iter().flat_map(|ground| [over(*ground, Color32::WHITE), over(*ground, Color32::BLACK)]).collect()
-        } else {
-            grounds.to_vec()
-        }
+    /// Every tone, in the order the tables below take them.
+    const TONES: [Tone; 5] = [Tone::Danger, Tone::Warning, Tone::Success, Tone::Info, Tone::Muted];
+
+    /// The page, surface and muted grounds of `palette`: what text and lines sit on.
+    fn grounds(palette: &Palette) -> [Color32; 3] {
+        [palette.page, palette.surface, palette.muted]
     }
 
-    /// Body text is readable on every surface, quieter text too: 7:1 and 4.5:1 in the standard
-    /// and glass themes (glass over a white and a black desktop), 7:1 for both under high
-    /// contrast.
+    /// Body text is readable on every ground: 7:1 in every theme, glass over any desktop.
     #[test]
     fn text_is_readable_on_every_surface_in_every_theme() {
         for palette in Theme::ALL.map(Theme::palette) {
-            let (body, quiet) = (7.0, palette.by_contrast(4.5, 7.0));
-            for background in shown_grounds(&palette) {
-                let text = contrast_ratio(palette.text, background);
-                assert!(text >= body, "{:?} on {background:?}: {text:.2}", palette.text);
-                let muted = contrast_ratio(palette.text_muted, background);
-                assert!(muted >= quiet, "{:?} on {background:?}: {muted:.2}", palette.text_muted);
+            for ground in grounds(&palette).into_iter().chain([palette.accent_soft]) {
+                let ratio = least_contrast(palette.text, ground);
+                assert!(ratio >= TEXT_CONTRAST, "{:?} dark {}: on {ground:?}: {ratio:.2}", palette.look, palette.dark);
             }
         }
+    }
+
+    /// Each ink drawn as text, on every ground it is drawn on: `(what, ink, ground)`. A tone's
+    /// ink (danger, warning, success, the accent's for info, the quieter text for muted) on
+    /// the page, the surface, the muted ground and its own soft fill (a banner, a chosen tab or
+    /// row); the quieter text on a chosen row too.
+    fn inks_on_their_grounds(palette: &Palette) -> Vec<(String, Color32, Color32)> {
+        let mut pairs = Vec::new();
+        for tone in TONES {
+            for ground in grounds(palette).into_iter().chain([tone.fill(palette)]) {
+                pairs.push((format!("{tone:?}"), tone.ink(palette), ground));
+            }
+        }
+        pairs.push(("text_muted on accent_soft".into(), palette.text_muted, palette.accent_soft));
+        pairs
+    }
+
+    /// The contract of every ink with the ground it actually sits on: 4.5:1 in the standard
+    /// and glass themes (glass over any desktop), 7:1 under high contrast. In all six themes.
+    #[test]
+    fn every_ink_reads_on_the_grounds_it_sits_on() {
+        for theme in Theme::ALL {
+            let palette = theme.palette();
+            for (what, ink, ground) in inks_on_their_grounds(&palette) {
+                let ratio = least_contrast(ink, ground);
+                let least = palette.ink_floor();
+                assert!(ratio >= least, "{}: {what} {ink:?} on {ground:?}: {ratio:.2} < {least}", theme.label());
+            }
+        }
+    }
+
+    /// The accent's ink is its fill wherever the fill reads as ink, and its own colour only
+    /// where it does not (the dark themes, whose fill must carry white text, and glass).
+    #[test]
+    fn the_accent_s_ink_splits_from_its_fill_only_where_the_fill_cannot_be_read() {
+        for theme in Theme::ALL {
+            let palette = theme.palette();
+            let fill_reads = grounds(&palette)
+                .into_iter()
+                .chain([palette.accent_soft])
+                .all(|ground| least_contrast(palette.accent, ground) >= palette.ink_floor());
+            assert_eq!(palette.accent_ink == palette.accent, fill_reads, "{}", theme.label());
+        }
+    }
+
+    /// A tag's text and icon read on its fill whatever its colour (a class's, a tone's ink or
+    /// fill, the extremes), and the fill is opaque, so the ground under the tag (a glass one
+    /// over any desktop) cannot take that away.
+    #[test]
+    fn a_tag_s_ink_reads_on_its_tint_whatever_its_colour() {
+        for theme in Theme::ALL {
+            let palette = theme.palette();
+            let named = [palette.accent, palette.accent_ink, palette.danger, palette.warning, palette.success];
+            let extremes =
+                [Color32::WHITE, Color32::BLACK, Color32::GRAY, Color32::YELLOW, Color32::from_rgb(0, 255, 255)];
+            for colour in palette.chart().categorical.into_iter().chain(named).chain(extremes) {
+                let (ink, fill) = (palette.tag_ink(colour), palette.tint(colour));
+                assert!(fill.is_opaque(), "{}: {fill:?}", theme.label());
+                let ratio = contrast_ratio(ink, fill);
+                assert!(
+                    ratio >= palette.ink_floor(),
+                    "{}: {colour:?} as {ink:?} on {fill:?}: {ratio:.2}",
+                    theme.label()
+                );
+            }
+        }
+    }
+
+    /// A control's edge (an input's, an unticked checkbox's, a key cap's: egui's resting
+    /// border, which is `border_strong`) stands 3:1 against every ground beside it, and a
+    /// divider or card edge never vanishes: 1.1:1, 3:1 under high contrast. Glass over any
+    /// desktop.
+    #[test]
+    fn edges_stand_out_against_the_grounds_beside_them() {
+        for theme in Theme::ALL {
+            let palette = theme.palette();
+            let ctx = egui::Context::default();
+            theme.install(&ctx);
+            let resting = ctx.style_of(theme.egui_theme()).visuals.widgets.inactive.bg_stroke.color;
+            assert_eq!(resting, palette.border_strong, "{}", theme.label());
+            let divider = palette.by_contrast(DIVIDER_CONTRAST, EDGE_CONTRAST);
+            for ground in grounds(&palette) {
+                for (what, edge, least) in
+                    [("border_strong", palette.border_strong, EDGE_CONTRAST), ("border", palette.border, divider)]
+                {
+                    let ratio = least_contrast(edge, ground);
+                    assert!(ratio >= least, "{}: {what} {edge:?} on {ground:?}: {ratio:.2}", theme.label());
+                }
+            }
+        }
+    }
+
+    /// A translucent ground can match any ink between its colours over black and over white.
+    #[test]
+    fn the_least_contrast_on_glass_takes_any_desktop() {
+        let grey = Color32::from_gray(0x80);
+        assert_eq!(least_contrast(grey, Color32::from_white_alpha(0x80)), 1.0);
+        assert_eq!(least_contrast(Color32::BLACK, Color32::WHITE), contrast_ratio(Color32::BLACK, Color32::WHITE));
+        let glass = Color32::from_rgba_unmultiplied(0xFF, 0xFF, 0xFF, GLASS_ALPHA);
+        let worst = contrast_ratio(Color32::BLACK, over(glass, Color32::BLACK));
+        assert_eq!(least_contrast(Color32::BLACK, glass), worst);
     }
 
     /// WCAG AA for every fill and its text, at rest, hovered and pressed as buttons show them
@@ -1260,53 +1439,22 @@ mod tests {
         }
     }
 
-    /// The accent as ink (links, a chosen tab's name) reads at 4.5:1 on the solid page and
-    /// surface of every theme (7:1 under high contrast); the accent as a fill is the same
-    /// colour except in the dark themes, where the fill is darker to carry white text.
-    #[test]
-    fn the_accent_s_ink_reads_on_the_page() {
-        for palette in Theme::ALL.map(Theme::palette) {
-            let least = if palette.is_high_contrast() { 7.0 } else { 4.5 };
-            for ground in [opaque(palette.page), opaque(palette.surface)] {
-                let ratio = contrast_ratio(palette.accent_ink, ground);
-                assert!(ratio >= least, "{:?} dark {}: {ratio:.2}", palette.look, palette.dark);
-            }
-            let split = palette.dark && !palette.is_high_contrast();
-            assert_eq!(palette.accent_ink != palette.accent, split);
-        }
-    }
-
-    /// High contrast: borders 3:1 against every ground beside them, the accent too (a focus
-    /// ring, a chosen tab's bar), the focus ring against grounds and the accent's fill, text
-    /// on a chosen row and in every tone 7:1.
+    /// High contrast: the accent and the focus ring 3:1 against every ground (a focus ring, a
+    /// chosen tab's bar), the ring's inner line on a primary button, text and the accent on a
+    /// chosen row 7:1, the bolder widths.
     #[test]
     fn high_contrast_meets_aaa_and_its_borders_stand_out() {
         for palette in [HIGH_CONTRAST_LIGHT, HIGH_CONTRAST_DARK] {
             assert!(palette.is_high_contrast() && !palette.is_glass());
-            for ground in [palette.page, palette.surface, palette.muted] {
-                for (name, edge) in [("border", palette.border), ("strong", palette.border_strong)] {
-                    let ratio = contrast_ratio(edge, ground);
-                    assert!(ratio >= 3.0, "{name} {edge:?} on {ground:?}: {ratio:.2}");
-                }
-                assert!(contrast_ratio(palette.accent, ground) >= 3.0);
-                assert!(contrast_ratio(palette.focus_ring().color, ground) >= 3.0);
+            for ground in grounds(&palette) {
+                assert!(contrast_ratio(palette.accent, ground) >= EDGE_CONTRAST);
+                assert!(contrast_ratio(palette.focus_ring().color, ground) >= EDGE_CONTRAST);
             }
             let inner = contrast_ratio(palette.page, palette.accent);
-            assert!(inner >= 3.0, "the ring's inner line on a primary button: {inner:.2}");
-            for (ink, ground) in [
-                (palette.text, palette.accent_soft),
-                (palette.text_muted, palette.accent_soft),
-                (palette.accent, palette.accent_soft),
-                (palette.text, palette.muted),
-            ] {
+            assert!(inner >= EDGE_CONTRAST, "the ring's inner line on a primary button: {inner:.2}");
+            for (ink, ground) in [(palette.accent, palette.accent_soft), (palette.text, palette.muted)] {
                 let ratio = contrast_ratio(ink, ground);
-                assert!(ratio >= 7.0, "chosen: {ink:?} on {ground:?}: {ratio:.2}");
-            }
-            for tone in [Tone::Danger, Tone::Warning, Tone::Success, Tone::Info, Tone::Muted] {
-                for ground in [tone.fill(&palette), palette.surface, palette.page] {
-                    let ratio = contrast_ratio(tone.ink(&palette), ground);
-                    assert!(ratio >= 7.0, "{tone:?} on {ground:?}: {ratio:.2}");
-                }
+                assert!(ratio >= TEXT_CONTRAST, "chosen: {ink:?} on {ground:?}: {ratio:.2}");
             }
             assert_eq!(palette.line_width(), LINE_WIDTH_HIGH);
             assert_eq!(palette.focus_width(), FOCUS_WIDTH_HIGH);
@@ -1323,7 +1471,7 @@ mod tests {
             }
             assert_eq!(opaque(glass.surface), solid.surface);
             assert_eq!((glass.canvas, glass.log, glass.log_ink), (solid.canvas, solid.log, solid.log_ink));
-            assert_eq!((glass.accent, glass.border, glass.text), (solid.accent, solid.border, solid.text));
+            assert_eq!((glass.accent, glass.text), (solid.accent, solid.text));
             assert!(glass.canvas.is_opaque() && glass.log.is_opaque());
             assert_eq!((glass.line_width(), glass.focus_width()), (LINE_WIDTH, FOCUS_WIDTH));
         }

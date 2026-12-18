@@ -1,5 +1,7 @@
 //! Small status tags, tinted with what they tag (a class's colour, a state's ink): whole,
-//! cut to a width with the rest on hover, or wrapped inside a width.
+//! cut to a width with the rest on hover, or wrapped inside a width. A tag writes in the ink
+//! the look picks from its colour ([`Palette::tag_ink`]), which reads on its tint in every
+//! theme, not in the colour itself.
 use std::sync::Arc;
 
 use crate::look::{CHIP_ICON_GAP, CHIP_ICON_SIZE, CHIP_PAD_X, CHIP_PAD_Y, CHIP_RADIUS, Palette, TAG_MARGIN};
@@ -9,6 +11,11 @@ use egui::{Color32, Galley, ImageSource, Rect, Response, Sense, Ui, Vec2};
 /// The tinted background fill of a chip in `colour`, tuned for the active theme.
 pub fn chip_fill(ui: &Ui, colour: Color32) -> Color32 {
     Palette::of(ui).tint(colour)
+}
+
+/// The ink of a chip's caption and icon in `colour` in the active theme.
+fn chip_ink(ui: &Ui, colour: Color32) -> Color32 {
+    Palette::of(ui).tag_ink(colour)
 }
 
 /// The frame of a small tag filled with `fill`: a [`chip`], a key cap.
@@ -26,7 +33,7 @@ pub fn tag_frame(fill: Color32) -> egui::Frame {
 pub fn chip(ui: &mut Ui, text: impl Into<String>, colour: Color32, icon: Option<ImageSource<'_>>) -> Response {
     let text = text.into();
     let font = egui::TextStyle::Small.resolve(ui.style());
-    let galley = ui.painter().layout_no_wrap(text.clone(), font, colour);
+    let galley = ui.painter().layout_no_wrap(text.clone(), font, chip_ink(ui, colour));
     let response = paint_bounded(ui, galley, colour, icon, f32::INFINITY);
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, ui.is_enabled(), &text));
     response
@@ -44,10 +51,11 @@ pub fn chip_fitted(
     let text = text.into();
     let max_width = max_width.max(0.0);
     let font = egui::TextStyle::Small.resolve(ui.style());
-    let natural = ui.painter().layout_no_wrap(text.clone(), font.clone(), colour);
+    let ink = chip_ink(ui, colour);
+    let natural = ui.painter().layout_no_wrap(text.clone(), font.clone(), ink);
     let max_text = (max_width - CHIP_PAD_X - icon_space(icon.is_some())).max(0.0);
     let truncated = natural.size().x > max_text + 0.5;
-    let galley = if truncated { elided_galley(ui.painter(), &text, max_text, font, colour) } else { natural };
+    let galley = if truncated { elided_galley(ui.painter(), &text, max_text, font, ink) } else { natural };
     let response = paint_bounded(ui, galley, colour, icon, max_width);
     if truncated { response.on_hover_text(text) } else { response }
 }
@@ -64,7 +72,7 @@ pub fn chip_wrapped(
     let max_width = max_width.max(0.0);
     let font = egui::TextStyle::Small.resolve(ui.style());
     let text_width = (max_width - CHIP_PAD_X - icon_space(icon.is_some())).max(0.0);
-    let job = egui::text::LayoutJob::simple(text.into(), font, colour, text_width);
+    let job = egui::text::LayoutJob::simple(text.into(), font, chip_ink(ui, colour), text_width);
     let galley = ui.painter().layout_job(job);
     paint_bounded(ui, galley, colour, icon, max_width)
 }
@@ -89,14 +97,15 @@ fn paint_bounded(
     let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
     let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
     painter.rect_filled(rect, f32::from(CHIP_RADIUS), chip_fill(ui, colour));
+    let ink = chip_ink(ui, colour);
     let mut text_left = rect.left() + CHIP_PAD_X / 2.0;
     if let Some(icon) = icon {
         let at = egui::pos2(text_left + CHIP_ICON_SIZE / 2.0, rect.center().y);
-        crate::icons::paint(ui.painter(), Rect::from_center_size(at, Vec2::splat(CHIP_ICON_SIZE)), icon, colour);
+        crate::icons::paint(ui.painter(), Rect::from_center_size(at, Vec2::splat(CHIP_ICON_SIZE)), icon, ink);
         text_left += space;
     }
     let text_top = rect.center().y - galley.size().y / 2.0;
-    painter.galley(egui::pos2(text_left, text_top), galley, colour);
+    painter.galley(egui::pos2(text_left, text_top), galley, ink);
     response
 }
 
@@ -147,14 +156,44 @@ mod tests {
         }
     }
 
+    /// The text a chip paints reads on the fill it paints, whatever colour it is given (a
+    /// fill slot, an ink, a class's colour), in every theme: the chip picks its ink from the
+    /// colour, it does not write in the colour itself.
+    #[test]
+    fn a_chip_s_text_reads_on_its_fill_in_every_theme() {
+        for theme in crate::look::Theme::ALL {
+            let palette = theme.palette();
+            let ctx = crate::testing::in_theme(theme);
+            for colour in [palette.accent, palette.success, palette.warning, palette.danger, Color32::YELLOW] {
+                let mut tag = Rect::NOTHING;
+                let output = crate::testing::frame_ctx(&ctx, Vec::new(), |ui| {
+                    tag = chip(ui, "needs review", colour, Some(icon())).rect;
+                });
+                let painted = crate::testing::shapes(&output.shapes);
+                let fills = crate::testing::fills(&output.shapes);
+                let fill = fills.iter().find(|(rect, _)| *rect == tag).map(|(_, fill)| *fill).expect("the chip's fill");
+                let ink = painted
+                    .iter()
+                    .find_map(|shape| match shape {
+                        egui::Shape::Text(text) => Some(text.galley.job.sections[0].format.color),
+                        _ => None,
+                    })
+                    .expect("a caption");
+                assert!(fill.is_opaque(), "{}: {fill:?}", theme.label());
+                let ratio = crate::look::contrast_ratio(ink, fill);
+                assert!(ratio >= palette.ink_floor(), "{}: {colour:?}: {ink:?} on {fill:?}: {ratio:.2}", theme.label());
+            }
+        }
+    }
+
     #[test]
     fn theme_tint_and_icon_spacing_match_bounded_chips() {
         let ctx = egui::Context::default();
         let mut output = ctx.run_ui(Default::default(), |ui| {
-            for (dark, opacity) in [(true, 0.28), (false, 0.14)] {
+            for dark in [true, false] {
                 ui.visuals_mut().dark_mode = dark;
                 let ink = Color32::WHITE;
-                assert_eq!(chip_fill(ui, ink), ink.gamma_multiply(opacity));
+                assert_eq!(chip_fill(ui, ink), Palette::of(ui).tint(ink));
                 ui.horizontal(|ui| {
                     let plain = chip(ui, "A", ink, None);
                     let with_icon = chip(ui, "A", ink, Some(icon()));
