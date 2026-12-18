@@ -9,8 +9,7 @@ use super::{Canvas, View};
 use crate::controls;
 use crate::icons::Icon;
 use crate::look::{
-    ACTION_SIZE, NAVIGATOR_MAX_HEIGHT, Palette, RADIUS, SECTION_SIZE, SPACE_M, SPACE_S, VIEW_BAR_HEIGHT,
-    ZOOM_PERCENT_WIDTH,
+    ACTION_SIZE, NAVIGATOR_MAX_HEIGHT, Palette, SECTION_SIZE, SPACE_M, SPACE_S, VIEW_BAR_HEIGHT, ZOOM_PERCENT_WIDTH,
 };
 use crate::shortcuts::{Mods, Shortcut, chord, keys, keys_text};
 use crate::texture::WHOLE;
@@ -184,7 +183,8 @@ pub fn navigator(ui: &mut Ui, canvas: &mut Canvas, texture: TextureId) {
     );
     let map = View::fitted(area, size);
     let painter = ui.painter_at(area);
-    painter.rect_filled(area, RADIUS, palette.canvas);
+    // Square like the picture laid on it, which reaches the corners when its shape is the map's.
+    painter.rect_filled(area, 0.0, palette.canvas);
     painter.image(texture, map.content_rect(), WHOLE, crate::look::NO_TINT);
     // What the canvas shows, within the content.
     let shown = view.shown().intersect(egui::Rect::from_min_size(Pos2::ZERO, size));

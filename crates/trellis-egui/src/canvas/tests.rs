@@ -210,6 +210,39 @@ fn a_canvas_fits_small_content_by_its_fit_natural_at_its_size_fill_to_the_view()
     assert_eq!(Fit::Natural.most(0.5), 0.5, "never past the most zoom there is");
 }
 
+/// The navigator's ground has the corners of the picture laid on it, the picture reaching
+/// them when its shape is the map's, so nothing of the ground shows past the picture's
+/// square corners; in every theme.
+#[test]
+fn the_navigator_s_ground_has_the_corners_of_its_picture() {
+    for theme in crate::look::Theme::ALL {
+        let ctx = crate::testing::in_theme(theme);
+        let mut canvas = Canvas::default();
+        let output = frame_ctx(&ctx, Vec::new(), |ui| {
+            ui.allocate_ui(Vec2::new(400.0, 300.0), |ui| canvas.show(ui, Vec2::new(160.0, 90.0), false));
+            ui.allocate_ui(Vec2::new(200.0, 400.0), |ui| navigator(ui, &mut canvas, egui::TextureId::default()));
+        });
+        let painted = crate::testing::shapes(&output.shapes);
+        let picture = painted
+            .iter()
+            .find_map(|shape| match shape {
+                egui::Shape::Mesh(mesh) => Some(mesh.calc_bounds()),
+                _ => None,
+            })
+            .expect("the navigator's picture");
+        let ground = painted
+            .iter()
+            .find_map(|shape| match shape {
+                egui::Shape::Rect(rect) if rect.fill == theme.palette().canvas && rect.rect == picture => {
+                    Some(rect.corner_radius)
+                }
+                _ => None,
+            })
+            .expect("the navigator's ground under its picture");
+        assert_eq!(ground, egui::CornerRadius::ZERO, "{theme:?}: the picture's square corners");
+    }
+}
+
 /// The wheel's scroll of `delta` points down the page (negative scrolls down, zooms out).
 fn wheel(delta: f32) -> egui::Event {
     egui::Event::MouseWheel {
