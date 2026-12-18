@@ -515,3 +515,28 @@ fn a_collapsing_section_shows_the_chevron_and_opens_on_a_click() {
         }
     }
 }
+
+/// A popup's list is as tall as its rows up to its cap on every frame, whatever it showed the
+/// frame before (egui lays the popup's area out in last frame's size): rows that come and
+/// go, the area kept between them.
+#[test]
+fn a_popup_list_is_as_tall_as_its_rows_whatever_it_showed_before() {
+    let ctx = themed(false);
+    let row = crate::look::ROW_HEIGHT;
+    let cap = 5.0 * row;
+    for count in [3, 1, 8, 2, 5, 0, 7, 4] {
+        let mut shown = Rect::NOTHING;
+        frame_ctx(&ctx, Vec::new(), |ui| {
+            egui::Area::new(Id::new("popup")).fixed_pos(pos2(10.0, 10.0)).show(ui.ctx(), |ui| {
+                popup_scroll(ui, cap, |ui| {
+                    ui.spacing_mut().item_spacing.y = 0.0;
+                    for _ in 0..count {
+                        ui.allocate_exact_size(vec2(100.0, row), egui::Sense::hover());
+                    }
+                });
+                shown = ui.min_rect();
+            });
+        });
+        assert_eq!(shown.height(), (count as f32 * row).min(cap), "{count} rows");
+    }
+}

@@ -7,6 +7,7 @@
 use egui::{Id, Rect, Response, RichText, Ui};
 
 use crate::controls;
+use crate::layout::popup_scroll;
 use crate::look::{
     POPUP_MARGIN, Palette, QUICK_MIN_WIDTH, QUICK_ROWS, QUICK_WIDTH, ROW_HEIGHT, SPACE_S, SPACE_XS, SPACE_XXL,
 };
@@ -161,12 +162,11 @@ impl QuickPick {
                         self.selected = 0;
                     }
                     ui.add_space(SPACE_XS);
-                    let height = ROW_HEIGHT * QUICK_ROWS;
-                    egui::ScrollArea::vertical().max_height(height).auto_shrink([false, true]).show(ui, |ui| {
-                        if let Some(clicked) = list(ui, self.selected, up || down) {
-                            chosen = Some(clicked);
-                        }
-                    });
+                    if let Some(clicked) =
+                        popup_scroll(ui, ROW_HEIGHT * QUICK_ROWS, |ui| list(ui, self.selected, up || down))
+                    {
+                        chosen = Some(clicked);
+                    }
                 });
             });
         let clicked_outside = ui.input(|input| input.pointer.any_pressed())

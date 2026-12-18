@@ -15,6 +15,7 @@ pub mod heading;
 pub mod kanban;
 pub mod overlay;
 pub mod page;
+mod popup;
 pub mod splitter;
 pub mod surface;
 #[cfg(test)]
@@ -28,6 +29,7 @@ pub use overlay::{
     overlay_caption_bar,
 };
 pub use page::{Body, PageSpec, page, page_with};
+pub(crate) use popup::popup_scroll;
 pub use splitter::{Side, Splitter, drag_edge};
 pub use surface::{
     card, card_frame, choice_card, collapsible_card, collapsing, copy_block, framed, inset, more_below, narrow,

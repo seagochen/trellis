@@ -315,6 +315,35 @@ fn quick_pick_takes_a_row_clicked_and_closes_on_a_click_elsewhere() {
     let _ = Modifiers::NONE;
 }
 
+/// The box's height comes from its rows and the look's cap, not from the size the box had
+/// before: filtered down to one row and back, or closed and opened again, it is as tall as
+/// when first opened, and its last row is inside it and can be taken.
+#[test]
+fn quick_pick_box_grows_back_with_its_rows_and_after_reopening() {
+    let ctx = themed(false);
+    let seven = ["one", "two", "three", "four", "five", "six", "seven"].map(Some);
+    let height = |ctx: &egui::Context| ctx.memory(|memory| memory.area_rect(egui::Id::new("quick"))).expect("the box");
+    let mut pick = QuickPick::with("");
+    quick_frame(&ctx, &mut pick, &seven, Vec::new());
+    let opened = height(&ctx);
+    quick_frame(&ctx, &mut pick, &seven[..1], Vec::new());
+    assert!(height(&ctx).height() < opened.height(), "one row: the box shrinks");
+    quick_frame(&ctx, &mut pick, &seven, Vec::new());
+    assert_eq!(height(&ctx), opened, "the rows back: as tall as when opened");
+    quick_frame(&ctx, &mut pick, &seven[..1], Vec::new());
+    frame_ctx(&ctx, Vec::new(), |_| {});
+    let mut pick = QuickPick::with("");
+    quick_frame(&ctx, &mut pick, &seven, Vec::new());
+    assert_eq!(height(&ctx), opened, "opened again after closing small: as tall as at first");
+    let last =
+        egui::pos2(opened.center().x, opened.bottom() - crate::look::POPUP_MARGIN.bottom as f32 - ROW_HEIGHT / 2.0);
+    let mut answers = Vec::new();
+    for event in click(last) {
+        answers.push(quick_frame(&ctx, &mut pick, &seven, vec![event]));
+    }
+    assert!(answers.contains(&QuickAnswer::Chosen(6)), "the last row is inside the box: {answers:?}");
+}
+
 /// Under high contrast an added row's number says `+`, so it shows by more than its fill; in
 /// the other looks the number stands alone.
 #[test]

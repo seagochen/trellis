@@ -117,7 +117,7 @@ pub fn selection_popup(ui: &Ui, button: &Response, selected: &mut String, choice
         .fold(MENU_MIN_WIDTH, f32::max)
         .min(MENU_MAX_WIDTH);
     egui::Popup::menu(button).width(width).show(|ui| {
-        egui::ScrollArea::vertical().max_height(MENU_MAX_HEIGHT).show(ui, |ui| {
+        crate::layout::popup_scroll(ui, MENU_MAX_HEIGHT, |ui| {
             ui.set_width(width);
             for (value, name) in choices {
                 if crate::nav::MenuItem::new(name).checked(value == selected).show(ui).clicked() {
@@ -159,7 +159,7 @@ pub fn suggestions(
         egui::Frame::popup(ui.style()).show(ui, |ui| {
             ui.set_width(width);
             let tint = Palette::of(ui).text_muted;
-            egui::ScrollArea::vertical().max_height(SUGGESTIONS_HEIGHT).show(ui, |ui| {
+            crate::layout::popup_scroll(ui, SUGGESTIONS_HEIGHT, |ui| {
                 // The rows of a quick pick: lit when selected, not buttons.
                 ui.spacing_mut().item_spacing.y = 0.0;
                 for (at, item) in items.into_iter().enumerate() {
@@ -285,6 +285,25 @@ mod tests {
             run(vec![event]);
         }
         assert_eq!(clicked, Some(0));
+    }
+
+    /// The list is as tall as its entries up to the look's cap whatever it showed before:
+    /// narrowed to one entry and widened again, it is as tall as at first.
+    #[test]
+    fn suggestions_grow_back_with_their_entries() {
+        let ctx = themed(false);
+        let anchor = Rect::from_min_size(egui::pos2(100.0, 100.0), egui::vec2(10.0, 16.0));
+        let labels = ["print", "len", "range", "open", "input", "sorted", "zip"];
+        let shown = |count: usize| {
+            frame_ctx(&ctx, Vec::new(), |ui| {
+                let items = labels[..count].iter().map(|label| Suggestion { icon: icon(), label }).collect();
+                suggestions(ui, egui::Id::new("s"), anchor, items, 0, None);
+            });
+            ctx.memory(|memory| memory.area_rect(egui::Id::new("s"))).expect("the list")
+        };
+        let opened = shown(labels.len());
+        assert!(shown(1).height() < opened.height(), "one entry: the list shrinks");
+        assert_eq!(shown(labels.len()), opened, "the entries back: as tall as at first");
     }
 
     /// Suggestions are rows a row high, the selected one lit as a quick pick's row, in both

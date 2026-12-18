@@ -90,7 +90,7 @@ impl Notifications {
             ui.label(RichText::new(words.text("trellis-notifications-none")).color(colours.text_muted));
             return clear;
         }
-        egui::ScrollArea::vertical().max_height(NOTIFICATIONS_HEIGHT).show(ui, |ui| {
+        crate::layout::popup_scroll(ui, NOTIFICATIONS_HEIGHT, |ui| {
             for notice in self.said.iter().rev() {
                 ui.separator();
                 ui.horizontal_top(|ui| {
@@ -158,5 +158,40 @@ mod tests {
             assert_eq!(kept.unread(), 0, "read once listed");
             assert_eq!(kept.said().len(), 2, "still kept");
         }
+    }
+
+    /// Cleared while open and filled again, the list is as tall as when it was opened full.
+    #[test]
+    fn the_list_grows_back_when_filled_while_open() {
+        let ctx = crate::testing::themed(false);
+        let mut kept = Notifications::default();
+        let fill = |kept: &mut Notifications| {
+            for text in ["one", "two", "three", "four", "five"] {
+                kept.push(Notice::info(text));
+            }
+        };
+        fill(&mut kept);
+        let mut popup = egui::Id::NULL;
+        let mut run = |events, kept: &mut Notifications| {
+            let mut bell = egui::Rect::NOTHING;
+            frame_ctx(&ctx, events, |ui| {
+                let response = ui.button("bell");
+                bell = response.rect;
+                popup = egui::Popup::default_response_id(&response);
+                kept.popup(&response, icons());
+            });
+            (bell, ctx.memory(|memory| memory.area_rect(popup)))
+        };
+        let (bell, _) = run(Vec::new(), &mut kept);
+        for event in click(bell.center()) {
+            run(vec![event], &mut kept);
+        }
+        let (_, opened) = run(Vec::new(), &mut kept);
+        let opened = opened.expect("the list is open");
+        kept.clear();
+        run(Vec::new(), &mut kept);
+        fill(&mut kept);
+        let (_, refilled) = run(Vec::new(), &mut kept);
+        assert_eq!(refilled, Some(opened), "filled again while open: as tall as at first");
     }
 }
