@@ -920,6 +920,9 @@ pub const MARKDOWN_FLOW_LAYER_GAP: f32 = 48.0;
 pub const MARKDOWN_FLOW_NODE_GAP: f32 = 16.0;
 /// How far a flowchart's link bends out for each layer it passes over.
 pub const MARKDOWN_FLOW_BEND: f32 = 26.0;
+/// How far apart the middles of flowchart links joining the same two nodes run (one each
+/// way, or the same way twice): room for a link's text between them.
+pub const MARKDOWN_FLOW_LANE: f32 = SPACE_XL;
 /// The room round a flowchart node's text, across and down: a box's, and a diamond's.
 pub const MARKDOWN_FLOW_BOX_PAD: Vec2 = Vec2::new(20.0, 12.0);
 /// See [`MARKDOWN_FLOW_BOX_PAD`].

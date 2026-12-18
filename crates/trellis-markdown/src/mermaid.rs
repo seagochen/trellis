@@ -10,8 +10,8 @@
 use egui::{FontId, Pos2, Rect, Sense, Stroke, Ui, Vec2};
 use trellis_egui::look::{
     LABEL_SIZE, MARKDOWN_FLOW_ARROW, MARKDOWN_FLOW_BEND, MARKDOWN_FLOW_BOX_PAD, MARKDOWN_FLOW_DASH,
-    MARKDOWN_FLOW_DASH_GAP, MARKDOWN_FLOW_DIAMOND_PAD, MARKDOWN_FLOW_EDGE, MARKDOWN_FLOW_LAYER_GAP, MARKDOWN_FLOW_LINE,
-    MARKDOWN_FLOW_LINE_HIGH, MARKDOWN_FLOW_NODE_GAP, Palette, RADIUS_SMALL, SMALL_SIZE, SPACE_XXS,
+    MARKDOWN_FLOW_DASH_GAP, MARKDOWN_FLOW_DIAMOND_PAD, MARKDOWN_FLOW_EDGE, MARKDOWN_FLOW_LANE, MARKDOWN_FLOW_LAYER_GAP,
+    MARKDOWN_FLOW_LINE, MARKDOWN_FLOW_LINE_HIGH, MARKDOWN_FLOW_NODE_GAP, Palette, RADIUS_SMALL, SMALL_SIZE, SPACE_XXS,
 };
 
 /// A node's outline.
@@ -256,7 +256,8 @@ pub fn show(ui: &mut Ui, source: &str) -> Option<egui::Response> {
             galley.size() + pad
         })
         .collect();
-    let arrangement = arrange(&chart, &layer, &sizes);
+    let lanes = lanes(&chart);
+    let arrangement = arrange(&chart, &layer, &sizes, &lanes);
     let total = if chart.down {
         egui::vec2(arrangement.widest + 2.0 * arrangement.margin, arrangement.along + 2.0 * MARKDOWN_FLOW_EDGE)
     } else {
@@ -265,8 +266,8 @@ pub fn show(ui: &mut Ui, source: &str) -> Option<egui::Response> {
     let (rect, response) = ui.allocate_exact_size(total, Sense::hover());
     let centres = centres(&chart, &arrangement, &sizes, rect);
     let painter = ui.painter_at(rect);
-    for link in &chart.links {
-        link_ui(ui, &painter, link, &layer, &centres, &sizes, palette);
+    for (link, lane) in chart.links.iter().zip(lanes) {
+        link_ui(ui, &painter, link, &route(&chart, link, lane, &layer, &centres, &sizes), palette);
     }
     let fill = palette.accent_soft;
     let border = palette.line(palette.accent_ink);
@@ -278,8 +279,32 @@ pub fn show(ui: &mut Ui, source: &str) -> Option<egui::Response> {
     Some(response)
 }
 
-/// The layers of `chart` (each node's `layer`, its `sizes`) laid out.
-fn arrange(chart: &Chart, layer: &[usize], sizes: &[Vec2]) -> Arrangement {
+/// Each link's lane: how far across its way its middle runs from the straight line between its
+/// nodes, so links joining the same two nodes (both ways, or twice) run apart, spread evenly
+/// about that line. Measured the same way whichever way a link points, so one each way go to
+/// opposite sides; a link alone between its nodes runs straight.
+fn lanes(chart: &Chart) -> Vec<f32> {
+    let pair = |link: &Link| (link.from.min(link.to), link.from.max(link.to));
+    chart
+        .links
+        .iter()
+        .enumerate()
+        .map(|(index, link)| {
+            let joining: Vec<usize> =
+                (0..chart.links.len()).filter(|&other| pair(&chart.links[other]) == pair(link)).collect();
+            let place = joining.iter().position(|&other| other == index).unwrap_or_default();
+            if link.from == link.to {
+                0.0
+            } else {
+                (place as f32 - (joining.len() - 1) as f32 / 2.0) * MARKDOWN_FLOW_LANE
+            }
+        })
+        .collect()
+}
+
+/// The layers of `chart` (each node's `layer`, its `sizes`) laid out, room kept beside them for
+/// the links' bends and `lanes`.
+fn arrange(chart: &Chart, layer: &[usize], sizes: &[Vec2], lanes: &[f32]) -> Arrangement {
     let count = layer.iter().max().map_or(0, |deepest| deepest + 1);
     let mut members: Vec<Vec<usize>> = vec![Vec::new(); count];
     for (index, &at) in layer.iter().enumerate() {
@@ -300,7 +325,8 @@ fn arrange(chart: &Chart, layer: &[usize], sizes: &[Vec2]) -> Arrangement {
     let widest = breadth.iter().copied().fold(0.0, f32::max);
     let along: f32 = thickness.iter().sum::<f32>() + gap_layers * count.saturating_sub(1) as f32;
     let longest = chart.links.iter().map(|link| layer[link.to].abs_diff(layer[link.from])).max().unwrap_or(0);
-    let margin = 2.0 * MARKDOWN_FLOW_BEND * longest.saturating_sub(1) as f32 + MARKDOWN_FLOW_EDGE;
+    let widest_lane = lanes.iter().fold(0.0_f32, |widest, lane| widest.max(lane.abs()));
+    let margin = 2.0 * MARKDOWN_FLOW_BEND * longest.saturating_sub(1) as f32 + widest_lane + MARKDOWN_FLOW_EDGE;
     Arrangement { members, thickness, breadth, widest, along, margin }
 }
 
@@ -328,57 +354,64 @@ fn centres(chart: &Chart, arrangement: &Arrangement, sizes: &[Vec2], rect: Rect)
     centres
 }
 
-/// One link painted: its line (bent around the nodes between when it
-/// passes over more than one layer), its arrowhead and its text.
-fn link_ui(
-    ui: &Ui,
-    painter: &egui::Painter,
-    link: &Link,
-    layer: &[usize],
-    centres: &[Pos2],
-    sizes: &[Vec2],
-    palette: &Palette,
-) {
-    let line = Stroke::new(palette.by_contrast(MARKDOWN_FLOW_LINE, MARKDOWN_FLOW_LINE_HIGH), palette.text_muted);
+/// The points a link's line passes through, from the edge of its first node to the edge of the
+/// one it points to: straight, or curved out to the side by its bend around the layers it
+/// passes over and by its `lane` ([`lanes`]).
+fn route(chart: &Chart, link: &Link, lane: f32, layer: &[usize], centres: &[Pos2], sizes: &[Vec2]) -> Vec<Pos2> {
     let (from, to) = (centres[link.from], centres[link.to]);
+    let leave = |node: usize, towards: Pos2| edge_point(centres[node], towards, sizes[node], chart.nodes[node].shape);
     let span = layer[link.to].abs_diff(layer[link.from]);
     let bend = if span > 1 { MARKDOWN_FLOW_BEND * (span - 1) as f32 } else { 0.0 };
-    let side = (to - from).normalized().rot90() * bend;
-    let start = edge_point(from, to + side, sizes[link.from]);
-    let end = edge_point(to, from + side, sizes[link.to]);
-    let control = start + (end - start) / 2.0 + side * 2.0;
-    let points: Vec<Pos2> = if bend > 0.0 {
-        (0..=16)
-            .map(|step| {
-                let t = step as f32 / 16.0;
-                let a = start.lerp(control, t);
-                a.lerp(control.lerp(end, t), t)
-            })
-            .collect()
-    } else {
-        vec![start, end]
-    };
-    if link.dotted {
-        painter.add(egui::Shape::dashed_line(&points, line, MARKDOWN_FLOW_DASH, MARKDOWN_FLOW_DASH_GAP));
-    } else {
-        painter.add(egui::Shape::line(points.clone(), line));
+    // Lanes are measured from the lower-numbered node, so they mean the same side both ways.
+    let (low, high) = if link.from <= link.to { (from, to) } else { (to, from) };
+    let side = (to - from).normalized().rot90() * bend + (high - low).normalized().rot90() * lane;
+    if side == Vec2::ZERO {
+        return vec![leave(link.from, to), leave(link.to, from)];
     }
-    if link.arrow {
-        let before_end = points[points.len().saturating_sub(2)];
-        let direction = (end - before_end).normalized();
+    // A curve leaves and enters its nodes heading for its control point, so lanes start apart.
+    let control = from.lerp(to, 0.5) + side * 2.0;
+    let (start, end) = (leave(link.from, control), leave(link.to, control));
+    (0..=16)
+        .map(|step| {
+            let t = step as f32 / 16.0;
+            let a = start.lerp(control, t);
+            a.lerp(control.lerp(end, t), t)
+        })
+        .collect()
+}
+
+/// The middle of a link's `points`: where its text goes.
+fn middle(points: &[Pos2]) -> Pos2 {
+    match points {
+        [start, end] => start.lerp(*end, 0.5),
+        _ => points[points.len() / 2],
+    }
+}
+
+/// One link painted along its `points` ([`route`]): its line, its arrowhead and its text.
+fn link_ui(ui: &Ui, painter: &egui::Painter, link: &Link, points: &[Pos2], palette: &Palette) {
+    let line = Stroke::new(palette.by_contrast(MARKDOWN_FLOW_LINE, MARKDOWN_FLOW_LINE_HIGH), palette.text_muted);
+    if link.dotted {
+        painter.add(egui::Shape::dashed_line(points, line, MARKDOWN_FLOW_DASH, MARKDOWN_FLOW_DASH_GAP));
+    } else {
+        painter.add(egui::Shape::line(points.to_vec(), line));
+    }
+    if link.arrow
+        && let [.., before_end, end] = points
+    {
+        let direction = (*end - *before_end).normalized();
         let side = egui::vec2(-direction.y, direction.x);
         let (length, half) = (MARKDOWN_FLOW_ARROW.x, MARKDOWN_FLOW_ARROW.y);
-        let tip = [end, end - direction * length + side * half, end - direction * length - side * half];
+        let tip = [*end, *end - direction * length + side * half, *end - direction * length - side * half];
         painter.add(egui::Shape::convex_polygon(tip.to_vec(), palette.text_muted, Stroke::NONE));
     }
     if let Some(text) = link.text.as_deref().filter(|text| !text.is_empty()) {
         let galley = ui.fonts_mut(|fonts| {
             fonts.layout_no_wrap(text.to_string(), FontId::proportional(LABEL_SIZE), palette.text_muted)
         });
-        let middle =
-            if bend > 0.0 { points[points.len() / 2] } else { start + (end - start) / 2.0 } - galley.size() / 2.0;
-        painter.rect_filled(Rect::from_min_size(middle, galley.size()).expand(SPACE_XXS), RADIUS_SMALL, palette.page);
-        painter.galley(middle, galley, palette.text_muted);
+        let at = middle(points) - galley.size() / 2.0;
+        painter.rect_filled(Rect::from_min_size(at, galley.size()).expand(SPACE_XXS), RADIUS_SMALL, palette.page);
+        painter.galley(at, galley, palette.text_muted);
     }
 }
 
@@ -407,14 +440,21 @@ fn node_ui(painter: &egui::Painter, shape: Shape, rect: Rect, fill: egui::Color3
     }
 }
 
-/// Where the line from `centre` towards `other` leaves a node of `size`.
-fn edge_point(centre: Pos2, other: Pos2, size: Vec2) -> Pos2 {
+/// Where the line from `centre` towards `other` leaves the outline of a node of `size` and
+/// `shape`, as [`node_ui`] paints it.
+fn edge_point(centre: Pos2, other: Pos2, size: Vec2, shape: Shape) -> Pos2 {
     let towards = other - centre;
     if towards.length() < 0.001 {
         return centre;
     }
     let half = size / 2.0;
-    let scale = (half.x / towards.x.abs().max(0.001)).min(half.y / towards.y.abs().max(0.001));
+    let (x, y) = (towards.x.abs().max(0.001), towards.y.abs().max(0.001));
+    let scale = match shape {
+        Shape::Box | Shape::Round => (half.x / x).min(half.y / y),
+        Shape::Circle => half.max_elem() / towards.length(),
+        // The diamond's sides: |x| / half.x + |y| / half.y = 1.
+        Shape::Diamond => 1.0 / (x / half.x + y / half.y),
+    };
     centre + towards * scale.min(1.0)
 }
 
@@ -438,6 +478,56 @@ mod tests {
         assert!(!chart.down);
         // The cycle back to A does not push the layers on forever.
         assert_eq!(layers(&chart), [0, 1, 2, 3]);
+    }
+
+    /// The nearest two points of polylines `a` and `b` come, sampled along their segments.
+    fn nearest(a: &[Pos2], b: &[Pos2]) -> f32 {
+        let samples = |line: &[Pos2]| -> Vec<Pos2> {
+            line.windows(2).flat_map(|pair| (0..=8).map(move |step| pair[0].lerp(pair[1], step as f32 / 8.0))).collect()
+        };
+        let (a, b) = (samples(a), samples(b));
+        a.iter().flat_map(|p| b.iter().map(move |q| p.distance(*q))).fold(f32::INFINITY, f32::min)
+    }
+
+    #[test]
+    fn links_both_ways_between_two_nodes_run_apart_each_with_its_arrow_and_text() {
+        for source in
+            ["graph LR\n A[Label] --> B{Reviewed?}\n B -->|no| A", "graph TD\n A --> B\n B -- no --> A\n A --> B"]
+        {
+            let chart = parse(source).expect("the flowchart is valid mermaid");
+            let layer = layers(&chart);
+            let sizes = vec![egui::vec2(80.0, 36.0); chart.nodes.len()];
+            let arrangement = arrange(&chart, &layer, &sizes, &lanes(&chart));
+            let centres =
+                centres(&chart, &arrangement, &sizes, Rect::from_min_size(Pos2::ZERO, egui::vec2(800.0, 600.0)));
+            let routes: Vec<Vec<Pos2>> = chart
+                .links
+                .iter()
+                .zip(lanes(&chart))
+                .map(|(link, lane)| route(&chart, link, lane, &layer, &centres, &sizes))
+                .collect();
+            for (index, link) in chart.links.iter().enumerate() {
+                let way = &routes[index];
+                let (start, end) = (way[0], way[way.len() - 1]);
+                // It leaves its own node and ends on the one it points to, heading into it.
+                let into = (end - way[way.len() - 2]).normalized();
+                assert!(Rect::from_center_size(centres[link.to], sizes[link.to]).expand(0.5).contains(end), "{source}");
+                assert!(Rect::from_center_size(centres[link.from], sizes[link.from]).expand(0.5).contains(start));
+                assert!(into.dot(centres[link.to] - end) > 0.0, "{source}: link {index} heads into its node");
+                for (other, way_other) in routes.iter().enumerate().skip(index + 1) {
+                    let apart = nearest(way, way_other);
+                    assert!(apart > 2.0 * MARKDOWN_FLOW_LINE_HIGH, "{source}: links {index} and {other} {apart} apart");
+                    let (tip, tip_other) = (end, way_other[way_other.len() - 1]);
+                    assert!(tip.distance(tip_other) > MARKDOWN_FLOW_ARROW.x, "{source}: the arrowheads are told apart");
+                }
+            }
+            // The text goes with its own link: nearer the middle of it than of any other.
+            let texted = chart.links.iter().position(|link| link.text.is_some()).expect("a link with text");
+            let at = middle(&routes[texted]);
+            for (index, way) in routes.iter().enumerate().filter(|(index, _)| *index != texted) {
+                assert!(at.distance(middle(&routes[texted])) < at.distance(middle(way)), "{source}: {index}");
+            }
+        }
     }
 
     #[test]
