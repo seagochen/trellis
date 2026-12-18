@@ -1082,21 +1082,35 @@ pub fn install_look(ctx: &egui::Context, look: Look) {
     ctx.add_plugin(FocusRing);
 }
 
-/// Ring `rect` when `response` has the keyboard focus: the one way a focusable part of
-/// Trellis (or of a program) shows its focus, so every part has exactly one ring in every
-/// theme. Under high contrast the look rings whatever has the keyboard at the end of the pass
-/// (egui's own widgets included, round the response's rect), so nothing is painted here; in
-/// the other looks the ring is painted inside `rect`.
+/// Say where `response`'s keyboard focus ring goes: round `rect` (a row's inset, a button's
+/// outside, a legend entry's room), clipped as `ui` clips. The one way a focusable part of
+/// Trellis (or of a program) places its ring. Nothing is painted here: at the end of each
+/// pass the look rings whatever has the keyboard once ([`paint_focus_ring`]), round the rect
+/// said here, or round the part's own rect when it said none (egui's own widgets, a part
+/// that needs no other). So every focusable part has exactly one ring in every theme, and
+/// egui's own borders for a focused or pressed widget are never the ring.
 pub fn focus_ring_for(ui: &Ui, response: &egui::Response, rect: egui::Rect) {
-    let palette = Palette::of(ui);
-    if response.has_focus() && !palette.is_high_contrast() {
-        paint_focus_ring(ui.painter(), rect, &palette);
+    if response.has_focus() {
+        let at = RingAt { id: response.id, rect, clip: ui.clip_rect() };
+        ui.ctx().data_mut(|data| data.insert_temp(ring_at_id(), at));
     }
 }
 
-/// Under high contrast, rings whatever has the keyboard at the end of every pass, so every
-/// focusable part (egui's own included) shows its focus boldly, not only by a fill. Added once
-/// by [`install_look`]; does nothing in the other looks, where [`focus_ring_for`] rings.
+/// Where the part with the keyboard asked for its ring this pass ([`focus_ring_for`]).
+#[derive(Clone, Copy, Debug)]
+struct RingAt {
+    id: egui::Id,
+    rect: egui::Rect,
+    clip: egui::Rect,
+}
+
+/// Where a context keeps this pass's [`RingAt`].
+fn ring_at_id() -> egui::Id {
+    egui::Id::new("trellis-focus-ring-at")
+}
+
+/// Rings whatever has the keyboard at the end of every pass, in every look: where the part
+/// said ([`focus_ring_for`]), else round its rect. Added once by [`install_look`].
 struct FocusRing;
 
 impl egui::Plugin for FocusRing {
@@ -1106,16 +1120,21 @@ impl egui::Plugin for FocusRing {
 
     fn on_end_pass(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
-        let palette = Palette::of_ctx(&ctx);
-        if !palette.is_high_contrast() {
-            return;
-        }
+        let asked = ctx.data_mut(|data| {
+            let asked = data.get_temp::<RingAt>(ring_at_id());
+            data.remove::<RingAt>(ring_at_id());
+            asked
+        });
         let Some(response) = ctx.memory(|memory| memory.focused()).and_then(|id| ctx.read_response(id)) else {
             return;
         };
-        if response.rect.is_positive() {
-            let painter = ctx.layer_painter(response.layer_id).with_clip_rect(response.interact_rect);
-            paint_focus_ring(&painter, response.rect, &palette);
+        let (rect, clip) = match asked {
+            Some(at) if at.id == response.id => (at.rect, at.clip),
+            _ => (response.rect, response.interact_rect),
+        };
+        if rect.is_positive() {
+            let painter = ctx.layer_painter(response.layer_id).with_clip_rect(clip);
+            paint_focus_ring(&painter, rect, &Palette::of_ctx(&ctx));
         }
     }
 }
@@ -1123,8 +1142,7 @@ impl egui::Plugin for FocusRing {
 /// Paint the keyboard focus ring inside `rect`: [`Palette::focus_ring`], and under high
 /// contrast a line in the page's colour inside it, so the ring shows on a fill of any colour
 /// (the text's colour alone fades on the accent). This only draws the ring (a swatch of it, the
-/// look's end-of-pass ring); a focusable part calls [`focus_ring_for`], which knows whether
-/// the ring is already drawn.
+/// look's end-of-pass ring); a focusable part calls [`focus_ring_for`] to place its ring.
 pub fn paint_focus_ring(painter: &egui::Painter, rect: egui::Rect, palette: &Palette) {
     painter.rect_stroke(rect, RADIUS, palette.focus_ring(), egui::StrokeKind::Inside);
     if palette.is_high_contrast() {
@@ -1192,8 +1210,8 @@ fn visuals(palette: &Palette) -> egui::Visuals {
     visuals.weak_text_color = Some(palette.text_muted);
     visuals.override_text_color = None;
     visuals.selection.bg_fill = palette.accent_soft;
-    // A focused text field's border.
-    visuals.selection.stroke = palette.focus_ring();
+    // A focused text field's border: its resting one, the look's ring drawn over it.
+    visuals.selection.stroke = palette.line(palette.border_strong);
     visuals.text_cursor.stroke = Stroke::new(2.0, palette.text);
     visuals.collapsing_header_frame = false;
     visuals.striped = false;
@@ -1212,12 +1230,13 @@ fn widget_visuals(widgets: &mut egui::style::Widgets, palette: &Palette) {
     widgets.noninteractive.bg_stroke = palette.line(palette.border);
     widgets.noninteractive.fg_stroke = palette.line(palette.text);
     widgets.noninteractive.corner_radius = radius;
-    // egui draws a control with the keyboard (and one pressed) in the active state: its
-    // border is the focus ring.
+    // egui draws a control with the keyboard, one pressed and a drop zone under a dragged
+    // thing in the active state: a pressed border in the accent's ink, never the focus ring,
+    // which the look adds itself ([`focus_ring_for`]).
     for (state, fill, border) in [
         (&mut widgets.inactive, palette.surface, palette.line(palette.border_strong)),
         (&mut widgets.hovered, palette.muted, palette.line(palette.text_muted)),
-        (&mut widgets.active, palette.accent_soft, palette.focus_ring()),
+        (&mut widgets.active, palette.accent_soft, palette.press_line(palette.accent_ink)),
         (&mut widgets.open, palette.surface, palette.line(palette.accent_ink)),
     ] {
         state.bg_fill = palette.surface;
@@ -1654,8 +1673,9 @@ mod tests {
                 assert!(style.visuals.extreme_bg_color.is_opaque(), "inputs stay opaque");
                 assert_eq!(style.visuals.dark_mode, dark);
                 assert_eq!(style.visuals.widgets.inactive.bg_stroke.width, palette.line_width());
-                assert_eq!(style.visuals.widgets.active.bg_stroke, palette.focus_ring());
-                assert_eq!(style.visuals.selection.stroke, palette.focus_ring());
+                // The look rings what has the keyboard: egui's borders are never a second ring.
+                assert_ne!(style.visuals.widgets.active.bg_stroke, palette.focus_ring());
+                assert_ne!(style.visuals.selection.stroke, palette.focus_ring());
                 assert_eq!(style.visuals.window_shadow, palette.window_shadow());
                 assert_eq!(Palette::of_ctx(&ctx), palette);
                 let mut output = ctx.run_ui(egui::RawInput::default(), |ui| assert_eq!(Palette::of(ui), palette));
@@ -1667,10 +1687,10 @@ mod tests {
         assert_eq!(Palette::of_ctx(&ctx), DARK);
     }
 
-    /// Under high contrast whatever has the keyboard gets the bold ring at the end of the pass,
-    /// a part that shows focus by a fill alone too; in the other looks, nothing is added.
+    /// Whatever has the keyboard gets one ring at the end of the pass in every look, a part
+    /// that shows focus by a fill alone too.
     #[test]
-    fn high_contrast_rings_what_has_the_keyboard() {
+    fn the_look_rings_what_has_the_keyboard() {
         for look in Look::ALL {
             let ctx = egui::Context::default();
             install_look(&ctx, look);
@@ -1685,9 +1705,9 @@ mod tests {
             run(&ctx);
             let shapes = run(&ctx);
             let ring = Palette::of_ctx(&ctx).focus_ring();
-            let ringed =
-                shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::Rect(rect) if rect.stroke == ring));
-            assert_eq!(ringed, look == Look::HIGH_CONTRAST, "{look:?}");
+            let rings =
+                shapes.iter().filter(|shape| matches!(&shape.shape, egui::Shape::Rect(rect) if rect.stroke == ring));
+            assert_eq!(rings.count(), 1, "{look:?}");
         }
     }
 

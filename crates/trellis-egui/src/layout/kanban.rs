@@ -37,7 +37,7 @@ pub fn kanban<T: Clone + Send + Sync + 'static>(
     let width = ((ui.available_width() - gap.x * (count - 1.0)) / count).floor().max(KANBAN_COLUMN_MIN_WIDTH);
     let height = ui.available_height().max(KANBAN_MIN_HEIGHT);
     // egui lays the drop zone out with this frame's border but paints it with the widgets'
-    // resting one, or the focus ring under a dragged card: room for the wider of the two.
+    // resting one, or the pressed line under a dragged card: room for the wider of the two.
     let widgets = &ui.visuals().widgets;
     let mut border = widgets.inactive.bg_stroke;
     border.width = border.width.max(widgets.active.bg_stroke.width);

@@ -164,9 +164,10 @@ pub fn texts(shapes: &[egui::epaint::ClippedShape]) -> Vec<String> {
 }
 
 /// How many keyboard focus rings ([`Palette::focus_ring`](crate::look::Palette::focus_ring))
-/// a frame in `theme` paints once the response `add` gives has the keyboard: one, whoever
-/// draws it, for a focusable part that rings through
-/// [`focus_ring_for`](crate::look::focus_ring_for).
+/// a frame in `theme` paints once the response `add` gives has the keyboard: one for every
+/// focusable part, the look's ring (placed with
+/// [`focus_ring_for`](crate::look::focus_ring_for) or round the part), and no border of egui's
+/// in the ring's stroke.
 pub fn focus_rings(theme: Theme, mut add: impl FnMut(&mut egui::Ui) -> egui::Response) -> usize {
     let ctx = in_theme(theme);
     let mut id = None;
@@ -185,4 +186,82 @@ pub fn focus_rings(theme: Theme, mut add: impl FnMut(&mut egui::Ui) -> egui::Res
         .into_iter()
         .filter(|shape| matches!(shape, egui::Shape::Rect(rect) if rect.stroke == ring))
         .count()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::controls::{self, ButtonVariant};
+    use crate::{layout, nav, shell::welcome};
+
+    /// A focusable part drawn for the test: its response.
+    type Part = fn(&mut egui::Ui) -> egui::Response;
+
+    /// Every focusable part of Trellis drawn on its own, by name.
+    const PARTS: &[(&str, Part)] = &[
+        ("primary_button", |ui| controls::primary_button(ui, "Save")),
+        ("secondary_button", |ui| controls::secondary_button(ui, "Cancel")),
+        ("danger_button", |ui| controls::danger_button(ui, "Delete")),
+        ("compact_button", |ui| controls::compact_button(ui, true, "Apply", ButtonVariant::Secondary)),
+        ("compact_icon_text_button", |ui| {
+            controls::compact_icon_text_button(ui, true, icon(), "Add row", ButtonVariant::Secondary)
+        }),
+        ("icon_text_button", |ui| controls::icon_text_button(ui, icon(), "Run", ButtonVariant::Primary)),
+        ("icon_button", |ui| {
+            controls::icon_button(ui, icon(), "Play", ButtonVariant::Secondary, egui::vec2(28.0, 28.0))
+        }),
+        ("icon_action", |ui| controls::icon_action(ui, icon(), "Copy")),
+        ("counted_action", |ui| controls::counted_action(ui, icon(), "Sync", "1")),
+        ("close_action", |ui| controls::close_action(ui, "Close")),
+        ("more_action", |ui| controls::more_action(ui, "More")),
+        ("refresh", |ui| controls::refresh(ui, icon(), "Refresh", 28.0)),
+        ("text_link", |ui| controls::text_link(ui, "A link")),
+        ("icon_link", |ui| controls::icon_link(ui, icon(), "New file")),
+        ("slider", |ui| {
+            let mut value = 0.4_f32;
+            controls::slider(ui, egui::Slider::new(&mut value, 0.0..=1.0))
+        }),
+        ("text_field", |ui| {
+            let mut text = String::from("x");
+            ui.add(controls::text_field(&mut text))
+        }),
+        ("search_field", |ui| {
+            let mut text = String::new();
+            ui.add(controls::search_field(&mut text, "Find", 200.0))
+        }),
+        ("combo_box", |ui| {
+            let mut chosen = 0;
+            controls::combo_box(ui, "c", "One").choose(ui, &mut chosen, [(0, "One"), (1, "Two")])
+        }),
+        ("choice_card", |ui| {
+            layout::choice_card(ui, true, false, |ui| {
+                ui.label("card");
+            })
+        }),
+        ("option_card", |ui| layout::option_card(ui, icon(), "Export", "about", true)),
+        ("collapsing", |ui| layout::collapsing("Log").show(ui, |ui| ui.label("inside")).header_response),
+        ("nav_item", |ui| nav::nav_item(ui, icon(), "Images", false)),
+        ("nav_group", |ui| nav::nav_group(ui, "Project", 3, true)),
+        ("tab", |ui| nav::tab(ui, "Problems", false, None)),
+        ("chosen tab", |ui| nav::tab(ui, "Problems", true, Some(2))),
+        ("activity_item", |ui| nav::activity_item(ui, icon(), "Explorer", false, None)),
+        ("status_item", |ui| nav::status_item(ui, None, "main", nav::StatusEmphasis::Plain)),
+        ("menu_item", |ui| nav::menu_item(ui, "Open")),
+        ("welcome::link", |ui| welcome::link(ui, icon(), "New file", "", true)),
+        ("welcome::recent", |ui| welcome::recent(ui, "trellis", "~/p")),
+    ];
+
+    #[test]
+    fn every_focusable_part_shows_exactly_one_ring_in_every_theme() {
+        let mut wrong = Vec::new();
+        for theme in Theme::ALL {
+            for (name, part) in PARTS {
+                let rings = focus_rings(theme, part);
+                if rings != 1 {
+                    wrong.push(format!("{name} in {}: {rings}", theme.name()));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "not one ring: {wrong:?}");
+    }
 }

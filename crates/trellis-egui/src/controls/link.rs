@@ -1,13 +1,13 @@
 //! Links in the look: words in the link ink that do something when clicked (open a page,
 //! follow an address, show more). Every link of Trellis is drawn here, so they all read alike:
 //! underlined always (a link in a sentence is told from its words by more than colour), the
-//! pointer a hand over them, faint and inert while the [`Ui`] is disabled, reached with Tab and
-//! said as a link to a screen reader.
+//! pointer a hand over them, faint and inert while the [`Ui`] is disabled, reached with Tab
+//! (ringed as every focusable part is) and said as a link to a screen reader.
 
 use egui::{Color32, ImageSource, Rect, Response, RichText, Sense, Ui, Vec2};
 
 use crate::icons;
-use crate::look::{ICON_SIZE, MIX_FAINT, Palette, ROW_HEIGHT, SPACE_S};
+use crate::look::{ICON_SIZE, MIX_FAINT, Palette, ROW_HEIGHT, SPACE_S, SPACE_XXS, focus_ring_for};
 
 /// `text` as a link, as tall as its line: a summary's “Show full content”, a link in a
 /// paragraph (set in the text's size and style the [`RichText`] gives; its colour is the
@@ -51,6 +51,8 @@ fn paint_link(ui: &mut Ui, icon: Option<ImageSource<'_>>, text: RichText, height
         Rect::from_min_size(egui::pos2(rect.left() + lead, rect.center().y - galley.size().y / 2.0), galley.size());
     ui.painter().galley(text_rect.min, galley, ink);
     ui.painter().hline(text_rect.x_range(), text_rect.bottom(), Palette::of(ui).line(ink));
+    // Round the words with a little room: the ring does not cross the underline.
+    focus_ring_for(ui, &response, rect.expand(SPACE_XXS));
     let enabled = ui.is_enabled();
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Link, enabled, &said));
     if enabled { response.on_hover_cursor(egui::CursorIcon::PointingHand) } else { response }

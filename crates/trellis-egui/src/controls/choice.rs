@@ -81,6 +81,7 @@ fn chevron_button(ui: &mut Ui, label: &str) -> Response {
         crate::icons::paint(ui.painter(), rect, Icon::ChevronDown, ink);
     }
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::ComboBox, ui.is_enabled(), label));
+    super::button::ring_outside(ui, &response);
     response
 }
 

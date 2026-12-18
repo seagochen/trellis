@@ -150,9 +150,8 @@ pub fn tab(ui: &mut Ui, label: &str, selected: bool, count: Option<usize>) -> Re
         ui.painter().rect_filled(rect, RADIUS, palette.accent_soft);
         super::paint_chosen_underline(ui, rect);
     }
-    if response.has_focus() && selected {
-        crate::look::focus_ring_for(ui, &response, rect);
-    } else if response.hovered() {
+    crate::look::focus_ring_for(ui, &response, rect);
+    if response.hovered() && !response.has_focus() {
         ui.painter().rect_stroke(rect, RADIUS, palette.line(palette.accent_ink), egui::StrokeKind::Inside);
     }
     let text_width = galley.size().x;

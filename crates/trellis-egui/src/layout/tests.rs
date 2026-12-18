@@ -280,7 +280,8 @@ fn a_board_shows_its_columns() {
 }
 
 /// A board keeps to the room it is given in every theme: its columns' borders and lower
-/// corners whole, a card dragged over a column (its border then the focus ring) included.
+/// corners whole, a card dragged over a column (its border then the pressed accent line)
+/// included.
 #[test]
 fn a_board_keeps_to_its_room_in_every_theme() {
     let room = Rect::from_min_size(pos2(20.0, 30.0), vec2(900.0, 400.0));
@@ -309,10 +310,11 @@ fn a_board_keeps_to_its_room_in_every_theme() {
             draw(vec![Event::PointerMoved(room.center())]);
             let output = draw(Vec::new());
             let painted = crate::testing::shapes(&output.shapes);
-            let ringed = painted
-                .iter()
-                .any(|shape| matches!(shape, Shape::Rect(rect) if rect.stroke == theme.palette().focus_ring()));
-            assert_eq!(ringed, dragging, "{theme:?}: the column under a dragged card is ringed");
+            let palette = theme.palette();
+            let lit = painted.iter().any(
+                |shape| matches!(shape, Shape::Rect(rect) if rect.stroke == palette.press_line(palette.accent_ink)),
+            );
+            assert_eq!(lit, dragging, "{theme:?}: the column under a dragged card is outlined");
             for shape in painted {
                 let bounds = shape.visual_bounding_rect();
                 assert!(

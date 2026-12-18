@@ -7,7 +7,7 @@ use crate::icons::{self, Icon};
 use crate::look::{
     ACTION_SIZE, CONTROL_HEIGHT, COUNTED_OVERLAP, COUNTED_PADDING, DISMISS_SIZE, ICON_SIZE, ICON_SMALL,
     MIX_DISABLED_FILL, MIX_DISABLED_TEXT, MIX_FAINT, MIX_HOVER, MIX_PRESS, MIX_PRESS_STEP, Palette, RADIUS, ROW_HEIGHT,
-    SMALL_SIZE, focus_ring_for, mix, press_from,
+    SMALL_SIZE, SPACE_XXS, focus_ring_for, mix, press_from,
 };
 use egui::{Color32, ImageSource, Rect, Response, RichText, Sense, Stroke, Ui, Vec2};
 
@@ -132,7 +132,15 @@ pub(crate) fn scoped<R>(ui: &mut Ui, variant: ButtonVariant, add: impl FnOnce(&m
 /// Add `button` (any egui button: one with an image, a shortcut, a size of its own) in
 /// `variant`'s colours.
 pub fn styled(ui: &mut Ui, button: egui::Button<'_>, variant: ButtonVariant) -> Response {
-    scoped(ui, variant, |ui| ui.add(button))
+    let response = scoped(ui, variant, |ui| ui.add(button));
+    ring_outside(ui, &response);
+    response
+}
+
+/// A framed button's focus ring, a little outside its frame: inside, it would sink into the
+/// pressed border egui draws for the button with the keyboard.
+pub(crate) fn ring_outside(ui: &Ui, response: &Response) {
+    focus_ring_for(ui, response, response.rect.expand(SPACE_XXS));
 }
 
 /// A button saying `text` in `variant`, at the controls' height.
@@ -198,6 +206,7 @@ fn atom_button(
             let ink = ui.style().interact(&response).fg_stroke.color;
             icons::paint(ui.painter(), rect, icon, ink);
         }
+        ring_outside(ui, &response);
         response
     })
 }
