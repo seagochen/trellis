@@ -490,3 +490,96 @@ fn a_document_is_read_once_while_its_source_stays_the_same() {
     assert!(Arc::ptr_eq(&read_in[0], &read_in[1]) && Arc::ptr_eq(&read_in[1], &read_in[2]));
     assert!(!Arc::ptr_eq(&read_in[2], &read_in[3]));
 }
+
+/// Where each run of text `shapes` paint sits: its text and the box it is laid out in (its
+/// advance, not its ink).
+fn text_boxes(shapes: &[egui::epaint::ClippedShape]) -> Vec<(String, Rect)> {
+    trellis_egui::testing::shapes(shapes)
+        .into_iter()
+        .filter_map(|shape| match shape {
+            egui::Shape::Text(text) => {
+                Some((text.galley.text().to_string(), text.galley.rect.translate(text.pos.to_vec2())))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// The box of the painted text that is `text`.
+fn box_of(found: &[(String, Rect)], text: &str) -> Rect {
+    found
+        .iter()
+        .find(|(run, _)| run.trim() == text)
+        .map(|(_, at)| *at)
+        .unwrap_or_else(|| panic!("{text:?} in {found:?}"))
+}
+
+/// In a table whose columns are aligned left, centred, right and not at all, every cell's text
+/// lies within its own column, under its header and clear of the next column, set as its column
+/// says, and level with the rest of its row, in every theme.
+#[test]
+fn table_cells_keep_to_their_columns_and_alignment() {
+    let source = "\
+| Left | Centre | Right | Plain |
+|:-----|:------:|------:|-------|
+| l1 | c1 | 1 | p1 |
+| a longer left | [centred link](https://example.com) | 4210 | plain text |
+";
+    let columns = [
+        (["Left", "l1", "a longer left"], 0.0),
+        (["Centre", "c1", "centred link"], 0.5),
+        (["Right", "1", "4210"], 1.0),
+        (["Plain", "p1", "plain text"], 0.0),
+    ];
+    for theme in Theme::ALL {
+        let output = frame_ctx(&in_theme(theme), Vec::new(), |ui| {
+            Markdown::new(source).show(ui, &mut Recorder::default());
+        });
+        let found = text_boxes(&output.shapes);
+        let spans: Vec<Rect> = columns
+            .iter()
+            .map(|(texts, _)| texts.iter().map(|text| box_of(&found, text)).fold(Rect::NOTHING, Rect::union))
+            .collect();
+        for pair in spans.windows(2) {
+            assert!(pair[0].right() < pair[1].left(), "{theme:?}: columns overlap or swap: {spans:?}");
+        }
+        for ((texts, share), span) in columns.iter().zip(&spans) {
+            let anchor = |at: Rect| at.left() + at.width() * share;
+            let anchors: Vec<f32> = texts.iter().map(|text| anchor(box_of(&found, text))).collect();
+            let first = anchors[0];
+            assert!(
+                anchors.iter().all(|at| (at - first).abs() <= 1.0),
+                "{theme:?}: {texts:?} set at {anchors:?} in {span:?}"
+            );
+        }
+        for row in 0..3 {
+            let middles: Vec<f32> = columns.iter().map(|(texts, _)| box_of(&found, texts[row]).center().y).collect();
+            assert!(middles.iter().all(|y| (y - middles[0]).abs() <= 1.0), "{theme:?}: row {row} set at {middles:?}");
+        }
+    }
+}
+
+/// Display maths wider than the column scrolls sideways within it rather than spilling past
+/// it, in every theme.
+#[test]
+fn display_maths_wider_than_the_column_stays_within_it() {
+    let source = "Before\n\n$$a_1+a_2+a_3+a_4+a_5+a_6+a_7+a_8+a_9+a_{10}+a_{11}+a_{12}+a_{13}+a_{14}$$\n\nAfter";
+    for theme in Theme::ALL {
+        let column = std::cell::Cell::new(Rect::NOTHING);
+        let output = frame_ctx(&in_theme(theme), Vec::new(), |ui| {
+            ui.set_max_width(160.0);
+            column.set(ui.max_rect());
+            Markdown::new(source).show(ui, &mut Recorder::default());
+        });
+        let column = column.get();
+        for clipped in &output.shapes {
+            let drawn = clipped.shape.visual_bounding_rect().intersect(clipped.clip_rect);
+            if drawn.is_positive() {
+                assert!(
+                    drawn.left() >= column.left() - 0.5 && drawn.right() <= column.right() + 0.5,
+                    "{theme:?}: {drawn:?} past the column {column:?}"
+                );
+            }
+        }
+    }
+}

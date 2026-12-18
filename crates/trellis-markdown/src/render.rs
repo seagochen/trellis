@@ -100,13 +100,14 @@ fn heading_ui(ui: &mut Ui, level: u8, inline: &[Inline], cx: &mut Context<'_>) {
     }
 }
 
-/// A paragraph: its runs of text, each display maths centred on a line of its own.
+/// A paragraph: its runs of text, each display maths centred on a line of its own (scrolled
+/// sideways, as inline maths is, when wider than the column).
 fn paragraph_ui(ui: &mut Ui, inline: &[Inline], cx: &mut Context<'_>) {
     let mut start = 0;
     for (at, piece) in inline.iter().enumerate() {
         if let Inline::Math { source, display: true } = piece {
             inline_ui(ui, &inline[start..at], BODY, cx);
-            ui.vertical_centered(|ui| math::show(ui, source, TITLE_SIZE));
+            ui.vertical_centered(|ui| maths_ui(ui, source, Setting { size: TITLE_SIZE, strong: false }, cx));
             start = at + 1;
         }
     }
@@ -245,6 +246,7 @@ fn table_ui(ui: &mut Ui, alignments: &[Alignment], header: &Row, rows: &[Row], c
         return;
     }
     let id = cx.next_id();
+    let widths: Vec<f32> = (0..columns).map(|column| column_width(ui, header, rows, column)).collect();
     let palette = Palette::of(ui);
     let frame = Frame::new()
         .fill(palette.page)
@@ -260,29 +262,65 @@ fn table_ui(ui: &mut Ui, alignments: &[Alignment], header: &Row, rows: &[Row], c
                 .spacing([SPACE_M, MARKDOWN_BLOCK_GAP])
                 .show(ui, |ui| {
                     if !header.is_empty() {
-                        table_row_ui(ui, alignments, header, columns, true, cx);
+                        table_row_ui(ui, alignments, header, &widths, true, cx);
                     }
                     for row in rows {
-                        table_row_ui(ui, alignments, row, columns, false, cx);
+                        table_row_ui(ui, alignments, row, &widths, false, cx);
                     }
                 });
         });
     });
 }
 
-/// One row of `columns` cells (a missing cell left empty), bold when it is the `header`.
-fn table_row_ui(ui: &mut Ui, alignments: &[Alignment], row: &Row, columns: usize, header: bool, cx: &mut Context<'_>) {
-    for column in 0..columns {
+/// How wide column `column` of a table is: as its widest cell set on one row, between the
+/// look's least and greatest column width.
+fn column_width(ui: &Ui, header: &Row, rows: &[Row], column: usize) -> f32 {
+    let widest = |row: &Row, strong: bool| {
+        row.get(column).map_or(0.0, |cell| natural_size(ui, cell, Setting { size: BODY_SIZE, strong }).x)
+    };
+    let widest = rows.iter().map(|row| widest(row, false)).fold(widest(header, true), f32::max);
+    widest.ceil().clamp(TABLE_COLUMN_MIN_WIDTH, TABLE_COLUMN_MAX_WIDTH)
+}
+
+/// One row, a cell a column of `widths` (a missing cell left empty), bold when it is the
+/// `header`.
+fn table_row_ui(ui: &mut Ui, alignments: &[Alignment], row: &Row, widths: &[f32], header: bool, cx: &mut Context<'_>) {
+    for (column, &width) in widths.iter().enumerate() {
         let alignment = alignments.get(column).copied().unwrap_or(Alignment::None);
-        let layout = match alignment {
-            Alignment::Right => Layout::right_to_left(Align::Center),
-            Alignment::Center => Layout::centered_and_justified(egui::Direction::LeftToRight),
-            Alignment::Left | Alignment::None => Layout::left_to_right(Align::Center),
-        };
         let cell = row.get(column).map(Vec::as_slice).unwrap_or(&[]);
-        ui.with_layout(layout, |ui| inline_ui(ui, cell, Setting { size: BODY_SIZE, strong: header }, cx));
+        table_cell_ui(ui, cell, width, alignment, Setting { size: BODY_SIZE, strong: header }, cx);
     }
     ui.end_row();
+}
+
+/// A cell exactly its column's `width`, centred on its row: its pieces measured, then set as
+/// wide as they are, moved along by as much of the room they leave as `alignment` says (none,
+/// half or all of it).
+/// A cell never takes more than its column, so every cell stays under its header.
+fn table_cell_ui(
+    ui: &mut Ui,
+    cell: &[Inline],
+    width: f32,
+    alignment: Alignment,
+    setting: Setting,
+    cx: &mut Context<'_>,
+) {
+    let natural = natural_size(ui, cell, setting);
+    let content = natural.x.ceil().min(width);
+    let share = match alignment {
+        Alignment::Right => 1.0,
+        Alignment::Center => 0.5,
+        Alignment::Left | Alignment::None => 0.0,
+    };
+    // As tall as its content: the grid centres it on its row.
+    ui.allocate_ui_with_layout(egui::vec2(width, natural.y), Layout::left_to_right(Align::Min), |ui| {
+        ui.set_width(width);
+        ui.add_space((width - content) * share);
+        ui.allocate_ui_with_layout(egui::vec2(content, 0.0), Layout::top_down(Align::Min), |ui| {
+            ui.set_max_width(content);
+            inline_ui(ui, cell, setting, cx);
+        });
+    });
 }
 
 /// Whether `piece` is drawn as a widget of its own (a link to click, maths) rather than as
@@ -307,7 +345,7 @@ fn inline_ui(ui: &mut Ui, pieces: &[Inline], setting: Setting, cx: &mut Context<
         return;
     }
     let parts = parts(pieces, setting, &palette, strong);
-    let line = parts.iter().map(|part| part_height(ui, part, setting)).fold(0.0, f32::max);
+    let line = parts.iter().map(|part| part_size(ui, part, setting).y).fold(0.0, f32::max);
     let rows = Layout::left_to_right(Align::Center).with_main_wrap(true);
     ui.allocate_ui_with_layout(egui::vec2(ui.available_size_before_wrap().x, line), rows, |ui| {
         ui.spacing_mut().item_spacing = egui::Vec2::ZERO;
@@ -351,16 +389,33 @@ fn parts<'p>(pieces: &'p [Inline], setting: Setting, palette: &Palette, strong: 
     parts
 }
 
-/// How tall a row `part` is set in must be to hold it.
-fn part_height(ui: &Ui, part: &Part<'_>, setting: Setting) -> f32 {
+/// How large `part` is set on one row: a row as tall as it holds it.
+fn part_size(ui: &Ui, part: &Part<'_>, setting: Setting) -> egui::Vec2 {
     match part {
-        Part::Text(job) => ui.fonts_mut(|fonts| fonts.layout_job(job.clone())).size().y,
+        Part::Text(job) => ui.fonts_mut(|fonts| fonts.layout_job(job.clone())).size(),
         Part::Piece(Inline::Link { text, style, .. }) => {
-            ui.fonts_mut(|fonts| fonts.layout_job(link_job(ui, text, *style, setting))).size().y
+            ui.fonts_mut(|fonts| fonts.layout_job(link_job(ui, text, *style, setting))).size()
         }
-        Part::Piece(Inline::Math { source, .. }) => math::size(ui, source, setting.size).y,
-        Part::Piece(_) => 0.0,
+        Part::Piece(Inline::Math { source, .. }) => math::size(ui, source, setting.size),
+        Part::Piece(_) => egui::Vec2::ZERO,
     }
+}
+
+/// How large `pieces` are set as [`parts`] with no row broken but at their line breaks: as
+/// wide as the widest of their rows, as tall as all of them.
+fn natural_size(ui: &Ui, pieces: &[Inline], setting: Setting) -> egui::Vec2 {
+    let (palette, strong) = (Palette::of(ui), ui.visuals().strong_text_color());
+    let (mut whole, mut row) = (egui::Vec2::ZERO, egui::Vec2::ZERO);
+    for part in &parts(pieces, setting, &palette, strong) {
+        if matches!(part, Part::Piece(Inline::LineBreak)) {
+            whole = egui::vec2(whole.x.max(row.x), whole.y + row.y);
+            row = egui::Vec2::ZERO;
+        } else {
+            let size = part_size(ui, part, setting);
+            row = egui::vec2(row.x + size.x, row.y.max(size.y));
+        }
+    }
+    egui::vec2(whole.x.max(row.x), whole.y + row.y)
 }
 
 /// Where `job` breaks set on from where the row has got to, as a label would break it there:
