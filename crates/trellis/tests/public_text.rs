@@ -112,7 +112,7 @@ fn plan_files(line: &str) -> Vec<String> {
 /// `owner/repo#N`, `repo#N` or `repo #N` (N a number) where the repository is not this one. A colour
 /// (`#fff`, `#1e1e1e`), an attribute (`#[derive]`), a heading (`## Usage`) and a format
 /// flag (`{:#x}`) are not numbers ended by a word boundary, so they are not issues; nor is a
-/// link to a document's heading (`guide.md#2-usage`).
+/// link to a document's heading, whatever script names the document (`guide.md#2-usage`).
 fn foreign_issues(line: &str) -> Vec<String> {
     let bytes = line.as_bytes();
     let mut found = Vec::new();
@@ -122,26 +122,29 @@ fn foreign_issues(line: &str) -> Vec<String> {
         if digits == 0 || digits > 5 || next.is_some_and(|b| b.is_ascii_alphanumeric() || b == b'_') {
             continue;
         }
-        let attached = at > 0 && (bytes[at - 1].is_ascii_alphanumeric() || bytes[at - 1] == b'_');
+        let before = line[..at].chars().next_back();
+        let attached = before.is_some_and(|c| c.is_alphanumeric() || c == '_');
         let end = if attached {
             at
-        } else if at > 0 && bytes[at - 1] == b' ' {
+        } else if before == Some(' ') {
             at - 1
         } else {
             continue;
         };
-        let token_char = |c: char| c.is_ascii_alphanumeric() || "_-./'".contains(c);
+        let token_char = |c: char| c.is_alphanumeric() || "_-./'".contains(c);
         let token: String = line[..end].chars().rev().take_while(|c| token_char(*c)).collect();
         let token: String = token.chars().rev().collect();
         let token = token.trim_end_matches("'s").trim_matches(|c| ".'".contains(c));
-        let repository = token.rsplit('/').next().unwrap_or("").to_lowercase();
-        let document =
-            repository.rsplit_once('.').is_some_and(|(_, extension)| DOCUMENT_EXTENSIONS.contains(&extension));
+        let name = token.rsplit('/').next().unwrap_or("").to_lowercase();
+        let document = name.rsplit_once('.').is_some_and(|(_, extension)| DOCUMENT_EXTENSIONS.contains(&extension));
         if attached && document {
             continue;
         }
+        // A repository's name is ASCII: where prose in another script runs into it, the name
+        // starts after that prose.
+        let repository = name.rsplit(|c: char| !c.is_ascii()).next().unwrap_or("");
         let named = repository.chars().next().is_some_and(|c| c.is_ascii_alphabetic());
-        if named && !ISSUE_WORDS.contains(&repository.as_str()) {
+        if named && !ISSUE_WORDS.contains(&repository) {
             found.push(format!("{token} #{}", &line[at + 1..at + 1 + digits]));
         }
     }
@@ -186,7 +189,10 @@ fn the_checks_tell_references_from_look_alikes() {
     assert_eq!(plan_files(&("see ".to_owned() + "PLAN" + "_UI.md")).len(), 1);
     assert!(plan_files("const MY_PLAN_X: u8 = 1;").is_empty());
     // Spelled with `~` for `#`, so that this file does not match itself.
-    for issue in ["widgets ~12", "widgets~12", "owner/widgets~3", "Widgets's ~4"] {
+    for issue in [
+        "widgets ~12", "widgets~12", "owner/widgets~3", "Widgets's ~4", "other-repo~12", "org/repo~3",
+        "参见other-repo~12",
+    ] {
         let issue = issue.replace('~', "#");
         assert_eq!(foreign_issues(&issue).len(), 1, "{issue}");
     }
@@ -195,8 +201,11 @@ fn the_checks_tell_references_from_look_alikes() {
     {
         assert!(foreign_issues(fine).is_empty(), "{fine}");
     }
-    // A link to a numbered heading of a document is not an issue.
-    for anchor in ["guide.md~12-usage", "(docs/design.md~3)", "page.html~2"] {
+    // A link to a numbered heading of a document is not an issue, whatever script names it.
+    for anchor in [
+        "guide.md~12-usage", "(docs/design.md~3)", "page.html~2", "中文名.md~2-标题", "(文档/设计.md~3)",
+        "见说明.html~4",
+    ] {
         let anchor = anchor.replace('~', "#");
         assert!(foreign_issues(&anchor).is_empty(), "{anchor}");
     }
