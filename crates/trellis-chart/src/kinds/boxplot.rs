@@ -45,7 +45,7 @@ pub(crate) fn build(frame: &Frame, spec: &Spec, stats: Stats<'_>) -> Result<Scen
     let ys = numbers(frame, spec, Mapping::Y)?;
     let hues = Levels::hue(frame, spec)?;
     let groups = grouped(&codes, levels.len(), &hues, Some(ys));
-    let mut scene = empty(spec, &hues, Key::Swatch);
+    let mut scene = empty(spec, &hues, Key::Outline);
     let mut titles = series_titles(spec);
     titles.push(scene.x_title.clone());
     titles.extend(NUMBERS.iter().map(|id| word(id)));

@@ -233,8 +233,12 @@ pub(crate) struct ColourScale {
 /// How a legend entry keys its series, mirroring the mark.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Key {
-    /// A swatch: bars, boxes, violins, areas.
+    /// A swatch: bars, areas. Under high contrast it carries the series' marker, as its bars
+    /// do.
     Swatch,
+    /// A swatch for marks drawn round their edge: a layered histogram's steps, boxes, violins.
+    /// Under high contrast it is edged in the series' dash, as its marks are.
+    Outline,
     /// A short stroke: lines.
     Stroke,
     /// A marker: points.

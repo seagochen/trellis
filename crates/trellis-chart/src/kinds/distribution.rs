@@ -53,7 +53,8 @@ pub(crate) fn hist(frame: &Frame, spec: &Spec) -> Result<Scene, ChartError> {
     };
     let bins = Bins::Count(edges.len() - 1);
     let stat = spec.options.hist_stat;
-    let mut scene = empty(spec, &hues, Key::Swatch);
+    // Only a layered histogram has a legend, and it draws each series as a stair outline.
+    let mut scene = empty(spec, &hues, Key::Outline);
     scene.y_title = word(hist_word(stat));
     let mut titles = series_titles(spec);
     titles.extend([word("trellis-chart-bin-start"), word("trellis-chart-bin-end"), word("trellis-chart-count-label")]);

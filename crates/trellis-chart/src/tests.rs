@@ -390,3 +390,60 @@ fn legend_entries_ring_once_and_the_plot_takes_no_focus() {
         }
     }
 }
+
+/// The line segments `harness` painted in `colour`, inside its plot or (`inside` false) out of
+/// it, in the legend: a dashed line is drawn as segments.
+fn segments(harness: &Harness<'_, Option<egui::Id>>, colour: Color32, inside: bool) -> usize {
+    let plot = plot(harness);
+    shapes(harness)
+        .iter()
+        .filter(|shape| match shape {
+            Shape::LineSegment { points, stroke } => {
+                stroke.color == colour && plot.contains(points[0].lerp(points[1], 0.5)) == inside
+            }
+            _ => false,
+        })
+        .count()
+}
+
+/// The squares of a marker's size `harness` painted in `ground` (a marker cut out of a bar or
+/// a legend's swatch), inside its plot or out of it.
+fn cut_squares(harness: &Harness<'_, Option<egui::Id>>, ground: Color32, inside: bool) -> usize {
+    let plot = plot(harness);
+    let side = CHART_MARKER / 2.0 * 1.8;
+    shapes(harness)
+        .iter()
+        .filter(|shape| match shape {
+            Shape::Rect(rect) => {
+                rect.fill == ground
+                    && (rect.rect.width() - side).abs() < 0.01
+                    && plot.contains(rect.rect.center()) == inside
+            }
+            _ => false,
+        })
+        .count()
+}
+
+/// High contrast codes every series by more than its hue, the same way in the plot and in its
+/// legend: bars and their swatches carry the series' marker, a layered histogram's steps and
+/// boxes and their swatches the series' dash. The other themes key series by hue alone. The
+/// second series takes the second marker (a square) and the first dash.
+#[test]
+fn legends_carry_the_plot_s_redundant_code_under_high_contrast() {
+    let frame = frame().with_categorical("h", ["p", "q", "q", "p", "p", "q"]).expect("the test frame");
+    for Theme { look, dark } in Theme::ALL {
+        let colours = colours(look, dark);
+        let high = colours.redundant;
+        let (first, second) = (colours.categorical[0], colours.categorical[1]);
+        let bars = harness(|| spec::bar(&frame).x("g").y("y").hue("h"), look, dark);
+        assert_eq!(cut_squares(&bars, colours.plot, true) >= 2, high, "{look:?} {dark}: bars' markers");
+        assert_eq!(cut_squares(&bars, colours.plot, false), usize::from(high), "{look:?} {dark}: the swatch's");
+        let steps = harness(|| spec::hist(&frame).x("y").hue("h"), look, dark);
+        assert_eq!(segments(&steps, second, true) > 0, high, "{look:?} {dark}: steps dashed");
+        assert_eq!(segments(&steps, second, false) > 0, high, "{look:?} {dark}: the swatch's edge dashed");
+        let boxes = harness(|| spec::boxplot(&frame).x("g").y("y").hue("h"), look, dark);
+        let (solid, dashed) = (segments(&boxes, first, true), segments(&boxes, second, true));
+        assert_eq!(dashed > solid, high, "{look:?} {dark}: boxes' outlines dashed: {dashed} against {solid}");
+        assert_eq!(segments(&boxes, second, false) > 0, high, "{look:?} {dark}: the swatch's edge dashed");
+    }
+}

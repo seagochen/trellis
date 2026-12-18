@@ -1,6 +1,7 @@
 //! A chart's legend, above the plot when there are two or more series (or a style or size
-//! mapping): each entry its key, mirroring the mark (a swatch, a short stroke, a marker), and
-//! its name in the text colour. A hue or style entry is a check box: clicking it, or Space
+//! mapping): each entry its key, mirroring the mark (a swatch, a short stroke, a marker; under
+//! high contrast with the marker or dash the series' marks carry), and its name in the text
+//! colour. A hue or style entry is a check box: clicking it, or Space
 //! with it focused, hides or shows its series; a hidden entry's key is hollow and its name
 //! quieter, so its state does not rest on colour.
 
@@ -8,7 +9,7 @@ use egui::{Color32, Pos2, Rect, Sense, Stroke, Ui, Vec2, WidgetInfo, WidgetType}
 use trellis_egui::look::chart::{CHART_GAP, CHART_KEY, CHART_LEGEND_VEIL, CHART_LINE, CHART_MARKER};
 use trellis_egui::look::{MarkerShape, Palette, SPACE_L, SPACE_XS};
 
-use crate::paint::{Ink, line, marker, marker_shapes};
+use crate::paint::{Ink, line, marker, marker_shapes, rect_edge};
 use crate::scene::{Key, Scene, Tag};
 use crate::view::{ChartState, Semantic};
 
@@ -127,13 +128,14 @@ fn paint_key(
     };
     let centre = rect.center();
     let swatch = Rect::from_center_size(centre, Vec2::splat(CHART_MARKER + CHART_GAP * 2.0));
+    let cut = match key {
+        EntryKey::Hue(tag) => ink.cut_marker(scene, tag),
+        EntryKey::Style(_) => None,
+    };
     match (scene.key, hidden) {
-        (Key::Swatch, false) => {
-            painter.rect_filled(swatch, 0, colour);
-        }
-        (Key::Swatch, true) => {
-            painter.rect_stroke(swatch, 0, Stroke::new(CHART_LINE, colour), egui::StrokeKind::Inside);
-        }
+        (Key::Swatch, _) => swatch_key(painter, swatch, (colour, ink.colours.plot), cut, hidden),
+        (Key::Outline, _) if ink.colours.redundant => outline_key(painter, swatch, colour, dash, hidden),
+        (Key::Outline, _) => swatch_key(painter, swatch, (colour, ink.colours.plot), None, hidden),
         (Key::Stroke, _) => {
             let points = vec![Pos2::new(rect.left(), centre.y), Pos2::new(rect.right(), centre.y)];
             line(painter, points, if hidden { Color32::TRANSPARENT } else { colour }, dash);
@@ -150,6 +152,34 @@ fn paint_key(
             painter.extend(marker_shapes(centre, CHART_MARKER / 2.0 + CHART_LINE, marker_shape, colour));
             painter.extend(marker_shapes(centre, CHART_MARKER / 2.0, marker_shape, ink.colours.plot));
         }
+    }
+}
+
+/// A swatch key in `swatch`: filled in `colour`, or hollow when `hidden`; with the series'
+/// `cut` marker as its bars carry it, cut out in the plot's `ground` (in `colour` when hollow).
+fn swatch_key(
+    painter: &egui::Painter,
+    swatch: Rect,
+    (colour, ground): (Color32, Color32),
+    cut: Option<MarkerShape>,
+    hidden: bool,
+) {
+    if hidden {
+        painter.rect_stroke(swatch, 0, Stroke::new(CHART_LINE, colour), egui::StrokeKind::Inside);
+    } else {
+        painter.rect_filled(swatch, 0, colour);
+    }
+    if let Some(shape) = cut {
+        painter.extend(marker_shapes(swatch.center(), CHART_MARKER / 2.0, shape, if hidden { colour } else { ground }));
+    }
+}
+
+/// An outline key in `swatch` under high contrast: edged in the series' `dash` as its marks
+/// are, a square of `colour` inside unless `hidden`.
+fn outline_key(painter: &egui::Painter, swatch: Rect, colour: Color32, dash: &[f32], hidden: bool) {
+    rect_edge(painter, swatch, colour, dash);
+    if !hidden {
+        painter.rect_filled(swatch.shrink(CHART_LINE + CHART_GAP), 0, colour);
     }
 }
 

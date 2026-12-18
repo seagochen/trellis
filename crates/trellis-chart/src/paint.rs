@@ -3,6 +3,10 @@
 //! surface ring, bars no thicker than 24 points with a rounded data end and square baseline,
 //! a 2-point surface gap between touching fills, areas as a wash).
 //!
+//! Under high contrast a series never rests on its hue: points take its marker, lines and
+//! outlines (a layered histogram's steps, boxes, violins) its dash, and bars its marker cut out
+//! near their data end; the legend keys each series the same way.
+//!
 //! Marks are painted in layers whatever their order in the scene: washes, cells, bars, boxes
 //! and violins, error bars, lines, points.
 
@@ -56,6 +60,14 @@ impl Ink {
             Some(index) => ChartColours::dash(index),
             None => &[],
         }
+    }
+
+    /// The marker cut out of `tag`'s bars and their legend swatch: its [`Ink::marker`] under
+    /// high contrast when the chart keys its series in a legend, so a bar's series does not
+    /// rest on its hue (a texture's job, done with the shapes points and lines already take);
+    /// none otherwise.
+    pub fn cut_marker(&self, scene: &Scene, tag: Tag) -> Option<MarkerShape> {
+        (self.colours.redundant && scene.has_hue_legend()).then(|| self.marker(scene, tag))
     }
 
     fn style_index(&self, scene: &Scene, tag: Tag) -> Option<usize> {
@@ -187,7 +199,12 @@ impl Mark {
                 painter.add(strip(&lows, &highs, ink.hue(scene, *tag).gamma_multiply(CHART_WASH)));
             }
             Mark::Bar { tag, span, base, tip } => {
-                bar(painter, bar_rect(transform, *span, *base, *tip, most), *tip < *base, ink.hue(scene, *tag))
+                let rect = bar_rect(transform, *span, *base, *tip, most);
+                let (negative, colour) = (*tip < *base, ink.hue(scene, *tag));
+                bar(painter, rect, negative, colour);
+                if let Some(shape) = ink.cut_marker(scene, *tag) {
+                    bar_marker(painter, rect, negative, shape, (colour, ink.colours.plot));
+                }
             }
             Mark::ErrorBar { x, low, high } => {
                 let (a, b) = (transform.pos([*x, *low]), transform.pos([*x, *high]));
@@ -199,13 +216,14 @@ impl Mark {
                     transform,
                     slot_px(transform, *centre, *width, most),
                     stats,
-                    ink.hue(scene, *tag),
+                    (ink.hue(scene, *tag), ink.dash(scene, *tag)),
                     ink,
                 );
             }
             Mark::Violin { tag, centre, width, support, half, inner } => {
                 let (mid, room) = slot_px(transform, *centre, *width, most);
-                violin(painter, transform, (mid, room / 2.0), support, half, ink.hue(scene, *tag));
+                let series = (ink.hue(scene, *tag), ink.dash(scene, *tag));
+                violin(painter, transform, (mid, room / 2.0), support, half, series);
                 inner_box(painter, transform, mid, inner, ink.hue(scene, *tag), ink.colours.plot);
             }
             Mark::Cell { x, y, place, label } => {
@@ -267,6 +285,47 @@ fn bar(painter: &Painter, rect: Rect, negative: bool, fill: Color32) {
     painter.rect_filled(rect, radius, fill);
 }
 
+/// A bar's series marker ([`Ink::cut_marker`]) near its data end: cut out of the bar in the
+/// plot's ground, or past the end in the bar's colour, ringed in the ground, where the bar is
+/// too short to hold it.
+fn bar_marker(painter: &Painter, rect: Rect, negative: bool, shape: MarkerShape, (fill, ground): (Color32, Color32)) {
+    let half = CHART_MARKER / 2.0 + CHART_GAP;
+    let (end, inward) = if negative { (rect.bottom(), -1.0) } else { (rect.top(), 1.0) };
+    if rect.height() >= half * 2.0 {
+        let centre = Pos2::new(rect.center().x, end + inward * half);
+        painter.extend(marker_shapes(centre, CHART_MARKER / 2.0, shape, ground));
+    } else {
+        marker(painter, Pos2::new(rect.center().x, end - inward * half), CHART_MARKER, shape, fill, ground);
+    }
+}
+
+/// The edge of `rect` inside it in `colour`, a line's width: solid, or in `dash`.
+pub(crate) fn rect_edge(painter: &Painter, rect: Rect, colour: Color32, dash: &[f32]) {
+    if dash.len() < 2 {
+        painter.rect_stroke(rect, 0, Stroke::new(CHART_LINE, colour), egui::StrokeKind::Inside);
+        return;
+    }
+    let edge = rect.shrink(CHART_LINE / 2.0);
+    closed_line(
+        painter,
+        vec![edge.left_top(), edge.right_top(), edge.right_bottom(), edge.left_bottom()],
+        colour,
+        dash,
+    );
+}
+
+/// A closed line through `points` in `colour`, a line's width: solid, or in `dash`.
+fn closed_line(painter: &Painter, mut points: Vec<Pos2>, colour: Color32, dash: &[f32]) {
+    if dash.len() < 2 {
+        painter.add(PathShape::closed_line(points, PathStroke::from(Stroke::new(CHART_LINE, colour))));
+        return;
+    }
+    if let Some(first) = points.first().copied() {
+        points.push(first);
+    }
+    line(painter, points, colour, dash);
+}
+
 /// A line through `points`, as stairs when `steps`, solid or in `dash`.
 fn path(painter: &Painter, transform: &Transform, points: &[At], steps: bool, colour: Color32, dash: &[f32]) {
     let mut screen: Vec<Pos2> = Vec::with_capacity(points.len() * if steps { 2 } else { 1 });
@@ -309,20 +368,21 @@ pub(crate) fn strip(low: &[Pos2], high: &[Pos2], fill: Color32) -> Mesh {
 }
 
 /// A box summary in the slot (`mid`, `room`): its body from Q1 to Q3 as a wash with an
-/// outline, the median across it, whiskers to their ends, outliers as points.
+/// outline in the series' `(colour, dash)`, the median across it, whiskers to their ends,
+/// outliers as points.
 fn box_glyph(
     painter: &Painter,
     transform: &Transform,
     (mid, room): (f32, f32),
     stats: &BoxStats,
-    colour: Color32,
+    (colour, dash): (Color32, &[f32]),
     ink: &Ink,
 ) {
     let y = |value: f64| transform.y.place(value);
     let body = Rect::from_x_y_ranges(mid - room / 2.0..=mid + room / 2.0, y(stats.q3)..=y(stats.q1));
     painter.rect_filled(body, 0, colour.gamma_multiply(CHART_WASH));
+    rect_edge(painter, body, colour, dash);
     let outline = Stroke::new(CHART_LINE, colour);
-    painter.rect_stroke(body, 0, outline, egui::StrokeKind::Inside);
     painter.line_segment([Pos2::new(body.left(), y(stats.median)), Pos2::new(body.right(), y(stats.median))], outline);
     let rule = Stroke::new(CHART_RULE, colour);
     painter.line_segment([Pos2::new(mid, y(stats.q3)), Pos2::new(mid, y(stats.whisker_high))], rule);
@@ -336,14 +396,15 @@ fn box_glyph(
     }
 }
 
-/// A violin around `mid`, `half` its greatest half-width on the screen: a wash with an outline.
+/// A violin around `mid`, `half` its greatest half-width on the screen: a wash with an outline
+/// in the series' `(colour, dash)`.
 fn violin(
     painter: &Painter,
     transform: &Transform,
     (mid, half): (f32, f32),
     support: &[f64],
     widths: &[f64],
-    colour: Color32,
+    (colour, dash): (Color32, &[f32]),
 ) {
     let left: Vec<Pos2> =
         support.iter().zip(widths).map(|(y, w)| Pos2::new(mid - half * *w as f32, transform.y.place(*y))).collect();
@@ -352,7 +413,7 @@ fn violin(
     painter.add(strip(&left, &right, colour.gamma_multiply(CHART_WASH)));
     let mut outline = left;
     outline.extend(right.into_iter().rev());
-    painter.add(PathShape::closed_line(outline, PathStroke::from(Stroke::new(CHART_LINE, colour))));
+    closed_line(painter, outline, colour, dash);
 }
 
 /// A violin's inner box: the whiskers' reach as a rule, the quartiles as a thick bar, the median
