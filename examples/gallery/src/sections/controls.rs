@@ -176,11 +176,11 @@ fn suggestions(ui: &mut Ui, state: &mut State, anchor: egui::Rect) -> usize {
 fn chips(ui: &mut Ui) {
     let palette = Palette::of(ui);
     ui.horizontal_wrapped(|ui| {
-        controls::chip(ui, "car", palette.accent, None);
+        controls::chip(ui, "car", palette.accent_ink, None);
         controls::chip(ui, "person", palette.success, Some(Icon::Tag.into()));
         controls::chip(ui, "needs review", palette.warning, Some(Icon::Warning.into()));
         controls::chip(ui, "rejected", palette.danger, None);
-        controls::chip_fitted(ui, "a class name far too long for its chip", palette.accent, None, 140.0);
+        controls::chip_fitted(ui, "a class name far too long for its chip", palette.accent_ink, None, 140.0);
     });
     ui.add_space(tokens::SPACE_S);
     controls::chip_wrapped(

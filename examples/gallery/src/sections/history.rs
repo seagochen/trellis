@@ -64,7 +64,7 @@ pub fn show(ui: &mut Ui, state: &mut State) {
         ui.horizontal_wrapped(|ui| {
             ui.label("Now:");
             for shape in &state.shapes {
-                controls::chip(ui, shape.as_str(), palette.accent, None);
+                controls::chip(ui, shape.as_str(), palette.accent_ink, None);
             }
         });
         ui.add_space(tokens::SPACE_S);

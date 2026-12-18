@@ -14,7 +14,7 @@ const SWATCH: Vec2 = Vec2::new(148.0, 64.0);
 const SWATCH_COLOUR: f32 = 32.0;
 
 /// Every slot of `palette` with its name.
-fn slots(palette: &Palette) -> [(&'static str, Color32); 30] {
+fn slots(palette: &Palette) -> [(&'static str, Color32); 31] {
     [
         ("page", palette.page),
         ("surface", palette.surface),
@@ -24,6 +24,7 @@ fn slots(palette: &Palette) -> [(&'static str, Color32); 30] {
         ("text", palette.text),
         ("text_muted", palette.text_muted),
         ("accent", palette.accent),
+        ("accent_ink", palette.accent_ink),
         ("accent_hover", palette.accent_hover),
         ("accent_soft", palette.accent_soft),
         ("on_accent", palette.on_accent),
@@ -104,9 +105,11 @@ fn lines(ui: &mut Ui, palette: &Palette) {
     });
 }
 
-/// The pairs of text and fill the palette promises to read (4.5:1, or 3:1 for large text).
-fn pairs(palette: &Palette) -> [(&'static str, Color32, Color32); 10] {
-    [
+/// The pairs of ink and ground the palette promises to read (4.5:1, 7:1 under high
+/// contrast): text on the solid fills, each tone's ink on the page, the surface, the muted
+/// ground and its own soft fill, the quieter text on a chosen row, chips on their tints.
+fn pairs(palette: &Palette) -> Vec<(String, Color32, Color32)> {
+    let mut pairs: Vec<(String, Color32, Color32)> = [
         ("text on page", palette.text, palette.page),
         ("text_muted on page", palette.text_muted, palette.page),
         ("text on surface", palette.text, palette.surface),
@@ -117,7 +120,45 @@ fn pairs(palette: &Palette) -> [(&'static str, Color32, Color32); 10] {
         ("on_warning", palette.on_warning, palette.warning_solid),
         ("on_overlay_neutral", palette.on_overlay_neutral, palette.overlay_neutral),
         ("log_ink on log", palette.log_ink, palette.log),
+        ("text_muted on accent_soft", palette.text_muted, palette.accent_soft),
     ]
+    .map(|(name, ink, fill)| (name.to_string(), ink, fill))
+    .into();
+    for tone in [Tone::Danger, Tone::Warning, Tone::Success, Tone::Info] {
+        let grounds = [("page", palette.page), ("surface", palette.surface), ("muted", palette.muted)];
+        for (ground, fill) in grounds.into_iter().chain([("its fill", tone.fill(palette))]) {
+            pairs.push((format!("{tone:?} on {ground}"), tone.ink(palette), fill));
+        }
+    }
+    for (name, colour) in [
+        ("accent_ink", palette.accent_ink),
+        ("success", palette.success),
+        ("warning", palette.warning),
+        ("danger", palette.danger),
+    ] {
+        pairs.push((format!("chip in {name}"), palette.tag_ink(colour), palette.tint(colour)));
+    }
+    pairs
+}
+
+/// The edges the palette promises to show, each against a ground beside it: a control's
+/// (`border_strong`) and a divider's (`border`) on the page, the surface and the muted ground.
+fn edges(palette: &Palette) -> Vec<(String, Color32, Color32)> {
+    let grounds = [("page", palette.page), ("surface", palette.surface), ("muted", palette.muted)];
+    [("border_strong", palette.border_strong), ("border", palette.border)]
+        .into_iter()
+        .flat_map(|(edge, colour)| grounds.map(|(ground, fill)| (format!("{edge} on {ground}"), colour, fill)))
+        .collect()
+}
+
+/// One sample: `text` in `ink` on `fill` with `edge` round it, laid out whole so that a row of
+/// samples wraps instead of running past the window's edge.
+fn sample(ui: &mut Ui, text: String, ink: Color32, fill: Color32, edge: egui::Stroke) {
+    let font = egui::TextStyle::Body.resolve(ui.style());
+    let galley = ui.painter().layout_no_wrap(text, font, ink);
+    let (rect, _) = ui.allocate_exact_size(galley.size() + tokens::TAG_MARGIN.sum(), Sense::hover());
+    ui.painter().rect(rect, tokens::CHIP_RADIUS, fill, edge, StrokeKind::Inside);
+    ui.painter().galley(rect.min + tokens::TAG_MARGIN.left_top(), galley, ink);
 }
 
 /// The type scale's sizes with their names.
@@ -206,13 +247,23 @@ pub fn show(ui: &mut Ui) {
     group(ui, "Contrast", |ui| {
         caption(
             ui,
-            "Each foreground on its fill, with its contrast ratio (at least 4.5:1, 3:1 for large text; 7:1 under high contrast).",
+            "Each foreground on the ground it sits on, with its least contrast ratio (glass over any desktop): \
+             text on fills, tone inks on the grounds and their soft fills, a chosen row, chips on their tints \
+             (at least 4.5:1; 7:1 under high contrast).",
         );
         ui.horizontal_wrapped(|ui| {
-            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+            ui.spacing_mut().item_spacing = Vec2::splat(tokens::SPACE_S);
             for (name, ink, fill) in pairs(&palette) {
-                let ratio = tokens::contrast_ratio(ink, tokens::over(fill, palette.page));
-                tag_frame(fill).show(ui, |ui| ui.label(RichText::new(format!("{name} {ratio:.1}:1")).color(ink)));
+                let ratio = tokens::least_contrast(ink, fill);
+                sample(ui, format!("{name} {ratio:.1}:1"), ink, fill, egui::Stroke::NONE);
+            }
+        });
+        caption(ui, "Edges against the grounds beside them (a control's at least 3:1, a divider's 1.1:1).");
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = Vec2::splat(tokens::SPACE_S);
+            for (name, edge, ground) in edges(&palette) {
+                let ratio = tokens::least_contrast(edge, ground);
+                sample(ui, format!("{name} {ratio:.1}:1"), palette.text, ground, palette.line(edge));
             }
         });
     });
