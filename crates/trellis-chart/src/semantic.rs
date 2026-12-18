@@ -10,10 +10,10 @@
 use trellis_egui::look::chart::{CHART_MARKER, CHART_MARKER_MAX};
 
 use crate::frame::{Column, Frame};
-use crate::scale::{share_of, value_at};
 use crate::scene::{Entry, SizeKey, Tag};
 use crate::spec::{ChartError, Mapping, Spec};
 use crate::stats::extent;
+use crate::stats::{share_of, value_at};
 use crate::words::{number, word};
 
 /// The most entries a categorical semantic shows: seven levels and "Other", or eight levels.

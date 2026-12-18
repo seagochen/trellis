@@ -92,4 +92,17 @@ mod tests {
         assert_eq!((none.whisker_low, none.whisker_high), (none.q1, none.q3), "reach 0: whiskers at the box");
         assert_eq!(box_stats_with(&A, -1.0), Err(StatError::InvalidParameter("reach")));
     }
+
+    /// Values as far apart as the finite numbers go, whose spread overflows `f64`: the box is
+    /// still finite and where it belongs.
+    #[test]
+    fn values_wider_than_the_largest_f64_have_a_finite_box() {
+        let wide = box_stats(&[-f64::MAX, -f64::MAX, f64::MAX, f64::MAX]).expect("four values");
+        assert!(wide.is_finite(), "{wide:?}");
+        assert_eq!((wide.q1, wide.median, wide.q3), (-f64::MAX, 0.0, f64::MAX));
+        assert_eq!((wide.whisker_low, wide.whisker_high), (-f64::MAX, f64::MAX));
+        let two = box_stats(&[-f64::MAX, f64::MAX]).expect("two values");
+        assert_eq!((two.q1, two.median, two.q3), (-f64::MAX / 2.0, 0.0, f64::MAX / 2.0));
+        assert!(two.outliers.is_empty(), "{two:?}");
+    }
 }

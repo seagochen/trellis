@@ -54,7 +54,8 @@ use trellis_egui::look::{self, LABEL_SIZE, Palette, RADIUS_SMALL, SPACE_XS};
 use self::drag::{Grab, Held, axis_of, dragged, grab_at, share_of_span, widened};
 use crate::colormap::{Colormap, Shading};
 use crate::paint::gradient;
-use crate::scale::{ValueHistogram, value_at};
+use crate::scale::ValueHistogram;
+use crate::stats::value_at;
 use crate::view::Scale;
 use crate::words::{number, word, word_with};
 

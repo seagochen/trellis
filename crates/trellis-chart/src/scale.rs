@@ -23,7 +23,7 @@
 //! Everything here is a pure function of numbers: no egui type in a signature, so a renderer
 //! that has no UI can use it as is.
 
-use crate::stats::{extent, finite};
+use crate::stats::{extent, finite, share_of};
 
 /// The percentiles a [`Range::Percentile`] takes when none are given: 2 and 98, so a few
 /// outliers do not stretch the range.
@@ -127,28 +127,6 @@ pub fn position(value: f64, (low, high): (f64, f64)) -> f64 {
         return 0.0;
     }
     share_of(value, (low, high))
-}
-
-/// How far `value` is from `low` towards `high`, in the range's widths: 0 at `low`, 1 at
-/// `high`. A range wider than the largest `f64` (whose width overflows, such as `-MAX` to
-/// `MAX`) is worked out on halves. The one rule of a value's place on a range, on a colour
-/// map or on the screen.
-pub(crate) fn share_of(value: f64, (low, high): (f64, f64)) -> f64 {
-    let width = high - low;
-    if width.is_finite() { (value - low) / width } else { (value / 2.0 - low / 2.0) / (high / 2.0 - low / 2.0) }
-}
-
-/// The value `share` of the way from `low` to `high`, [`share_of`] the other way: on halves
-/// where the range's width overflows, so finite ends give a finite value for a share between
-/// 0 and 1.
-pub(crate) fn value_at((low, high): (f64, f64), share: f64) -> f64 {
-    let width = high - low;
-    if width.is_finite() {
-        low + width * share
-    } else {
-        let half = high / 2.0 - low / 2.0;
-        low + half * share + half * share
-    }
 }
 
 /// How many finite values fall in each of a number of equal bins from their least to their

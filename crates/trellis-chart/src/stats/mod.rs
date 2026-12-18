@@ -120,8 +120,29 @@ pub fn quantile(sorted: &[f64], q: f64) -> Option<f64> {
     let fraction = rank - below;
     let low = *sorted.get(below as usize)?;
     let high = sorted.get(below as usize + 1).copied().unwrap_or(low);
-    // numpy's lerp: from the lower rank below the midpoint, from the upper one above it.
-    Some(if fraction < 0.5 { low + (high - low) * fraction } else { high - (high - low) * (1.0 - fraction) })
+    Some(value_at((low, high), fraction))
+}
+
+/// How far `value` is from `low` towards `high`, in the range's widths: 0 at `low`, 1 at
+/// `high`. A range wider than the largest `f64` (whose width overflows, such as `-MAX` to
+/// `MAX`) is worked out on halves. The one rule of a value's place on a range, on a colour
+/// map or on the screen.
+pub(crate) fn share_of(value: f64, (low, high): (f64, f64)) -> f64 {
+    let width = high - low;
+    if width.is_finite() { (value - low) / width } else { (value / 2.0 - low / 2.0) / (high / 2.0 - low / 2.0) }
+}
+
+/// The value `share` of the way from `low` to `high`, [`share_of`] the other way: on halves
+/// where the range's width overflows, so finite ends give a finite value for a share between
+/// 0 and 1. The one rule of interpolating on a range: a quantile between two ranks, a scale's
+/// value at a screen position.
+pub(crate) fn value_at((low, high): (f64, f64), share: f64) -> f64 {
+    // Where the width overflows, the halves of the ends, doubled back at the end (exactly).
+    let scale = if (high - low).is_finite() { 1.0 } else { 2.0 };
+    let (low, high) = (low / scale, high / scale);
+    let width = high - low;
+    // numpy's lerp: from the low end below the middle, from the high end above it.
+    scale * if share < 0.5 { low + width * share } else { high - width * (1.0 - share) }
 }
 
 /// The mean; `None` when empty.

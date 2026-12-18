@@ -3,7 +3,7 @@
 //! from `-f64::MAX` to `f64::MAX`, whose width overflows: widths are taken as shares of it
 //! ([`share_of_span`]) or compared, never subtracted whole.
 
-use crate::scale::value_at;
+use crate::stats::value_at;
 
 /// The least a range keeps between its ends, of the axis' span.
 pub(super) const MIN_GAP: f64 = 1e-3;
