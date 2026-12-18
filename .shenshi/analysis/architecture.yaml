@@ -97,10 +97,10 @@ relations:
   label: Windows 标题栏；Look::with_system 合并系统外观设置（SystemLook）
 - from: chart
   to: egui
-  label: look 的图表配色（ChartColors）、点形、线型与 CHART_* 尺寸；data::table 表格视图、按钮、callout 与 trellis-chart-* 词
+  label: look 的图表配色（ChartColours）、点形、线型与 CHART_* 尺寸；data::table 表格视图、按钮、callout 与 trellis-chart-* 词
 - from: annotate
   to: egui
-  label: canvas 的 View/Canvas 坐标变换；texture 的局部上传；look::annotate 的 ANNOTATE_* 尺寸与 AnnotateColors 标记色；data_colour 把数据色送进 painter
+  label: canvas 的 View/Canvas 坐标变换；texture 的局部上传；look::annotate 的 ANNOTATE_* 尺寸与 AnnotateColours 标记色；data_colour 把数据色送进 painter
 - from: markdown
   to: egui
   label: look 的颜色与尺寸、按钮与通用词
