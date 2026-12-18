@@ -533,3 +533,14 @@ fn extreme_numbers_draw_finite_shapes() {
         }
     }
 }
+
+/// A height that is negative, NaN or infinite draws the chart without egui's assertion on a
+/// negative size; a negative one takes no room.
+#[test]
+fn any_height_draws() {
+    let frame = frame();
+    for height in [-1.0, -2.3e-11, -0.0, f32::NAN, f32::INFINITY, f32::NEG_INFINITY, 1e9] {
+        let harness = harness(|| spec::scatter(&frame).x("x").y("y").height(height), Look::STANDARD, false);
+        assert_finite_shapes(&harness, &format!("height {height}"));
+    }
+}

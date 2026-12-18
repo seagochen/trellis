@@ -420,11 +420,12 @@ impl<'a> Chart<'a> {
         self
     }
 
-    /// The height of the plot with its axes' labels ([`CHART_HEIGHT`] unless set).
+    /// The height of the plot with its axes' labels ([`CHART_HEIGHT`] unless set): a negative
+    /// height takes no room, a `NaN` or infinite one is the default.
     ///
     /// [`CHART_HEIGHT`]: trellis_egui::look::chart::CHART_HEIGHT
     pub fn height(mut self, height: f32) -> Chart<'a> {
-        self.height = Some(height);
+        self.height = height.is_finite().then(|| height.max(0.0));
         self
     }
 
