@@ -1,0 +1,315 @@
+//! Charts drawn in a harness: every theme, the plot's ground, the look's sizes, hovering,
+//! zooming and resetting, the legend's check boxes, the table view and AccessKit.
+
+use egui::accesskit::Role;
+use egui::epaint::ClippedShape;
+use egui::{Color32, Event, Modifiers, MouseWheelUnit, PointerButton, Pos2, Shape, Vec2};
+use egui_kittest::Harness;
+use egui_kittest::kittest::{NodeT, Queryable};
+use trellis_egui::look::chart::{CHART_BAR_MAX, CHART_GAP, CHART_LINE, CHART_MARKER};
+use trellis_egui::look::{self, ChartColors, Look};
+
+use crate::frame::Frame;
+use crate::spec::{self, Chart};
+use crate::view::{ChartState, Semantic};
+
+mod live;
+
+/// The six themes: each look, light and dark.
+fn themes() -> impl Iterator<Item = (Look, bool)> {
+    Look::ALL.into_iter().flat_map(|look| [false, true].map(|dark| (look, dark)))
+}
+
+/// Six rows: x, y, a group of two (a, b).
+fn frame() -> Frame {
+    Frame::default()
+        .with_numeric("x", vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0])
+        .and_then(|f| f.with_numeric("y", vec![10.0, 20.0, 30.0, 25.0, 15.0, 35.0]))
+        .and_then(|f| f.with_categorical("g", ["a", "b", "a", "b", "a", "b"]))
+        .unwrap()
+}
+
+/// A harness drawing `chart` (a 60th of a second a step, so two clicks make a double click) in `look` (dark when `dark`); its state the chart's id.
+fn harness<'a>(chart: impl Fn() -> Chart<'a> + 'a, look: Look, dark: bool) -> Harness<'a, Option<egui::Id>> {
+    let mut harness = Harness::builder().with_size(Vec2::new(640.0, 420.0)).with_step_dt(1.0 / 60.0).build_ui_state(
+        move |ui, id: &mut Option<egui::Id>| {
+            *id = Some(ui.make_persistent_id("chart"));
+            chart().show(ui, "chart");
+        },
+        None,
+    );
+    look::install_look(&harness.ctx, look);
+    harness.ctx.set_theme(if dark { egui::Theme::Dark } else { egui::Theme::Light });
+    harness.run_steps(3);
+    harness
+}
+
+fn state(harness: &Harness<'_, Option<egui::Id>>) -> ChartState {
+    ChartState::load(&harness.ctx, harness.state().unwrap())
+}
+
+fn colours(look: Look, dark: bool) -> ChartColors {
+    look.palette(dark).chart()
+}
+
+/// Every shape painted, nested ones included.
+fn shapes(harness: &Harness<'_, Option<egui::Id>>) -> Vec<Shape> {
+    shapes_of(&harness.output().shapes)
+}
+
+/// Every shape of `clipped`, nested ones included.
+pub(crate) fn shapes_of(clipped: &[ClippedShape]) -> Vec<Shape> {
+    fn walk(shape: &Shape, out: &mut Vec<Shape>) {
+        match shape {
+            Shape::Vec(list) => list.iter().for_each(|inner| walk(inner, out)),
+            other => out.push(other.clone()),
+        }
+    }
+    let mut out = Vec::new();
+    clipped.iter().for_each(|ClippedShape { shape, .. }| walk(shape, &mut out));
+    out
+}
+
+/// The centres of filled circles of `radius` in `fill`.
+fn circles(harness: &Harness<'_, Option<egui::Id>>, radius: f32, fill: Color32) -> Vec<Pos2> {
+    circles_in(&harness.output().shapes, plot(harness), radius, fill)
+}
+
+/// The centres of filled circles of `clipped` in `plot`, of `radius` in `fill`.
+pub(crate) fn circles_in(clipped: &[ClippedShape], plot: egui::Rect, radius: f32, fill: Color32) -> Vec<Pos2> {
+    shapes_of(clipped)
+        .iter()
+        .filter_map(|shape| match shape {
+            Shape::Circle(circle)
+                if (circle.radius - radius).abs() < 0.01 && circle.fill == fill && plot.contains(circle.center) =>
+            {
+                Some(circle.center)
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+fn plot(harness: &Harness<'_, Option<egui::Id>>) -> egui::Rect {
+    crate::show::plot_rect(&harness.ctx, harness.state().unwrap()).unwrap()
+}
+
+/// In every theme the plot's ground is the look's opaque chart ground, points are the series'
+/// hues, and high contrast gives the second series its own marker (a square).
+#[test]
+fn every_theme_paints_an_opaque_plot() {
+    let frame = frame();
+    for (look, dark) in themes() {
+        let harness = harness(|| spec::scatter(&frame).x("x").y("y").hue("g"), look, dark);
+        let colours = colours(look, dark);
+        assert!(colours.plot.is_opaque());
+        let ground = shapes(&harness)
+            .iter()
+            .any(|shape| matches!(shape, Shape::Rect(rect) if rect.fill == colours.plot && rect.rect.width() > 300.0));
+        assert!(ground, "{look:?} {dark}");
+        let first = circles(&harness, CHART_MARKER / 2.0, colours.categorical[0]);
+        assert_eq!(first.len(), 3, "{look:?} {dark}");
+        let squares = shapes(&harness)
+            .iter()
+            .filter(|shape| matches!(shape, Shape::Rect(rect) if rect.fill == colours.categorical[1]))
+            .count();
+        if colours.redundant {
+            assert!(squares >= 3, "{look:?} {dark}: squares {squares}");
+            assert_eq!(circles(&harness, CHART_MARKER / 2.0, colours.categorical[1]).len(), 0);
+        } else {
+            assert_eq!(circles(&harness, CHART_MARKER / 2.0, colours.categorical[1]).len(), 3, "{look:?} {dark}");
+        }
+    }
+}
+
+/// Markers are the look's size in a surface ring, lines its width, bars no thicker than its
+/// greatest.
+#[test]
+fn sizes_come_from_the_look() {
+    let frame = frame();
+    let colours = colours(Look::STANDARD, false);
+    let points = harness(|| spec::scatter(&frame).x("x").y("y"), Look::STANDARD, false);
+    let centres = circles(&points, CHART_MARKER / 2.0, colours.categorical[0]);
+    let rings = circles(&points, CHART_MARKER / 2.0 + CHART_GAP, colours.plot);
+    assert_eq!(centres.len(), 6);
+    assert!(centres.iter().all(|centre| rings.contains(centre)));
+    let lines = harness(|| spec::line(&frame).x("x").y("y"), Look::STANDARD, false);
+    let widths: Vec<f32> = shapes(&lines)
+        .iter()
+        .filter_map(|shape| match shape {
+            Shape::Path(path) if path.points.len() == 6 => Some(path.stroke.width),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(widths, [CHART_LINE]);
+    let bars = harness(|| spec::bar(&frame).x("g").y("y"), Look::STANDARD, false);
+    let thick: Vec<f32> = shapes(&bars)
+        .iter()
+        .filter_map(|shape| match shape {
+            Shape::Rect(rect) if rect.fill == colours.categorical[0] => Some(rect.rect.width()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(thick.len(), 2);
+    assert!(thick.iter().all(|width| *width <= CHART_BAR_MAX && *width > CHART_BAR_MAX - 1.0));
+}
+
+/// Empty data, data all missing and a missing column say so in the chart's place.
+#[test]
+fn nothing_to_draw_is_said() {
+    let empty = Frame::default().with_numeric("x", Vec::new()).and_then(|f| f.with_numeric("y", Vec::new())).unwrap();
+    let nan = Frame::default()
+        .with_numeric("x", vec![f64::NAN; 3])
+        .and_then(|f| f.with_numeric("y", vec![f64::NAN; 3]))
+        .unwrap();
+    for frame in [&empty, &nan] {
+        let harness = harness(|| spec::scatter(frame).x("x").y("y"), Look::STANDARD, false);
+        assert!(harness.query_by_label_contains("Nothing to draw").is_some());
+    }
+    let frame = frame();
+    let broken = harness(|| spec::scatter(&frame).x("x").y("nope"), Look::STANDARD, true);
+    assert!(broken.query_by_label_contains("“nope”").is_some());
+}
+
+/// One point is drawn, and its axes hold it.
+#[test]
+fn one_point_is_drawn() {
+    let frame = Frame::default().with_numeric("x", vec![2.0]).and_then(|f| f.with_numeric("y", vec![7.0])).unwrap();
+    let harness = harness(|| spec::scatter(&frame).x("x").y("y"), Look::HIGH_CONTRAST, true);
+    let colours = colours(Look::HIGH_CONTRAST, true);
+    let centre = circles(&harness, CHART_MARKER / 2.0, colours.categorical[0]);
+    assert_eq!(centre.len(), 1);
+    assert!(plot(&harness).contains(centre[0]));
+}
+
+/// Hovering a point shows its values; hovering empty plot shows none. A line is read with a
+/// crosshair wherever the pointer is.
+#[test]
+fn hovering_finds_values() {
+    let frame = frame();
+    let mut points = harness(|| spec::scatter(&frame).x("x").y("y"), Look::STANDARD, false);
+    assert!(points.query_by_label("35").is_none());
+    let colours = colours(Look::STANDARD, false);
+    let centres = circles(&points, CHART_MARKER / 2.0, colours.categorical[0]);
+    let highest = centres.iter().copied().fold(Pos2::new(0.0, f32::INFINITY), |a, b| if b.y < a.y { b } else { a });
+    // Off the dot's painted pixels but within its larger target.
+    points.hover_at(highest + Vec2::new(8.0, 0.0));
+    points.run_steps(3);
+    assert!(points.query_by_label("35").is_some());
+    let mut lines = harness(|| spec::line(&frame).x("x").y("y"), Look::STANDARD, false);
+    let rect = plot(&lines);
+    lines.hover_at(rect.center());
+    lines.run_steps(3);
+    assert!(lines.query_by_label_contains("x 3").is_some() || lines.query_by_label_contains("x 4").is_some());
+}
+
+/// The wheel zooms the numeric axes; a double click shows all the data again.
+#[test]
+fn zoom_then_double_click_resets() {
+    let frame = frame();
+    let mut harness = harness(|| spec::scatter(&frame).x("x").y("y"), Look::GLASS, false);
+    let centre = plot(&harness).center();
+    harness.hover_at(centre);
+    harness.event(Event::MouseWheel {
+        unit: MouseWheelUnit::Point,
+        delta: Vec2::new(0.0, 120.0),
+        phase: egui::TouchPhase::Move,
+        modifiers: Modifiers::NONE,
+    });
+    // egui spreads a wheel's scroll over several frames: let it settle.
+    harness.run_steps(60);
+    let window = state(&harness).window;
+    assert!(window.is_some_and(|(x, _)| x.1 - x.0 < 6.0), "{window:?}");
+    for pressed in [true, false, true, false] {
+        harness.event(Event::PointerButton {
+            pos: centre,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        });
+        harness.step();
+    }
+    harness.run_steps(2);
+    assert_eq!(state(&harness).window, None);
+}
+
+/// A legend entry is a check box: clicking it hides its series (its points go), the others
+/// keep their hue; Space on it focused shows it again.
+#[test]
+fn legend_entries_toggle_their_series() {
+    let frame = frame();
+    let mut harness = harness(|| spec::scatter(&frame).x("x").y("y").hue("g"), Look::STANDARD, false);
+    let colours = colours(Look::STANDARD, false);
+    harness.get_by_label("a").click();
+    harness.run_steps(3);
+    assert!(state(&harness).is_hidden(Semantic::Hue, "a"));
+    assert_eq!(circles(&harness, CHART_MARKER / 2.0, colours.categorical[0]).len(), 0);
+    assert_eq!(circles(&harness, CHART_MARKER / 2.0, colours.categorical[1]).len(), 3);
+    let entry = harness.get_by_label("a");
+    assert_eq!(entry.accesskit_node().role(), Role::CheckBox);
+    entry.focus();
+    harness.run_steps(1);
+    harness.key_press(egui::Key::Space);
+    harness.run_steps(3);
+    assert!(!state(&harness).is_hidden(Semantic::Hue, "a"));
+}
+
+/// More than eight levels show seven and "Other" in the look's grey, never a ninth hue.
+#[test]
+fn many_levels_fold_into_other() {
+    let levels: Vec<String> = (0..10).map(|i| format!("L{i}")).collect();
+    let frame =
+        Frame::default().with_categorical("q", vec!["Q"; 10]).and_then(|f| f.with_categorical("line", levels)).unwrap();
+    let harness = harness(|| spec::count(&frame).x("q").hue("line"), Look::STANDARD, false);
+    assert!(harness.query_by_label("Other").is_some());
+    assert!(harness.query_by_label("L7").is_none());
+    let other = colours(Look::STANDARD, false).other;
+    assert!(shapes(&harness).iter().any(|shape| matches!(shape, Shape::Rect(rect) if rect.fill == other)));
+}
+
+/// The table button switches to the table view and back; the plot goes while the table shows.
+#[test]
+fn the_table_view_switches() {
+    let frame = frame();
+    let mut harness = harness(|| spec::scatter(&frame).x("x").y("y"), Look::STANDARD, true);
+    assert!(harness.query_by_role(Role::Image).is_some());
+    harness.get_by_label("Show as table").click();
+    harness.run_steps(3);
+    assert!(state(&harness).table);
+    assert!(harness.query_by_role(Role::Image).is_none());
+    harness.get_by_label("Show as chart").click();
+    harness.run_steps(3);
+    assert!(!state(&harness).table);
+}
+
+/// The plot is an image named by the chart and described by its kind, series and ranges.
+#[test]
+fn the_plot_is_named_and_described() {
+    let frame = frame();
+    let harness = harness(|| spec::scatter(&frame).x("x").y("y").hue("g").title("Readings"), Look::STANDARD, false);
+    let image = harness.get_by_role(Role::Image);
+    assert_eq!(image.accesskit_node().label().as_deref(), Some("Readings"));
+    let description = image.accesskit_node().description().unwrap_or_default().to_owned();
+    assert!(description.contains("Scatter plot"), "{description}");
+    assert!(description.contains("series: 2"), "{description}");
+    assert!(description.contains("x from 0 to 7"), "{description}");
+}
+
+/// A heatmap with a colour map paints its cells in the map's colours: the greatest cell in the
+/// map's high end, through the look's one door for data colours.
+#[test]
+fn a_heatmap_paints_its_colour_map() {
+    use crate::colormap::Colormap;
+    let frame = Frame::default()
+        .with_categorical("c", ["a", "b"])
+        .and_then(|f| f.with_categorical("r", ["r", "r"]))
+        .and_then(|f| f.with_numeric("v", vec![1.0, 6.0]))
+        .unwrap();
+    let harness =
+        harness(|| spec::heatmap(&frame).x("c").y("r").value("v").colormap(Colormap::Viridis), Look::STANDARD, false);
+    let [r, g, b] = Colormap::Viridis.sample(1.0);
+    let high = look::chart::data_colour([r, g, b, 255]);
+    assert!(shapes(&harness).iter().any(|shape| matches!(shape, Shape::Rect(rect) if rect.fill == high)));
+    let sequential = colours(Look::STANDARD, false).sequential;
+    assert!(!shapes(&harness).iter().any(|shape| matches!(shape, Shape::Rect(rect) if rect.fill == sequential[6])));
+}

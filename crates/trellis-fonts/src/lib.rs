@@ -1,4 +1,4 @@
-//! The system's fonts for an interface (homology#67, moved from Crescent's `fonts`, homology#29):
+//! The system's fonts for an interface:
 //! fonts for Chinese, Japanese and Korean, which an interface library's own fonts do not
 //! have, and, when a program wants them, the system's interface font (Segoe UI, San
 //! Francisco, Noto Sans …) and code font (Cascadia Mono, Consolas, Menlo, DejaVu Sans Mono).
@@ -113,9 +113,8 @@ fn mac_font_asset(file: &str, files: &dyn FontFiles) -> Vec<PathBuf> {
 }
 
 /// General CJK fonts, by system, in the order they are tried: what [`Choice::general`] is
-/// unless a program keeps its own list. One list for every program (homology#67): Crescent's
-/// `fonts::GENERAL` and AnnotaryCat's `look::CJK_FONTS` merged, the fonts only one had
-/// kept in its place.
+/// unless a program keeps its own list. One list for every program: two
+/// programs' lists merged, the fonts only one had kept in its place.
 #[rustfmt::skip] // One font a line reads as the list it is.
 pub const GENERAL: &[&str] = &[
     // Windows
@@ -192,7 +191,7 @@ pub fn first_readable<'a>(
 }
 
 /// The face of the font file `bytes` to use for `language`: the first named
-/// by [`faces_for`], else the first face.
+/// by `faces_for`, else the first face.
 pub fn face(bytes: &[u8], language: &str) -> u32 {
     use skrifa::MetadataProvider;
     let names: Vec<String> = (0..)
@@ -343,7 +342,7 @@ mod tests {
     }
 
     /// Whatever the interface language, its own font comes first and
-    /// Chinese, Japanese and Korean fonts follow (#54): Yu Gothic, the
+    /// Chinese, Japanese and Korean fonts follow: Yu Gothic, the
     /// Japanese interface's font, has neither 简 nor Hangul.
     #[test]
     fn every_language_has_fonts_for_every_language_s_name() {

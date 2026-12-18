@@ -5,6 +5,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
+license.workspace = true
 
 [lints]
 workspace = true
@@ -12,15 +13,27 @@ workspace = true
 [features]
 default = []
 i18n = ["dep:trellis-i18n"]
+# For a program's test binaries (a dev-dependency): see trellis-i18n's `test-isolation`.
+i18n-test-isolation = ["i18n", "trellis-i18n/test-isolation"]
 fonts = ["dep:trellis-fonts"]
 winframe = ["dep:trellis-winframe"]
 egui = ["dep:trellis-egui"]
+markdown = ["dep:trellis-markdown"]
+files = ["dep:trellis-files"]
+chart = ["dep:trellis-chart"]
+annotate = ["dep:trellis-annotate"]
+# The live view's GPU source (`trellis::egui::live::gpu`): egui's module with its `wgpu` feature.
+live-wgpu = ["egui", "trellis-egui/wgpu"]
 
 [dependencies]
 trellis-i18n = { workspace = true, optional = true }
 trellis-fonts = { workspace = true, optional = true }
 trellis-winframe = { workspace = true, optional = true }
 trellis-egui = { workspace = true, optional = true }
+trellis-markdown = { workspace = true, optional = true }
+trellis-files = { workspace = true, optional = true }
+trellis-chart = { workspace = true, optional = true }
+trellis-annotate = { workspace = true, optional = true }
 
 [dev-dependencies]
 serde_json = "1"

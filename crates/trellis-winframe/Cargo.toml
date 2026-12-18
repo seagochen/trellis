@@ -1,10 +1,11 @@
 [package]
 name = "trellis-winframe"
-description = "The Windows title bar a program draws inside the system's frame (WM_NCCALCSIZE, WM_NCHITTEST, WM_DPICHANGED), shared by Crescent and AnnotaryCat"
+description = "The window's ties to the system: the Windows title bar a program draws inside the system's frame (WM_NCCALCSIZE, WM_NCHITTEST, WM_DPICHANGED), the system's window materials (Mica, Acrylic, vibrancy) and its high-contrast and transparency settings"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
+license.workspace = true
 
 # Not the workspace lints: they forbid unsafe code outright, and a window's
 # messages are handled only through Win32. Unsafe stays denied except in the
@@ -28,8 +29,20 @@ raw-window-handle = "0.6"
 windows-sys = { version = "0.52", features = [
     "Win32_Foundation",
     "Win32_Graphics_Gdi",
+    "Win32_System_Registry",
+    "Win32_UI_Accessibility",
     "Win32_UI_HiDpi",
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
 ] }
+
+# The system's window materials: Mica and Acrylic through DWM, vibrancy through an
+# NSVisualEffectView. Elsewhere none exists, and the crate is not built.
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+window-vibrancy = "0.8"
+
+# The macOS accessibility settings (increase contrast, reduce transparency), read through
+# AppKit's safe bindings.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSAccessibility", "NSWorkspace"] }

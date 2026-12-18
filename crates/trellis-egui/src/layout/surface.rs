@@ -1,0 +1,228 @@
+//! Full-width surfaces in the look: cards and outlined boxes (banners, callouts and wells are
+//! [`crate::feedback`]'s), a narrowed column, cards and sections that fold away, stat tiles, copyable text,
+//! the fade over a scroll area with more below, and cards chosen by a click.
+
+use egui::{Color32, Frame, ImageSource, Response, RichText, Stroke, Ui};
+
+use crate::icons::Icon;
+use crate::look::{
+    BANNER_MARGIN, CARD_MARGIN, CARD_RADIUS, FADE_HEIGHT, ICON_SIZE, ICON_SMALL, LINE_WIDTH, NAV_ROW_HEIGHT, Palette,
+    RADIUS, SMALL_SIZE, SPACE_M, SPACE_S, SPACE_XS, STAT_TILE_MIN_WIDTH, TITLE_SIZE,
+};
+
+/// The frame of a card: a surface with a soft border.
+pub fn card_frame(ui: &Ui) -> Frame {
+    let palette = Palette::of(ui);
+    Frame::new()
+        .fill(palette.surface)
+        .stroke(palette.line(palette.border))
+        .corner_radius(CARD_RADIUS)
+        .inner_margin(CARD_MARGIN)
+}
+
+/// A rounded box in a program's own `fill` and `border` (made from the palette): a
+/// question an agent waits on, a highlighted note.
+pub fn outlined_frame(fill: Color32, border: Color32) -> Frame {
+    Frame::new().fill(fill).stroke(Stroke::new(LINE_WIDTH, border)).corner_radius(RADIUS).inner_margin(BANNER_MARGIN)
+}
+
+/// A frame that only gives room around its contents: no fill, no border, `margin` from the
+/// look ([`COMPACT_MARGIN`](crate::look::COMPACT_MARGIN), [`STRIP_MARGIN`](crate::look::STRIP_MARGIN),
+/// a `SPACE_*` step). Give it a palette fill when the room is painted (an editor's page).
+pub fn inset(margin: egui::Margin) -> Frame {
+    Frame::new().inner_margin(margin)
+}
+
+/// A card as wide as the space it is in, around `contents`.
+pub fn card<R>(ui: &mut Ui, contents: impl FnOnce(&mut Ui) -> R) -> R {
+    framed(ui, card_frame(ui), contents)
+}
+
+/// `frame` as wide as the space it is in, around `contents`.
+pub fn framed<R>(ui: &mut Ui, frame: Frame, contents: impl FnOnce(&mut Ui) -> R) -> R {
+    frame
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            contents(ui)
+        })
+        .inner
+}
+
+/// `contents` at most `width` points wide, leaving the rest of the row (a page's header
+/// above it keeps the whole width).
+pub fn narrow<R>(ui: &mut Ui, width: f32, contents: impl FnOnce(&mut Ui) -> R) -> R {
+    ui.scope(|ui| {
+        ui.set_max_width(width.min(ui.available_width()));
+        contents(ui)
+    })
+    .inner
+}
+
+/// A card that folds away under its title, a + or − at its right end, closed at first (a
+/// preferences group, a run's parameters), `summary` in muted text beside the title saying
+/// what is folded away. `id` keeps whether it is open.
+pub fn collapsible_card(ui: &mut Ui, id: &str, title: &str, summary: &str, content: impl FnOnce(&mut Ui)) {
+    let palette = Palette::of(ui);
+    let mut state =
+        egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), egui::Id::new(id), false);
+    card(ui, |ui| {
+        let mut heading = egui::text::LayoutJob::default();
+        let font = ui.style().text_styles.get(&egui::TextStyle::Button).cloned().unwrap_or_default();
+        heading.append(title, 0.0, egui::TextFormat { font_id: font, color: palette.text, ..Default::default() });
+        if !summary.is_empty() {
+            let format = egui::TextFormat {
+                font_id: egui::FontId::proportional(SMALL_SIZE),
+                color: palette.text_muted,
+                ..Default::default()
+            };
+            heading.append(summary, SPACE_M, format);
+        }
+        let header = ui.add_sized(
+            [ui.available_width(), NAV_ROW_HEIGHT],
+            egui::Button::new(heading).right_text("").frame(false).selected(state.is_open()),
+        );
+        if header.clicked() {
+            state.toggle(ui);
+        }
+        let mark = if state.is_open() { Icon::Minus } else { Icon::Add };
+        let at = egui::Rect::from_center_size(
+            egui::pos2(header.rect.right() - ICON_SIZE, header.rect.center().y),
+            egui::Vec2::splat(ICON_SMALL),
+        );
+        crate::icons::paint(ui.painter(), at, mark, palette.text_muted);
+        state.show_body_unindented(ui, |ui| {
+            ui.add_space(SPACE_S);
+            content(ui);
+        });
+    });
+}
+
+/// A section that folds away under `title` (a form's group, a log, extra options), made as
+/// egui's collapsing header and built on as one (`id_salt`, `default_open`, `show`), its mark
+/// the look's chevron (› folded, ⌄ open) instead of egui's filled triangle. Products make every
+/// collapsing header here (the conventions' `RawCollapsingHeader` rule).
+pub fn collapsing(title: impl Into<egui::WidgetText>) -> egui::CollapsingHeader {
+    egui::CollapsingHeader::new(title).icon(paint_fold_mark)
+}
+
+/// A [`collapsing`] header's mark over its icon's room: the chevron right while folded and down
+/// once more than half open, in the header's ink.
+fn paint_fold_mark(ui: &mut Ui, openness: f32, response: &Response) {
+    let ink = ui.style().interact(response).fg_stroke.color;
+    let mark = if openness > 0.5 { Icon::ChevronDown } else { Icon::ChevronRight };
+    let at = egui::Rect::from_center_size(response.rect.center(), egui::Vec2::splat(ICON_SMALL));
+    crate::icons::paint(ui.painter(), at, mark, ink);
+}
+
+/// A number people compare at a glance (a run's standard metrics): `value` large in a
+/// bordered box, `label` small and muted above it.
+pub fn stat_tile(ui: &mut Ui, label: &str, value: &str) -> Response {
+    let palette = Palette::of(ui);
+    Frame::new()
+        .stroke(palette.line(palette.border))
+        .corner_radius(CARD_RADIUS)
+        .inner_margin(BANNER_MARGIN)
+        .show(ui, |ui| {
+            ui.set_min_width(STAT_TILE_MIN_WIDTH);
+            ui.vertical(|ui| {
+                ui.label(RichText::new(label).small().color(palette.text_muted));
+                ui.label(RichText::new(value).monospace().size(TITLE_SIZE));
+            });
+        })
+        .response
+}
+
+/// `text` to copy as is (a command, a configuration) in a [`crate::feedback::well`], under
+/// its `title` with a Copy button.
+pub fn copy_block(ui: &mut Ui, title: &str, text: &str) {
+    ui.horizontal(|ui| {
+        ui.label(RichText::new(title).strong());
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let copy = crate::words().text("trellis-copy");
+            if crate::controls::secondary_button(ui, copy).clicked() {
+                ui.ctx().copy_text(text.to_string());
+            }
+        });
+    });
+    crate::feedback::well(ui, |ui| {
+        ui.add(egui::Label::new(RichText::new(text).monospace()).wrap());
+    });
+    ui.add_space(SPACE_M);
+}
+
+/// How far the content of a scroll area goes on below what it shows.
+pub fn hidden_below(content: f32, offset: f32, shown: f32) -> f32 {
+    (content - offset - shown).max(0.0)
+}
+
+/// Over the foot of a vertical scroll area with more below: the content fading into the
+/// background and a down arrow, so a cut-off line reads as more to scroll to.
+pub fn more_below<R>(ui: &Ui, output: &egui::scroll_area::ScrollAreaOutput<R>) {
+    let rect = output.inner_rect;
+    if hidden_below(output.content_size.y, output.state.offset.y, rect.height()) < 1.0 {
+        return;
+    }
+    let fade = egui::Rect::from_min_max(egui::pos2(rect.left(), rect.bottom() - FADE_HEIGHT), rect.max);
+    let background = ui.visuals().window_fill;
+    let mut mesh = egui::Mesh::default();
+    mesh.colored_vertex(fade.left_top(), Color32::TRANSPARENT);
+    mesh.colored_vertex(fade.right_top(), Color32::TRANSPARENT);
+    mesh.colored_vertex(fade.left_bottom(), background);
+    mesh.colored_vertex(fade.right_bottom(), background);
+    mesh.add_triangle(0, 1, 2);
+    mesh.add_triangle(1, 3, 2);
+    let painter = ui.painter_at(rect);
+    painter.add(mesh);
+    let centre = egui::pos2(fade.center().x, fade.bottom() - SPACE_S);
+    let at = egui::Rect::from_center_size(centre, egui::Vec2::splat(ICON_SMALL));
+    crate::icons::paint(&painter, at, Icon::ChevronDown, Palette::of(ui).text_muted);
+}
+
+/// A card that is chosen by a click (an environment, a model directory, a way to go on)
+/// around `contents`: with `choosable` a click on it (not on its buttons, which stay on top)
+/// chooses it, its border stronger under the pointer; `selected` is outlined in the accent.
+pub fn choice_card(ui: &mut Ui, choosable: bool, selected: bool, contents: impl FnOnce(&mut Ui)) -> Response {
+    let palette = Palette::of(ui);
+    let sense = if choosable { egui::Sense::click() } else { egui::Sense::hover() };
+    let scoped = ui.scope_builder(egui::UiBuilder::new().sense(sense), |ui| {
+        let hovered = choosable && ui.response().hovered();
+        let mut frame = card_frame(ui);
+        if selected {
+            frame = frame.fill(palette.accent_soft).stroke(Stroke::new(palette.line_width() * 1.5, palette.accent));
+        } else if hovered {
+            frame = frame.stroke(palette.line(palette.border_strong));
+        }
+        frame.show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.style_mut().interaction.selectable_labels = false;
+            contents(ui);
+        });
+    });
+    if choosable { scoped.response.on_hover_cursor(egui::CursorIcon::PointingHand) } else { scoped.response }
+}
+
+/// One of a few ways to go on, as a [`choice_card`]: `icon`, `title` in bold and what it
+/// does (`about`) as a note below; faint and not choosable unless `enabled`. Clicked when
+/// chosen.
+pub fn option_card<'a>(
+    ui: &mut Ui,
+    icon: impl Into<ImageSource<'a>>,
+    title: &str,
+    about: &str,
+    enabled: bool,
+) -> Response {
+    let palette = Palette::of(ui);
+    let icon = icon.into();
+    choice_card(ui, enabled, false, |ui| {
+        ui.horizontal(|ui| {
+            let ink = if enabled { palette.accent } else { palette.text_muted };
+            ui.add(crate::icons::image(icon, ICON_SIZE, ink));
+            ui.add_space(SPACE_XS);
+            ui.vertical(|ui| {
+                let text = if enabled { palette.text } else { palette.text_muted };
+                ui.label(RichText::new(title).strong().color(text));
+                crate::text::note(ui, about);
+            });
+        });
+    })
+}

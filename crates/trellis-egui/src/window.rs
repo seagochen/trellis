@@ -1,7 +1,7 @@
-//! A window's edges, for a program that draws its frame (homology#68, Crescent's `window`): where
+//! A window's edges, for a program that draws its frame: where
 //! the pointer resizes the window, and reading the pointer behind a dialog. Whether the
 //! program draws its frame at all (not on macOS, say) is the program's to decide
-//! ([`crate::title_bar`]); these only do the drawing frame's part.
+//! ([`crate::shell::title_bar`]); these only do the drawing frame's part.
 
 use egui::viewport::ResizeDirection;
 use egui::{CursorIcon, Pos2, Rect, Ui, ViewportCommand};

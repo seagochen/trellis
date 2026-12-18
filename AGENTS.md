@@ -1,6 +1,8 @@
 # Trellis 开发约定
 
-入口仅按 feature 重新导出四个模块。基础层的 i18n 和 fonts 各自独立，fonts 仅在测试中使用 i18n。winframe 封装平台接口，egui 组合三个模块。依赖规则见 crates/trellis/tests/layers.rs，改动时同步 .shenshi 下的分层配置。
+入口仅按 feature 重新导出八个模块（i18n、fonts、winframe、egui、markdown、files、chart、annotate，另有 live-wgpu 透传 egui 的 wgpu feature；egui 内含 live 与 texture）。基础层的 i18n 和 fonts 各自独立，fonts 仅在测试中使用 i18n。winframe 封装平台接口，egui 组合三个模块；egui 的 live 模块只收已解码的帧，不引入解码或拉流依赖，GPU 来源在 egui 的 wgpu feature（入口 live-wgpu）后面，只可选依赖 egui-wgpu。egui 的 texture 负责 RGBA 校验与整帧/局部上传，live 与 annotate 的像素层都复用它。markdown 建在 egui 之上，chart 也只依赖 egui（统计、刻度与绘制自己写，不引入绘图库；图表配色与 CHART_* 尺寸在 look 里，词在 egui 的词表里，只有一个 y 轴）：colormap 是色图表（turbo、viridis、inferno、jet、hot 的数据来源与许可证写在模块文档里，README 的第三方数据一节同步），scale 是显示范围的纯函数，RangePicker 是在直方图与色条上选范围的控件；实时数据靠 Frame 的滚动窗口（push_row、set_max_rows）、Chart::revision 与 follow_x，耗时统计限频。annotate 只依赖 egui：几何、栅格、mask、选区是不画不读输入的纯运算，工具是事件进、编辑结果出的状态机，数据与撤销由程序持有；形状颜色是程序给的数据色（ClassColour，经 look::chart::data_colour 进 painter），绘制尺寸与标记色取 look::annotate，像素层复用 texture。files 只依赖 egui 与 rfd。依赖规则见 crates/trellis/tests/layers.rs，改动时同步 .shenshi 下的分层配置。examples/gallery 是程序不是库，只经入口调用 Trellis，没有 crate 依赖它。
+
+外观只有 egui 的 look 一份：组件从 look 取颜色和尺寸，公开参数不接收颜色或圆角。按钮图标只在 trellis-egui 的 icons 中，规则见 .claude/skills/project-notes/design-product-icons.md。源码约定由 conventions 检查（trellis 自检扫 crates 与 examples），白名单每条都写理由。新增或改动组件时补单元测试（深浅主题、高对比、玻璃（适用时）、禁用、关键交互、尺寸取自 look），并在画廊相应分区加条目；`cargo run -p trellis-gallery -- --shots <目录>` 生成深浅主题截图供评审（`--themes all` 出六种主题）。仓库会公开：代码、注释、文档里不写本机路径、用户名、邮箱、本地计划文件或其他仓库的 issue 编号，crates/trellis/tests/public_text.rs 检查。
 
 禁止依赖宿主应用、SSH 实现和远程执行库。主机密钥对话框只接收 HostKeyFacts。翻译键以 trellis- 开头，修改后核对八种语言。只允许 winframe 的 ffi 模块使用 unsafe。生产代码禁止 panic 和未经处理的解包。代码注释用英文。
 

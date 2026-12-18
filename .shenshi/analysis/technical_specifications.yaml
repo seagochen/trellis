@@ -9,7 +9,10 @@ specs:
     allowed_callers:
     - crates/trellis-egui/**
     - crates/trellis/**
-  reason: 桌面组件仅由入口和明确登记的调用方使用。
+    - crates/trellis-chart/**
+    - crates/trellis-markdown/**
+    - examples/gallery/**
+  reason: 桌面组件仅由入口和明确登记的调用方使用；chart 与 markdown 只依赖 trellis-egui，调用的是经 trellis_egui::words() 取得的 Catalog 的方法；画廊只经入口 crate 调用（trellis::* 为 re-export，调用解析到下层 crate）。
   status: confirmed
 - id: TS-006
   title: trellis-fonts 只许被分层表中依赖它的 crate 调用
@@ -31,7 +34,8 @@ specs:
     allowed_callers:
     - crates/trellis-egui/**
     - crates/trellis/**
-  reason: 桌面组件仅由入口和明确登记的调用方使用。
+    - examples/gallery/**
+  reason: 桌面组件仅由入口和明确登记的调用方使用；画廊只经入口 crate 调用（trellis::* 为 re-export，调用解析到下层 crate）。
   status: confirmed
 - id: TS-013
   title: trellis-egui 只许被分层表中依赖它的 crate 调用
@@ -40,6 +44,32 @@ specs:
   kind: layering
   rule:
     allowed_callers:
+    - crates/trellis-markdown/**
     - crates/trellis/**
-  reason: 桌面组件仅由入口和明确登记的调用方使用。
+    - crates/trellis-chart/**
+    - crates/trellis-annotate/**
+    - examples/gallery/**
+  reason: 桌面组件仅由入口和明确登记的调用方使用；chart 与 annotate 依赖 trellis-egui（见 crates/trellis/tests/layers.rs）；画廊只经入口 crate 调用（trellis::* 为 re-export，调用解析到下层 crate）。
+  status: confirmed
+- id: TS-014
+  title: trellis-markdown 只许被分层表中依赖它的 crate 调用
+  scope:
+  - crates/trellis-markdown/**
+  kind: layering
+  rule:
+    allowed_callers:
+    - crates/trellis/**
+    - examples/gallery/**
+  reason: 桌面组件仅由入口和明确登记的调用方使用；画廊只经入口 crate 调用（trellis::* 为 re-export，调用解析到下层 crate）。
+  status: confirmed
+- id: TS-015
+  title: trellis-files 只许被分层表中依赖它的 crate 调用
+  scope:
+  - crates/trellis-files/**
+  kind: layering
+  rule:
+    allowed_callers:
+    - crates/trellis/**
+    - examples/gallery/**
+  reason: 桌面组件仅由入口和明确登记的调用方使用；画廊只经入口 crate 调用（trellis::* 为 re-export，调用解析到下层 crate）。
   status: confirmed

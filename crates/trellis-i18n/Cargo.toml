@@ -1,13 +1,19 @@
 [package]
 name = "trellis-i18n"
-description = "The words a program shows, in eight languages: Fluent files per language looked up by message id, English the fallback; one language in effect for the whole process, a catalog of messages for each program or crate"
+description = "The words a program shows, in eight languages: Fluent files per language looked up by message id, English the fallback; one language in effect for the whole process, a catalog of messages for each program or crate; the system's locale, texts fitted to English's room, and the checks of the files"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
+license.workspace = true
 
 [lints]
 workspace = true
 
+[features]
+# For test binaries: each thread keeps its own language, starting in TRELLIS_TEST_LANGUAGE.
+test-isolation = []
+
 [dependencies]
 fluent-bundle = "0.16"
+sys-locale = "0.3"

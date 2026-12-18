@@ -1,5 +1,5 @@
 //! A server's host key, before it is trusted or replaced: what the dialog says and shows,
-//! the same in every program built on Trellis (homology#68, Crescent's `host_key`, homology#29).
+//! the same in every program built on Trellis.
 //! The program draws the dialog around it, its buttons and what they do: [`title`],
 //! [`body_ui`] and [`go_label`] are its parts. Its words are Trellis's own, in eight
 //! languages ([`crate::words`]).
@@ -7,7 +7,7 @@
 use egui::{RichText, Ui};
 use trellis_i18n::Arg;
 
-use crate::theme::Theme;
+use crate::look::{Palette, RADIUS_SMALL, SPACE_M, SPACE_S, SPACE_XS};
 
 /// What the host presented and what is known of it: `host` as people write it (the port
 /// only when not 22), whether its key `changed`, the keys recorded for it and the one
@@ -46,7 +46,7 @@ pub fn title_text(facts: &HostKeyFacts) -> String {
 }
 
 /// [`title_text`], a changed key's in the danger colour (`colours`).
-pub fn title(facts: &HostKeyFacts, colours: &Theme) -> RichText {
+pub fn title(facts: &HostKeyFacts, colours: &Palette) -> RichText {
     let text = RichText::new(title_text(facts));
     if facts.changed { text.color(colours.danger) } else { text }
 }
@@ -59,48 +59,48 @@ pub fn go_label(facts: &HostKeyFacts) -> String {
 /// The dialog's body: what the host's key means (a warning when it changed), the
 /// fingerprints to compare, what trusting writes where, and the last error.
 pub fn body_ui(ui: &mut Ui, facts: &HostKeyFacts) {
-    let colours = Theme::of(ui);
+    let colours = Palette::of(ui);
     let (key_type, fingerprint) = &facts.presented;
     let paragraph = |ui: &mut Ui, text: String, colour| {
         ui.add(egui::Label::new(RichText::new(text).color(colour)).wrap());
     };
-    ui.add_space(8.0);
+    ui.add_space(SPACE_S);
     if facts.changed {
         paragraph(ui, say("trellis-hostkey-changed-warning", &[]), colours.text);
-        ui.add_space(10.0);
+        ui.add_space(SPACE_M);
         for (recorded_type, recorded) in &facts.recorded {
             let label = say("trellis-hostkey-recorded", &[("key_type", key_name(recorded_type).into())]);
             fingerprint_row(ui, &colours, &label, recorded);
         }
         let label = say("trellis-hostkey-current", &[("key_type", key_name(key_type).into())]);
         fingerprint_row(ui, &colours, &label, fingerprint);
-        ui.add_space(10.0);
+        ui.add_space(SPACE_M);
         paragraph(ui, say("trellis-hostkey-changed-steps", &[]), colours.text_muted);
     } else {
         paragraph(ui, say("trellis-hostkey-unknown", &[]), colours.text);
-        ui.add_space(10.0);
+        ui.add_space(SPACE_M);
         let label = say("trellis-hostkey-fingerprint", &[("key_type", key_name(key_type).into())]);
         fingerprint_row(ui, &colours, &label, fingerprint);
-        ui.add_space(10.0);
+        ui.add_space(SPACE_M);
         let hint =
             if facts.shared_with_terminal { "trellis-hostkey-trust-hint" } else { "trellis-hostkey-trust-hint-app" };
         let text = say(hint, &[("known_hosts", facts.known_hosts.clone().into())]);
         ui.add(egui::Label::new(RichText::new(text).small().color(colours.text_muted)).wrap());
     }
     if let Some(error) = &facts.error {
-        ui.add_space(6.0);
+        ui.add_space(SPACE_S);
         ui.add(egui::Label::new(RichText::new(error).small().color(colours.danger)).wrap());
     }
 }
 
 /// A fingerprint under its label, in a box people can select it from.
-fn fingerprint_row(ui: &mut Ui, colours: &Theme, label: &str, fingerprint: &str) {
+fn fingerprint_row(ui: &mut Ui, colours: &Palette, label: &str, fingerprint: &str) {
     ui.label(RichText::new(label).small().color(colours.text_muted));
-    egui::Frame::new().fill(colours.muted).corner_radius(4.0).inner_margin(6.0).show(ui, |ui| {
+    egui::Frame::new().fill(colours.muted).corner_radius(RADIUS_SMALL).inner_margin(SPACE_S).show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.add(egui::Label::new(RichText::new(fingerprint).monospace().color(colours.text)).selectable(true).wrap());
     });
-    ui.add_space(4.0);
+    ui.add_space(SPACE_XS);
 }
 
 #[cfg(test)]

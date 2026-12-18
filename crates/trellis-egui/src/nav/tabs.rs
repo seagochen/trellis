@@ -1,0 +1,261 @@
+//! Picking one of a few views: a segmented control, a flow's steps, tabs with an optional
+//! count (a page's tab bar and a panel's tabs, one tab now) and the editor's closable tabs.
+
+use egui::{Color32, ImageSource, Rect, Response, RichText, Sense, Stroke, Ui, Vec2};
+
+use super::{badge, badge_width, faint, hover_fill, line, paint_line};
+use crate::icons;
+use crate::icons::Icon;
+use crate::look::{
+    BODY_SIZE, CARD_RADIUS, CONTROL_HEIGHT, DISMISS_SIZE, ICON_SIZE, ICON_SMALL, Palette, RADIUS, SEGMENT_MIN_WIDTH,
+    SPACE_M, SPACE_S, SPACE_XS, SPACE_XXS, STEP_MIN_WIDTH, TAB_HEIGHT, TAB_MIN_WIDTH,
+};
+
+/// A segmented control: a pill of options, the current one raised; the option clicked (never
+/// the current one).
+pub fn segmented<T: Copy + PartialEq>(ui: &mut Ui, current: T, options: &[(T, impl AsRef<str>)]) -> Option<T> {
+    let palette = Palette::of(ui);
+    let mut clicked = None;
+    track(ui, &palette, |ui| {
+        for (option, label) in options {
+            let selected = *option == current;
+            let (fill, stroke) = raised(&palette, selected);
+            let button = egui::Button::new(segment_text(&palette, label.as_ref(), selected, false))
+                .fill(fill)
+                .stroke(stroke)
+                .corner_radius(RADIUS)
+                .min_size(Vec2::new(SEGMENT_MIN_WIDTH, CONTROL_HEIGHT - SPACE_XS));
+            let response = ui.add(button).on_hover_cursor(egui::CursorIcon::PointingHand);
+            if response.clicked() && !selected {
+                clicked = Some(*option);
+            }
+        }
+    });
+    clicked
+}
+
+/// Each step's width in [`steps`], fitted to its strong label and scaled down proportionally
+/// only when the sum exceeds `available`.
+pub(super) fn step_widths<T>(ui: &Ui, steps: &[(T, impl AsRef<str>)], available: f32) -> Vec<f32> {
+    let palette = Palette::of(ui);
+    let mut widths: Vec<f32> = steps
+        .iter()
+        .map(|(_, label)| {
+            let galley = egui::WidgetText::from(segment_text(&palette, label.as_ref(), true, false)).into_galley(
+                ui,
+                Some(egui::TextWrapMode::Extend),
+                f32::INFINITY,
+                egui::TextStyle::Body,
+            );
+            (galley.size().x + SPACE_M * 2.0 + SPACE_XS).max(STEP_MIN_WIDTH)
+        })
+        .collect();
+    let gaps = steps.len().saturating_sub(1) as f32 * SPACE_XXS;
+    let budget = (available - gaps).max(0.0);
+    let sum: f32 = widths.iter().sum();
+    if sum > budget && sum > 0.0 {
+        let scale = budget / sum;
+        for width in &mut widths {
+            *width *= scale;
+        }
+    }
+    widths
+}
+
+/// The same pill showing where a flow is, not a way to jump: `faint` steps do not apply yet.
+pub fn steps<T: Copy + PartialEq>(ui: &mut Ui, current: T, steps: &[(T, impl AsRef<str>)], faint: impl Fn(T) -> bool) {
+    let palette = Palette::of(ui);
+    let available = (ui.available_width() - SPACE_XS).max(0.0);
+    let widths = step_widths(ui, steps, available);
+    track(ui, &palette, |ui| {
+        for ((step, label), width) in steps.iter().zip(widths) {
+            let selected = *step == current;
+            let (fill, stroke) = raised(&palette, selected);
+            let inner_width = (width - SPACE_M * 2.0).max(0.0);
+            egui::Frame::new()
+                .fill(fill)
+                .stroke(stroke)
+                .corner_radius(RADIUS)
+                .inner_margin(egui::Margin::symmetric(SPACE_M as i8, 0))
+                .show(ui, |ui| {
+                    ui.add_sized(
+                        Vec2::new(inner_width, CONTROL_HEIGHT - SPACE_XS),
+                        egui::Label::new(segment_text(&palette, label.as_ref(), selected, faint(*step)))
+                            .selectable(false)
+                            .truncate(),
+                    );
+                });
+        }
+    });
+}
+
+/// The pill segments and steps sit in.
+fn track(ui: &mut Ui, palette: &Palette, add_contents: impl FnOnce(&mut Ui)) {
+    // Under high contrast the track shows its edge too.
+    let edge = if palette.is_high_contrast() { palette.line(palette.border) } else { Stroke::NONE };
+    egui::Frame::new()
+        .fill(palette.muted)
+        .stroke(edge)
+        .corner_radius(CARD_RADIUS)
+        .inner_margin(egui::Margin::same(SPACE_XXS as i8))
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = SPACE_XXS;
+                add_contents(ui);
+            });
+        });
+}
+
+/// The fill and border of a segment: raised when selected, else none.
+fn raised(palette: &Palette, selected: bool) -> (Color32, Stroke) {
+    let edge = if palette.is_high_contrast() { palette.border_strong } else { palette.border };
+    if selected { (palette.surface, palette.line(edge)) } else { (Color32::TRANSPARENT, Stroke::NONE) }
+}
+
+/// A segment's label: strong when selected, fainter when `faint`.
+fn segment_text(palette: &Palette, label: &str, selected: bool, faint_step: bool) -> RichText {
+    let colour = if selected {
+        palette.text
+    } else if faint_step {
+        faint(palette, palette.muted)
+    } else {
+        palette.text_muted
+    };
+    let text = RichText::new(label).color(colour);
+    if selected { text.strong() } else { text }
+}
+
+/// A tab a control's height: `label`, softly filled in the accent while `selected`, with
+/// `count` in a badge after it; outlined under the pointer, or chosen and focused from the
+/// keyboard (a tab that keeps the focus of a click once another is chosen is not outlined).
+pub fn tab(ui: &mut Ui, label: &str, selected: bool, count: Option<usize>) -> Response {
+    let palette = Palette::of(ui);
+    let ink = if selected { palette.accent } else { palette.text_muted };
+    let galley = line(ui, label, BODY_SIZE, ink);
+    let count = count.filter(|count| *count > 0);
+    let badge_room = count.map_or(0.0, |count| badge_width(ui, count) + SPACE_XS);
+    let width = SPACE_M + galley.size().x + badge_room + SPACE_M;
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(width, CONTROL_HEIGHT), Sense::click());
+    response.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Button, true, selected, label));
+    if selected {
+        ui.painter().rect_filled(rect, RADIUS, palette.accent_soft);
+        super::paint_chosen_underline(ui, rect);
+    }
+    if response.has_focus() && selected {
+        crate::look::paint_focus_ring(ui.painter(), rect, &palette);
+    } else if response.hovered() {
+        ui.painter().rect_stroke(rect, RADIUS, palette.line(palette.accent), egui::StrokeKind::Inside);
+    }
+    let text_width = galley.size().x;
+    paint_line(ui, galley, rect.left() + SPACE_M, rect, ink);
+    if let Some(count) = count {
+        badge(ui, rect.left() + SPACE_M + text_width + SPACE_XS, rect.center().y, count);
+    }
+    response.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// A row of [`tab`]s, wrapping when narrow; the tab clicked (never the current one).
+pub fn tab_bar<T: Copy + PartialEq>(ui: &mut Ui, current: T, tabs: &[(T, impl AsRef<str>)]) -> Option<T> {
+    let mut clicked = None;
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = SPACE_XS;
+        for (value, label) in tabs {
+            let selected = *value == current;
+            if tab(ui, label.as_ref(), selected, None).clicked() && !selected {
+                clicked = Some(*value);
+            }
+        }
+    });
+    clicked
+}
+
+/// What an editor tab shows.
+pub struct EditorTab<'a> {
+    /// The file's name.
+    pub name: &'a str,
+    /// The file's icon (the program's).
+    pub icon: ImageSource<'a>,
+    /// The icon's colour, from the program's colour set (a file's kind), made from the palette.
+    pub tint: Color32,
+    /// The tab shown in its pane.
+    pub selected: bool,
+    /// Whether its pane is the one chosen.
+    pub pane_chosen: bool,
+    /// It has changes not saved: a dot where its close button is.
+    pub dirty: bool,
+    /// Changed elsewhere as well as here: its name in the danger colour.
+    pub conflict: bool,
+}
+
+/// What happened to an editor tab.
+pub struct TabResponse {
+    /// The whole tab's: a click shows it, a middle click closes it, a right click is its menu.
+    pub response: Response,
+    /// Its close button was clicked.
+    pub close: bool,
+}
+
+/// An editor tab, a tab strip's height: its icon and name, then a close button that shows
+/// while the tab is shown or under the pointer, or a dot when it has changes not saved; the
+/// tab shown has the page's colour and a line along its top (the accent's while its pane is
+/// chosen).
+pub fn editor_tab(ui: &mut Ui, tab: &EditorTab<'_>) -> TabResponse {
+    let palette = Palette::of(ui);
+    let ink = editor_tab_ink(&palette, tab);
+    let galley = line(ui, tab.name, BODY_SIZE, ink);
+    let width = (SPACE_M + ICON_SIZE + SPACE_S + galley.size().x + SPACE_XS + CONTROL_HEIGHT).max(TAB_MIN_WIDTH);
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(width, TAB_HEIGHT), Sense::click());
+    paint_editor_tab_ground(ui, rect, tab, response.hovered());
+    let x = rect.left() + SPACE_M;
+    let at = Rect::from_center_size(egui::pos2(x + ICON_SIZE / 2.0, rect.center().y), Vec2::splat(ICON_SIZE));
+    icons::paint(ui.painter(), at, tab.icon.clone(), tab.tint);
+    paint_line(ui, galley, x + ICON_SIZE + SPACE_S, rect, ink);
+    let close_rect = Rect::from_center_size(
+        egui::pos2(rect.right() - CONTROL_HEIGHT / 2.0, rect.center().y),
+        Vec2::splat(DISMISS_SIZE),
+    );
+    let over_tab = ui.rect_contains_pointer(rect);
+    let close = ui.interact(close_rect, response.id.with("close"), Sense::click());
+    if close.hovered() {
+        ui.painter().rect_filled(close_rect, RADIUS, palette.veil(0x1F));
+    }
+    let mark = Rect::from_center_size(close_rect.center(), Vec2::splat(ICON_SMALL));
+    if tab.dirty && !close.hovered() {
+        crate::icons::paint(ui.painter(), mark, Icon::Dot, ink);
+    } else if tab.selected || over_tab {
+        crate::icons::paint(ui.painter(), mark, Icon::Close, ink);
+    }
+    response.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Button, true, tab.selected, tab.name));
+    let shown = tab.selected || over_tab || tab.dirty;
+    TabResponse { response, close: shown && close.clicked() }
+}
+
+/// An editor tab's ink: danger on a conflict, the text colour when shown, muted otherwise.
+fn editor_tab_ink(palette: &Palette, tab: &EditorTab<'_>) -> Color32 {
+    if tab.conflict {
+        palette.danger
+    } else if tab.selected {
+        palette.text
+    } else {
+        palette.text_muted
+    }
+}
+
+/// An editor tab's fill, hover veil and borders: the line between tabs, the line under the
+/// tabs not shown, the line over the tab shown.
+fn paint_editor_tab_ground(ui: &Ui, rect: Rect, tab: &EditorTab<'_>, hovered: bool) {
+    let palette = Palette::of(ui);
+    let fill = if tab.selected { palette.page } else { palette.surface };
+    ui.painter().rect_filled(rect, 0.0, fill);
+    if !tab.selected && hovered {
+        ui.painter().rect_filled(rect, 0.0, hover_fill(&palette));
+    }
+    let border = palette.line(palette.border);
+    ui.painter().vline(rect.right() - 0.5, rect.y_range(), border);
+    if tab.selected {
+        let top = if tab.pane_chosen { palette.accent } else { palette.border };
+        ui.painter().hline(rect.x_range(), rect.top() + 0.5, palette.line(top));
+    } else {
+        ui.painter().hline(rect.x_range(), rect.bottom() - 0.5, border);
+    }
+}

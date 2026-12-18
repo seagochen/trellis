@@ -1,0 +1,237 @@
+//! What a program says about what happened: the [`Notice`] a step leaves, floating notices
+//! (toasts) stacked at the window's bottom centre, strips across a page (banners), boxes in a
+//! tone (callouts), sunken boxes of text to copy (wells), a spinner and inline error, warning
+//! and busy text. [`notices`] keeps the window's one notice; [`notifications`] the list of all
+//! said, under a bell.
+
+pub mod notices;
+pub mod notifications;
+
+use std::time::Instant;
+
+use egui::{Frame, RichText, Ui};
+
+pub use crate::look::Tone;
+use crate::look::{
+    BANNER_MARGIN, CARD_RADIUS, FLOOR_BASE, FLOOR_GAP, ICON_SIZE, Palette, RADIUS, TOAST_DOT, TOAST_MAX_WIDTH,
+};
+
+/// A message for the window to show: what was done, or what failed.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Notice {
+    /// What it says.
+    pub text: String,
+    /// Whether something failed.
+    pub error: bool,
+    /// When it was said.
+    pub at: Instant,
+    /// The earlier error this step put right, if any ([`Notice::resolving`]).
+    pub resolves: Option<Instant>,
+}
+
+impl Notice {
+    /// Something done.
+    pub fn info(text: impl Into<String>) -> Self {
+        Self { text: text.into(), error: false, at: Instant::now(), resolves: None }
+    }
+
+    /// Something that failed.
+    pub fn error(text: impl Into<String>) -> Self {
+        Self { text: text.into(), error: true, at: Instant::now(), resolves: None }
+    }
+
+    /// This notice, of a step that put `error` right: it replaces that error, while other errors
+    /// stay ([`notices::NoticeSlot`]).
+    pub fn resolving(mut self, error: &Notice) -> Self {
+        self.resolves = Some(error.at);
+        self
+    }
+
+    /// Its tone: danger for an error, success otherwise.
+    pub fn tone(&self) -> Tone {
+        if self.error { Tone::Danger } else { Tone::Success }
+    }
+
+    /// Whether `other` is the same notice: text, kind and time.
+    pub fn same(&self, other: &Notice) -> bool {
+        self.at == other.at && self.error == other.error && self.text == other.text
+    }
+}
+
+/// The floors of the floating messages at the window's bottom centre, lowest first: each stands
+/// on the ones under it, so none covers another.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Floor {
+    /// A lasting status: what is being copied, a sync's conflicts.
+    Status,
+    /// The window's notice, and the spinner while something loads.
+    Notice,
+    /// A question about the page: changes not yet submitted.
+    Question,
+}
+
+/// Each floor's height when last shown, and in which pass: a floor not shown in the last pass
+/// takes no room.
+type Floors = [Option<(u64, f32)>; 3];
+
+/// Show `add` as the message of `floor` at the window's bottom centre, over the messages of the
+/// floors under it shown now; `interactable` when it has a button or a ×.
+pub fn bottom_message<R>(ctx: &egui::Context, floor: Floor, interactable: bool, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let key = egui::Id::new("trellis-bottom-messages");
+    let pass = ctx.cumulative_pass_nr();
+    let floors: Floors = ctx.data(|data| data.get_temp(key)).unwrap_or_default();
+    let below: f32 = floors[..floor as usize]
+        .iter()
+        .flatten()
+        .filter(|(shown, _)| *shown + 1 >= pass)
+        .map(|(_, height)| height + FLOOR_GAP)
+        .sum();
+    let shown = egui::Area::new(egui::Id::new(("trellis-bottom-message", floor as usize)))
+        .anchor(egui::Align2::CENTER_BOTTOM, egui::vec2(0.0, -(FLOOR_BASE + below)))
+        .order(egui::Order::Foreground)
+        .interactable(interactable)
+        .show(ctx, add);
+    ctx.data_mut(|data| {
+        let floors = data.get_temp_mut_or_default::<Floors>(key);
+        floors[floor as usize] = Some((pass, shown.response.rect.height()));
+    });
+    shown.inner
+}
+
+/// An error message, wrapped; pass `RichText::new(..).small()` for a small one.
+pub fn error_text(ui: &mut Ui, text: impl Into<RichText>) -> egui::Response {
+    let palette = Palette::of(ui);
+    ui.add(egui::Label::new(text.into().color(palette.danger)).wrap())
+}
+
+/// A warning, wrapped: a setting that will not apply, data that may be lost.
+pub fn warning_text(ui: &mut Ui, text: impl Into<RichText>) -> egui::Response {
+    let palette = Palette::of(ui);
+    ui.add(egui::Label::new(text.into().color(palette.warning)).wrap())
+}
+
+/// The spinner of work in progress, an icon's size.
+pub fn spinner(ui: &mut Ui) -> egui::Response {
+    ui.add(egui::Spinner::new().size(ICON_SIZE))
+}
+
+/// Work in progress: a [`spinner`] and what it is doing, in muted text.
+pub fn busy(ui: &mut Ui, text: impl Into<RichText>) {
+    let palette = Palette::of(ui);
+    ui.horizontal(|ui| {
+        spinner(ui);
+        ui.label(text.into().color(palette.text_muted));
+    });
+}
+
+/// The frame of a floating notice: a small card over the page.
+pub fn toast_frame(ui: &Ui) -> Frame {
+    let palette = Palette::of(ui);
+    Frame::new()
+        .fill(palette.surface)
+        .stroke(palette.line(palette.border))
+        .corner_radius(CARD_RADIUS)
+        .shadow(ui.visuals().popup_shadow)
+        .inner_margin(BANNER_MARGIN)
+}
+
+/// A floating notice: a dot in `tone`'s ink, `text`, then `actions` (buttons) and, when
+/// `dismissable`, a ×. True when the × was clicked.
+pub fn toast(ui: &mut Ui, tone: Tone, text: &str, dismissable: bool, actions: impl FnOnce(&mut Ui)) -> bool {
+    toast_detailed(ui, tone, text, None, dismissable, actions)
+}
+
+/// A [`toast`] with a small muted `detail` line under its text (the file being copied), cut to
+/// one line and shown whole on hover.
+pub fn toast_detailed(
+    ui: &mut Ui,
+    tone: Tone,
+    text: &str,
+    detail: Option<&str>,
+    dismissable: bool,
+    actions: impl FnOnce(&mut Ui),
+) -> bool {
+    let palette = Palette::of(ui);
+    let mut dismissed = false;
+    toast_frame(ui).show(ui, |ui| {
+        ui.set_max_width(TOAST_MAX_WIDTH);
+        ui.horizontal(|ui| {
+            let (dot, _) = ui.allocate_exact_size(egui::Vec2::splat(TOAST_DOT), egui::Sense::hover());
+            ui.painter().circle_filled(dot.center(), TOAST_DOT / 2.0, tone.ink(&palette));
+            match detail {
+                None => {
+                    ui.add(egui::Label::new(RichText::new(text).color(palette.text)).wrap());
+                }
+                Some(detail) => {
+                    ui.vertical(|ui| {
+                        ui.add(egui::Label::new(RichText::new(text).color(palette.text)).wrap());
+                        ui.add(egui::Label::new(RichText::new(detail).small().color(palette.text_muted)).truncate())
+                            .on_hover_text(detail);
+                    });
+                }
+            }
+            actions(ui);
+            if dismissable {
+                dismissed = crate::controls::dismiss_button(ui, &crate::words().text("trellis-close"));
+            }
+        });
+    });
+    dismissed
+}
+
+/// A strip across the page or dialog in `tone`'s soft fill: `text` in its ink (pass
+/// `RichText::new(..).strong()` for a strong one; empty for none), then `actions` in the same
+/// wrapped row and, when `dismissable`, a × at the right end. True when the × was clicked.
+pub fn banner(
+    ui: &mut Ui,
+    tone: Tone,
+    text: impl Into<RichText>,
+    actions: impl FnOnce(&mut Ui),
+    dismissable: bool,
+) -> bool {
+    use egui::{Align, Layout};
+    let text = text.into();
+    let palette = Palette::of(ui);
+    let ink = tone.ink(&palette);
+    crate::layout::framed(ui, Frame::new().fill(tone.fill(&palette)).inner_margin(BANNER_MARGIN), |ui| {
+        let line = |ui: &Ui| egui::vec2(ui.available_width(), ui.spacing().interact_size.y);
+        // Reserve the right edge for the × before measuring the rest of the row.
+        let row = |ui: &mut Ui| {
+            ui.allocate_ui_with_layout(line(ui), Layout::left_to_right(Align::Center).with_main_wrap(true), |ui| {
+                if !text.is_empty() {
+                    ui.add(egui::Label::new(text.color(ink)).wrap());
+                }
+                actions(ui);
+            });
+        };
+        if dismissable {
+            ui.allocate_ui_with_layout(line(ui), Layout::right_to_left(Align::Center), |ui| {
+                let clicked = crate::controls::dismiss_button(ui, &crate::words().text("trellis-close"));
+                row(ui);
+                clicked
+            })
+            .inner
+        } else {
+            row(ui);
+            false
+        }
+    })
+}
+
+/// A full-width box in `tone`'s soft fill around `add_contents`: a warning before a step, a
+/// conflict to answer, a tip.
+pub fn callout<R>(ui: &mut Ui, tone: Tone, add_contents: impl FnOnce(&mut Ui) -> R) -> R {
+    let palette = Palette::of(ui);
+    let frame = Frame::new().fill(tone.fill(&palette)).corner_radius(RADIUS).inner_margin(BANNER_MARGIN);
+    crate::layout::framed(ui, frame, add_contents)
+}
+
+/// A full-width sunken box for text people read or copy as is: JSON, a command, a fingerprint.
+pub fn well<R>(ui: &mut Ui, add_contents: impl FnOnce(&mut Ui) -> R) -> R {
+    let palette = Palette::of(ui);
+    let frame = Frame::new().fill(palette.muted).corner_radius(RADIUS).inner_margin(BANNER_MARGIN);
+    crate::layout::framed(ui, frame, add_contents)
+}
+
+#[cfg(test)]
+mod tests;

@@ -1,19 +1,30 @@
 [workspace]
 resolver = "3"
-members = ["crates/trellis", "crates/trellis-i18n", "crates/trellis-fonts", "crates/trellis-winframe", "crates/trellis-egui"]
+members = ["crates/trellis", "crates/trellis-i18n", "crates/trellis-fonts", "crates/trellis-winframe", "crates/trellis-egui", "crates/trellis-markdown", "crates/trellis-files", "crates/trellis-chart", "crates/trellis-annotate", "examples/gallery"]
 
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.100"
 publish = false
+license = "PolyForm-Small-Business-1.0.0"
 
 [workspace.dependencies]
 egui = "0.36"
+unicode-segmentation = "1"
+trellis = { path = "crates/trellis" }
 trellis-i18n = { path = "crates/trellis-i18n" }
 trellis-fonts = { path = "crates/trellis-fonts" }
 trellis-winframe = { path = "crates/trellis-winframe" }
 trellis-egui = { path = "crates/trellis-egui" }
+trellis-markdown = { path = "crates/trellis-markdown" }
+trellis-files = { path = "crates/trellis-files" }
+trellis-chart = { path = "crates/trellis-chart" }
+trellis-annotate = { path = "crates/trellis-annotate" }
+pulldown-cmark = { version = "0.13", default-features = false }
+# Without rfd's "wayland" (only for parenting a dialog, never used here) no system libwayland is
+# needed to build, so Linux is checked from any system.
+rfd = { version = "0.17", default-features = false, features = ["xdg-portal"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

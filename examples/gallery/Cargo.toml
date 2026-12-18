@@ -1,0 +1,19 @@
+[package]
+name = "trellis-gallery"
+description = "Every Trellis part in one window, in both themes and every language, and the same pages rendered to PNG files without a window"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+trellis = { workspace = true, features = ["egui", "i18n", "fonts", "winframe", "markdown", "files", "chart", "annotate", "live-wgpu"] }
+egui.workspace = true
+eframe = { version = "0.36", default-features = false, features = ["default_fonts", "wgpu", "x11", "wayland", "accesskit"] }
+egui_extras = { version = "0.36", default-features = false, features = ["svg"] }
+egui_kittest = { version = "0.36", features = ["wgpu"] }
+image = { version = "0.25", default-features = false, features = ["png"] }

@@ -1,0 +1,182 @@
+//! Small status tags, tinted with what they tag (a class's colour, a state's ink): whole,
+//! cut to a width with the rest on hover, or wrapped inside a width.
+use std::sync::Arc;
+
+use crate::look::{Palette, RADIUS_SMALL, TAG_MARGIN as MARGIN};
+use egui::{Color32, Galley, ImageSource, Rect, Response, Sense, Ui, Vec2};
+
+/// Corner radius of a chip.
+pub const CHIP_RADIUS: u8 = RADIUS_SMALL;
+/// Total horizontal padding.
+pub const CHIP_PAD_X: f32 = 2.0 * MARGIN.left as f32;
+/// Total vertical padding.
+pub const CHIP_PAD_Y: f32 = 2.0 * MARGIN.top as f32;
+/// Leading icon side.
+pub const CHIP_ICON_SIZE: f32 = 11.0;
+/// Space between the icon and the caption.
+pub const CHIP_ICON_GAP: f32 = 3.0;
+
+/// The tinted background fill of a chip in `colour`, tuned for the active theme.
+pub fn chip_fill(ui: &Ui, colour: Color32) -> Color32 {
+    Palette::of(ui).tint(colour)
+}
+
+/// The frame of a small tag filled with `fill`: a [`chip`], a key cap.
+pub fn tag_frame(fill: Color32) -> egui::Frame {
+    egui::Frame::new().fill(fill).corner_radius(CHIP_RADIUS).inner_margin(MARGIN)
+}
+
+/// A small rounded tag, tinted with `colour`, with `icon` before its text: as tall as its
+/// caption wherever it sits (a title bar's row included), never broken over lines (in a
+/// narrow row it goes to the next one whole), read out as its text.
+pub fn chip(ui: &mut Ui, text: impl Into<String>, colour: Color32, icon: Option<ImageSource<'_>>) -> Response {
+    let text = text.into();
+    let font = egui::TextStyle::Small.resolve(ui.style());
+    let galley = ui.painter().layout_no_wrap(text.clone(), font, colour);
+    let response = paint_bounded(ui, galley, colour, icon, f32::INFINITY);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, ui.is_enabled(), &text));
+    response
+}
+
+/// A [`chip`] bounded to `max_width`, its caption cut short with an ellipsis and shown whole on
+/// hover when it does not fit.
+pub fn chip_fitted(
+    ui: &mut Ui,
+    text: impl Into<String>,
+    colour: Color32,
+    icon: Option<ImageSource<'_>>,
+    max_width: f32,
+) -> Response {
+    let text = text.into();
+    let max_width = max_width.max(0.0);
+    let font = egui::TextStyle::Small.resolve(ui.style());
+    let natural = ui.painter().layout_no_wrap(text.clone(), font.clone(), colour);
+    let max_text = (max_width - CHIP_PAD_X - icon_space(icon.is_some())).max(0.0);
+    let truncated = natural.size().x > max_text + 0.5;
+    let galley = if truncated {
+        let mut job = egui::text::LayoutJob::single_section(text.clone(), egui::TextFormat::simple(font, colour));
+        job.wrap = egui::text::TextWrapping::truncate_at_width(max_text);
+        ui.painter().layout_job(job)
+    } else {
+        natural
+    };
+    let response = paint_bounded(ui, galley, colour, icon, max_width);
+    if truncated { response.on_hover_text(text) } else { response }
+}
+
+/// A [`chip`] whose caption wraps inside `max_width`, so a long one is never clipped at a
+/// narrow container's edge.
+pub fn chip_wrapped(
+    ui: &mut Ui,
+    text: impl Into<String>,
+    colour: Color32,
+    icon: Option<ImageSource<'_>>,
+    max_width: f32,
+) -> Response {
+    let max_width = max_width.max(0.0);
+    let font = egui::TextStyle::Small.resolve(ui.style());
+    let text_width = (max_width - CHIP_PAD_X - icon_space(icon.is_some())).max(0.0);
+    let job = egui::text::LayoutJob::simple(text.into(), font, colour, text_width);
+    let galley = ui.painter().layout_job(job);
+    paint_bounded(ui, galley, colour, icon, max_width)
+}
+
+/// The width a leading icon and its gap take.
+fn icon_space(icon: bool) -> f32 {
+    if icon { CHIP_ICON_SIZE + CHIP_ICON_GAP } else { 0.0 }
+}
+
+/// Allocate and paint a chip at most `max_width` wide holding `galley` after `icon`.
+fn paint_bounded(
+    ui: &mut Ui,
+    galley: Arc<Galley>,
+    colour: Color32,
+    icon: Option<ImageSource<'_>>,
+    max_width: f32,
+) -> Response {
+    let space = icon_space(icon.is_some());
+    let min_height = if icon.is_some() { CHIP_ICON_SIZE } else { 0.0 };
+    let size =
+        Vec2::new((CHIP_PAD_X + space + galley.size().x).min(max_width), galley.size().y.max(min_height) + CHIP_PAD_Y);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
+    let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
+    painter.rect_filled(rect, f32::from(CHIP_RADIUS), chip_fill(ui, colour));
+    let mut text_left = rect.left() + CHIP_PAD_X / 2.0;
+    if let Some(icon) = icon {
+        let at = egui::pos2(text_left + CHIP_ICON_SIZE / 2.0, rect.center().y);
+        crate::icons::paint(ui.painter(), Rect::from_center_size(at, Vec2::splat(CHIP_ICON_SIZE)), icon, colour);
+        text_left += space;
+    }
+    let text_top = rect.center().y - galley.size().y / 2.0;
+    painter.galley(egui::pos2(text_left, text_top), galley, colour);
+    response
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn icon() -> ImageSource<'static> {
+        ImageSource::Texture(egui::load::SizedTexture::new(egui::TextureId::default(), [CHIP_ICON_SIZE; 2]))
+    }
+
+    #[test]
+    fn bounded_chips_keep_to_their_width_and_wrap_or_cut_their_caption() {
+        for theme in crate::testing::variants() {
+            let ctx = theme.ctx();
+            crate::testing::frame_ctx(&ctx, Vec::new(), |ui| {
+                let long = "A caption far too long for the narrow column it sits in";
+                let fitted = chip_fitted(ui, long, Color32::RED, Some(icon()), 80.0);
+                assert!(fitted.rect.width() <= 80.0 + 0.5);
+                let one_line = fitted.rect.height();
+                let wrapped = chip_wrapped(ui, long, Color32::RED, None, 80.0);
+                assert!(wrapped.rect.width() <= 80.0 + 0.5);
+                assert!(wrapped.rect.height() > one_line, "wrapped over lines");
+                let short = chip_fitted(ui, "ok", Color32::RED, None, 80.0);
+                assert!(short.rect.width() < 80.0, "a short one keeps its size");
+                let frame = tag_frame(chip_fill(ui, Color32::RED));
+                assert_eq!(frame.inner_margin, MARGIN);
+            });
+        }
+    }
+
+    /// A chip is as tall as a bounded chip with the same caption, whatever the row's controls'
+    /// height, and centred on that row, in both themes.
+    #[test]
+    fn a_chip_is_as_tall_as_its_caption_not_a_control() {
+        for theme in crate::testing::variants() {
+            let dark = theme.dark;
+            let ctx = theme.ctx();
+            crate::testing::frame_ctx(&ctx, Vec::new(), |ui| {
+                let plain = chip(ui, "Object detection", Color32::RED, None);
+                let bounded = chip_fitted(ui, "Object detection", Color32::RED, None, 400.0);
+                assert!((plain.rect.height() - bounded.rect.height()).abs() < 0.5, "{plain:?} / {bounded:?}");
+                assert!(plain.rect.height() < crate::look::CONTROL_HEIGHT, "dark {dark}: {:?}", plain.rect);
+                // Centred on a row of controls, as in a title bar.
+                ui.horizontal(|ui| {
+                    let control = crate::controls::secondary_button(ui, "Name");
+                    let tag = chip(ui, "Object detection", Color32::RED, None);
+                    assert!((control.rect.center().y - tag.rect.center().y).abs() < 0.5, "{control:?} / {tag:?}");
+                });
+            });
+        }
+    }
+
+    #[test]
+    fn theme_tint_and_icon_spacing_match_bounded_chips() {
+        let ctx = egui::Context::default();
+        let mut output = ctx.run_ui(Default::default(), |ui| {
+            for (dark, opacity) in [(true, 0.28), (false, 0.14)] {
+                ui.visuals_mut().dark_mode = dark;
+                let ink = Color32::WHITE;
+                assert_eq!(chip_fill(ui, ink), ink.gamma_multiply(opacity));
+                ui.horizontal(|ui| {
+                    let plain = chip(ui, "A", ink, None);
+                    let with_icon = chip(ui, "A", ink, Some(icon()));
+                    assert!((with_icon.rect.width() - plain.rect.width() - CHIP_ICON_SIZE - CHIP_ICON_GAP).abs() < 0.5);
+                });
+            }
+        });
+        output.textures_delta.clear();
+    }
+}

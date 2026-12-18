@@ -1,4 +1,4 @@
-//! The system's fonts installed in an egui context (homology#68, Crescent's `fonts::install`): what
+//! The system's fonts installed in an egui context: what
 //! `trellis_fonts::resolve` finds, the system's interface and code fonts before egui's when
 //! the program asks for them, then the CJK fonts, each moved onto its family's baseline and
 //! placed before egui's symbol font.

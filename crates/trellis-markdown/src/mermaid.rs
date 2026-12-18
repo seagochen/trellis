@@ -1,0 +1,475 @@
+//! Mermaid flowcharts, the kind notes draw: `flowchart` or `graph`
+//! with a direction (`LR`, `RL`, `TD`, `TB`, `BT`), nodes as `id`,
+//! `id[text]`, `id(text)`, `id([text])`, `id((text))` or `id{text}`, and
+//! links `-->`, `---`, `-.->`, `==>` (with `|text|` or `-- text -->` on
+//! them), chained (`a --> b --> c`) or `;`-separated. Laid out in layers by
+//! the longest path to each node and painted with egui: no JavaScript.
+//! Another kind of diagram, or a flowchart it cannot read, is `None`, and
+//! its source is shown instead.
+
+use egui::{FontId, Pos2, Rect, Sense, Stroke, Ui, Vec2};
+use trellis_egui::look::{LABEL_SIZE, Palette, RADIUS_SMALL, SMALL_SIZE};
+
+/// A node's outline.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Shape {
+    Box,
+    Round,
+    Circle,
+    Diamond,
+}
+
+/// What a node's text and outline are, when its statement gives them.
+type Given = Option<(String, Shape)>;
+/// A link read: whether it has an arrow, whether it is dotted, its text.
+type LinkKind = (bool, bool, Option<String>);
+
+/// A node as the chart names it.
+#[derive(Clone, Debug, PartialEq)]
+struct Node {
+    id: String,
+    text: String,
+    shape: Shape,
+}
+
+/// A link: from, to, its text, and whether it has an arrow.
+#[derive(Clone, Debug, PartialEq)]
+struct Link {
+    from: usize,
+    to: usize,
+    text: Option<String>,
+    arrow: bool,
+    dotted: bool,
+}
+
+/// A parsed flowchart.
+#[derive(Debug, Default, PartialEq)]
+struct Chart {
+    /// Down (`TD`/`TB`) or across (`LR`); `reversed` for `RL` and `BT`.
+    down: bool,
+    reversed: bool,
+    nodes: Vec<Node>,
+    links: Vec<Link>,
+}
+
+impl Chart {
+    /// The index of node `id`, made with `text` and `shape` when new, or
+    /// given them when it is named again with them.
+    fn node(&mut self, id: &str, text: Given) -> usize {
+        if let Some(index) = self.nodes.iter().position(|node| node.id == id) {
+            if let Some((text, shape)) = text {
+                self.nodes[index].text = text;
+                self.nodes[index].shape = shape;
+            }
+            return index;
+        }
+        let (text, shape) = text.unwrap_or_else(|| (id.to_string(), Shape::Box));
+        self.nodes.push(Node { id: id.to_string(), text, shape });
+        self.nodes.len() - 1
+    }
+}
+
+/// `source` read as a flowchart, or `None` for another diagram.
+fn parse(source: &str) -> Option<Chart> {
+    let mut statements = source
+        .lines()
+        .flat_map(|line| line.split(';'))
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with("%%"));
+    let header = statements.next()?;
+    let mut words = header.split_whitespace();
+    if !matches!(words.next()?, "flowchart" | "graph") {
+        return None;
+    }
+    let direction = words.next().unwrap_or("TD");
+    let mut chart = Chart {
+        down: matches!(direction, "TD" | "TB" | "BT"),
+        reversed: matches!(direction, "RL" | "BT"),
+        ..Chart::default()
+    };
+    for statement in statements {
+        let first = statement.split_whitespace().next().unwrap_or("");
+        if matches!(first, "subgraph" | "end" | "classDef" | "class" | "style" | "linkStyle" | "click" | "direction") {
+            continue;
+        }
+        read_statement(&mut chart, statement)?;
+    }
+    (!chart.nodes.is_empty()).then_some(chart)
+}
+
+/// One statement: a node, or nodes chained by links.
+fn read_statement(chart: &mut Chart, statement: &str) -> Option<()> {
+    let (id, text, mut rest) = read_node(statement)?;
+    let mut previous = chart.node(&id, text);
+    loop {
+        rest = rest.trim_start();
+        if rest.is_empty() {
+            return Some(());
+        }
+        let ((arrow, dotted, label), after) = read_link(rest)?;
+        let (id, text, after) = read_node(after)?;
+        let index = chart.node(&id, text);
+        chart.links.push(Link { from: previous, to: index, text: label, arrow, dotted });
+        previous = index;
+        rest = after;
+    }
+}
+
+/// A node at the start of `text`: its id, its text and shape when given,
+/// and what follows.
+fn read_node(text: &str) -> Option<(String, Given, &str)> {
+    let text = text.trim_start();
+    let end = text.find(|c: char| !(c.is_alphanumeric() || c == '_')).unwrap_or(text.len());
+    if end == 0 {
+        return None;
+    }
+    let (id, rest) = text.split_at(end);
+    for (open, close, shape) in [
+        ("((", "))", Shape::Circle),
+        ("([", "])", Shape::Round),
+        ("[", "]", Shape::Box),
+        ("(", ")", Shape::Round),
+        ("{", "}", Shape::Diamond),
+    ] {
+        if let Some(inside) = rest.strip_prefix(open) {
+            let close_at = inside.find(close)?;
+            let label = inside[..close_at].trim().trim_matches('"').to_string();
+            return Some((id.to_string(), Some((label, shape)), &inside[close_at + close.len()..]));
+        }
+    }
+    Some((id.to_string(), None, rest))
+}
+
+/// A link at the start of `text`: (arrow, dotted, its text), and what follows.
+fn read_link(text: &str) -> Option<(LinkKind, &str)> {
+    let text = text.trim_start();
+    // `-- text -->` / `== text ==>` / `-. text .->`
+    for (open, closes) in [("--", ["-->", "---"]), ("==", ["==>", "==="]), ("-.", [".->", ".-"])] {
+        if let Some(rest) = text.strip_prefix(open)
+            && !rest.starts_with(['-', '>', '=', '.'])
+        {
+            for close in closes {
+                if let Some(at) = rest.find(close) {
+                    let label = rest[..at].trim().to_string();
+                    let arrow = close.ends_with('>');
+                    return Some(((arrow, open == "-.", Some(label)), &rest[at + close.len()..]));
+                }
+            }
+        }
+    }
+    let operators = ["-.->", "-.-", "==>", "===", "-->", "---"];
+    let operator = operators.iter().find(|operator| text.starts_with(**operator))?;
+    let mut rest = &text[operator.len()..];
+    let mut label = None;
+    if let Some(inside) = rest.trim_start().strip_prefix('|') {
+        let close = inside.find('|')?;
+        label = Some(inside[..close].trim().to_string());
+        rest = &inside[close + 1..];
+    }
+    Some(((operator.ends_with('>'), operator.starts_with("-."), label), rest))
+}
+
+/// Each node's layer: the longest chain of links into it, the links that
+/// close a cycle (back to a node on the way to them) left out.
+fn layers(chart: &Chart) -> Vec<usize> {
+    let count = chart.nodes.len();
+    // The links that close a cycle, found walking from each node in order.
+    let mut back = vec![false; chart.links.len()];
+    let mut state = vec![0u8; count]; // 0 not seen, 1 on the way, 2 done
+    for start in 0..count {
+        if state[start] != 0 {
+            continue;
+        }
+        let mut stack: Vec<(usize, usize)> = vec![(start, 0)];
+        state[start] = 1;
+        while let Some((node, next)) = stack.pop() {
+            let outgoing: Vec<usize> = (0..chart.links.len()).filter(|&link| chart.links[link].from == node).collect();
+            if let Some(&link) = outgoing.get(next) {
+                stack.push((node, next + 1));
+                let to = chart.links[link].to;
+                match state[to] {
+                    0 => {
+                        state[to] = 1;
+                        stack.push((to, 0));
+                    }
+                    1 => back[link] = true,
+                    _ => {}
+                }
+            } else {
+                state[node] = 2;
+            }
+        }
+    }
+    let mut layer = vec![0; count];
+    for _ in 0..count {
+        let mut changed = false;
+        for (index, link) in chart.links.iter().enumerate() {
+            if !back[index] && link.from != link.to && layer[link.to] < layer[link.from] + 1 {
+                layer[link.to] = layer[link.from] + 1;
+                changed = true;
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+    layer
+}
+
+/// The layers laid out: each one's nodes in the order they were named,
+/// its thickness along the chart and breadth across it, and the room the
+/// whole takes.
+struct Arrangement {
+    members: Vec<Vec<usize>>,
+    thickness: Vec<f32>,
+    breadth: Vec<f32>,
+    /// The broadest layer's breadth.
+    widest: f32,
+    /// The layers' extent along the chart, gaps included.
+    along: f32,
+    /// Room beside the layers for the links that bend around nodes.
+    margin: f32,
+}
+
+/// The gap between layers, and between nodes in a layer.
+const GAPS: (f32, f32) = (48.0, 16.0);
+
+/// How far a link bends out for each layer it passes over.
+const BEND: f32 = 26.0;
+
+/// Mermaid `source` drawn as a widget, or `None` when it is not a
+/// flowchart this reads.
+pub fn show(ui: &mut Ui, source: &str) -> Option<egui::Response> {
+    let chart = parse(source)?;
+    let palette = &Palette::of(ui);
+    let layer = layers(&chart);
+    let font = FontId::proportional(SMALL_SIZE);
+    let galleys: Vec<_> = chart
+        .nodes
+        .iter()
+        .map(|node| ui.fonts_mut(|fonts| fonts.layout_no_wrap(node.text.clone(), font.clone(), palette.text)))
+        .collect();
+    let sizes: Vec<Vec2> = chart
+        .nodes
+        .iter()
+        .zip(&galleys)
+        .map(|(node, galley)| {
+            let pad = if node.shape == Shape::Diamond { egui::vec2(28.0, 18.0) } else { egui::vec2(20.0, 12.0) };
+            galley.size() + pad
+        })
+        .collect();
+    let arrangement = arrange(&chart, &layer, &sizes);
+    let total = if chart.down {
+        egui::vec2(arrangement.widest + 2.0 * arrangement.margin, arrangement.along + 8.0)
+    } else {
+        egui::vec2(arrangement.along + 8.0, arrangement.widest + 2.0 * arrangement.margin)
+    };
+    let (rect, response) = ui.allocate_exact_size(total, Sense::hover());
+    let centres = centres(&chart, &arrangement, &sizes, rect);
+    let painter = ui.painter_at(rect);
+    for link in &chart.links {
+        link_ui(ui, &painter, link, &layer, &centres, &sizes, palette);
+    }
+    let fill = palette.accent_soft;
+    let border = palette.line(palette.accent);
+    for (index, node) in chart.nodes.iter().enumerate() {
+        node_ui(&painter, node.shape, Rect::from_center_size(centres[index], sizes[index]), fill, border);
+        let galley = galleys[index].clone();
+        painter.galley(centres[index] - galley.size() / 2.0, galley, palette.text);
+    }
+    Some(response)
+}
+
+/// The layers of `chart` (each node's `layer`, its `sizes`) laid out.
+fn arrange(chart: &Chart, layer: &[usize], sizes: &[Vec2]) -> Arrangement {
+    let count = layer.iter().max().map_or(0, |deepest| deepest + 1);
+    let mut members: Vec<Vec<usize>> = vec![Vec::new(); count];
+    for (index, &at) in layer.iter().enumerate() {
+        members[at].push(index);
+    }
+    let (gap_layers, gap_nodes) = GAPS;
+    let thickness: Vec<f32> = members
+        .iter()
+        .map(|nodes| nodes.iter().map(|&n| if chart.down { sizes[n].y } else { sizes[n].x }).fold(0.0, f32::max))
+        .collect();
+    let breadth: Vec<f32> = members
+        .iter()
+        .map(|nodes| {
+            nodes.iter().map(|&n| if chart.down { sizes[n].x } else { sizes[n].y }).sum::<f32>()
+                + gap_nodes * nodes.len().saturating_sub(1) as f32
+        })
+        .collect();
+    let widest = breadth.iter().copied().fold(0.0, f32::max);
+    let along: f32 = thickness.iter().sum::<f32>() + gap_layers * count.saturating_sub(1) as f32;
+    let longest = chart.links.iter().map(|link| layer[link.to].abs_diff(layer[link.from])).max().unwrap_or(0);
+    let margin = 2.0 * BEND * longest.saturating_sub(1) as f32 + 4.0;
+    Arrangement { members, thickness, breadth, widest, along, margin }
+}
+
+/// Each node's centre, the chart drawn in `rect`.
+fn centres(chart: &Chart, arrangement: &Arrangement, sizes: &[Vec2], rect: Rect) -> Vec<Pos2> {
+    let (gap_layers, gap_nodes) = GAPS;
+    let Arrangement { members, thickness, breadth, widest, along, margin } = arrangement;
+    let mut centres = vec![Pos2::ZERO; chart.nodes.len()];
+    let mut offset = 4.0;
+    for (at, nodes) in members.iter().enumerate() {
+        let layer_at = if chart.reversed { along - offset - thickness[at] } else { offset } + thickness[at] / 2.0;
+        let mut across = margin + (widest - breadth[at]) / 2.0;
+        for &n in nodes {
+            let extent = if chart.down { sizes[n].x } else { sizes[n].y };
+            let centre_across = across + extent / 2.0;
+            centres[n] = if chart.down {
+                rect.min + egui::vec2(centre_across, layer_at + 4.0)
+            } else {
+                rect.min + egui::vec2(layer_at + 4.0, centre_across)
+            };
+            across += extent + gap_nodes;
+        }
+        offset += thickness[at] + gap_layers;
+    }
+    centres
+}
+
+/// One link painted: its line (bent around the nodes between when it
+/// passes over more than one layer), its arrowhead and its text.
+fn link_ui(
+    ui: &Ui,
+    painter: &egui::Painter,
+    link: &Link,
+    layer: &[usize],
+    centres: &[Pos2],
+    sizes: &[Vec2],
+    palette: &Palette,
+) {
+    let line = Stroke::new(1.3, palette.text_muted);
+    let (from, to) = (centres[link.from], centres[link.to]);
+    let span = layer[link.to].abs_diff(layer[link.from]);
+    let bend = if span > 1 { BEND * (span - 1) as f32 } else { 0.0 };
+    let side = (to - from).normalized().rot90() * bend;
+    let start = edge_point(from, to + side, sizes[link.from]);
+    let end = edge_point(to, from + side, sizes[link.to]);
+    let control = start + (end - start) / 2.0 + side * 2.0;
+    let points: Vec<Pos2> = if bend > 0.0 {
+        (0..=16)
+            .map(|step| {
+                let t = step as f32 / 16.0;
+                let a = start.lerp(control, t);
+                a.lerp(control.lerp(end, t), t)
+            })
+            .collect()
+    } else {
+        vec![start, end]
+    };
+    if link.dotted {
+        painter.add(egui::Shape::dashed_line(&points, line, 5.0, 4.0));
+    } else {
+        painter.add(egui::Shape::line(points.clone(), line));
+    }
+    if link.arrow {
+        let before_end = points[points.len().saturating_sub(2)];
+        let direction = (end - before_end).normalized();
+        let side = egui::vec2(-direction.y, direction.x);
+        let tip = [end, end - direction * 8.0 + side * 4.0, end - direction * 8.0 - side * 4.0];
+        painter.add(egui::Shape::convex_polygon(tip.to_vec(), palette.text_muted, Stroke::NONE));
+    }
+    if let Some(text) = link.text.as_deref().filter(|text| !text.is_empty()) {
+        let galley = ui.fonts_mut(|fonts| {
+            fonts.layout_no_wrap(text.to_string(), FontId::proportional(LABEL_SIZE), palette.text_muted)
+        });
+        let middle =
+            if bend > 0.0 { points[points.len() / 2] } else { start + (end - start) / 2.0 } - galley.size() / 2.0;
+        painter.rect_filled(Rect::from_min_size(middle, galley.size()).expand(2.0), RADIUS_SMALL, palette.page);
+        painter.galley(middle, galley, palette.text_muted);
+    }
+}
+
+/// A node's outline of `shape` painted in `rect`.
+fn node_ui(painter: &egui::Painter, shape: Shape, rect: Rect, fill: egui::Color32, border: Stroke) {
+    match shape {
+        Shape::Box => {
+            painter.rect(rect, RADIUS_SMALL, fill, border, egui::StrokeKind::Inside);
+        }
+        Shape::Round => {
+            painter.rect(rect, rect.height() / 2.0, fill, border, egui::StrokeKind::Inside);
+        }
+        Shape::Circle => {
+            painter.circle(rect.center(), rect.size().max_elem() / 2.0, fill, border);
+        }
+        Shape::Diamond => {
+            let c = rect.center();
+            let points = vec![
+                egui::pos2(c.x, rect.top()),
+                egui::pos2(rect.right(), c.y),
+                egui::pos2(c.x, rect.bottom()),
+                egui::pos2(rect.left(), c.y),
+            ];
+            painter.add(egui::Shape::convex_polygon(points, fill, border));
+        }
+    }
+}
+
+/// Where the line from `centre` towards `other` leaves a node of `size`.
+fn edge_point(centre: Pos2, other: Pos2, size: Vec2) -> Pos2 {
+    let towards = other - centre;
+    if towards.length() < 0.001 {
+        return centre;
+    }
+    let half = size / 2.0;
+    let scale = (half.x / towards.x.abs().max(0.001)).min(half.y / towards.y.abs().max(0.001));
+    centre + towards * scale.min(1.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nodes_links_and_their_texts_are_read() {
+        let chart =
+            parse("flowchart LR\n  A[开始] --> B(模型) -->|训练| C{好吗?}\n  C -.-> A\n  C -- 是 --> D((完))").unwrap();
+        let texts: Vec<&str> = chart.nodes.iter().map(|node| node.text.as_str()).collect();
+        assert_eq!(texts, ["开始", "模型", "好吗?", "完"]);
+        assert_eq!(chart.nodes[2].shape, Shape::Diamond);
+        let links: Vec<(usize, usize, Option<&str>, bool)> =
+            chart.links.iter().map(|link| (link.from, link.to, link.text.as_deref(), link.dotted)).collect();
+        assert_eq!(
+            links,
+            [(0, 1, None, false), (1, 2, Some("训练"), false), (2, 0, None, true), (2, 3, Some("是"), false)]
+        );
+        assert!(!chart.down);
+        // The cycle back to A does not push the layers on forever.
+        assert_eq!(layers(&chart), [0, 1, 2, 3]);
+    }
+
+    #[test]
+    fn other_diagrams_and_nonsense_are_not_drawn() {
+        assert!(parse("sequenceDiagram\nA->>B: hi").is_none());
+        assert!(parse("").is_none());
+        assert!(parse("graph TD\n  A --> ").is_none());
+        assert!(parse("graph TD; a;b").is_some_and(|chart| chart.down && chart.nodes.len() == 2));
+    }
+}
+
+#[cfg(test)]
+mod drawn {
+    #[test]
+    fn a_flowchart_is_drawn_in_either_theme_and_another_diagram_is_not() {
+        for dark in [false, true] {
+            let ctx = egui::Context::default();
+            trellis_egui::look::install(&ctx);
+            ctx.set_theme(if dark { egui::Theme::Dark } else { egui::Theme::Light });
+            let mut drawn = Vec::new();
+            ctx.run_ui(egui::RawInput::default(), |ui| {
+                drawn.push(super::show(ui, "graph TD\n A[a] --> B((b)) --> C{c}\n A -.-> C\n C -- no --> A"));
+                drawn.push(super::show(ui, "flowchart RL\n x(x) ==> y([y])"));
+                drawn.push(super::show(ui, "pie\n \"a\": 1"));
+            })
+            .textures_delta
+            .clear();
+            let down = drawn[0].as_ref().map(|response| response.rect.size());
+            assert!(down.is_some_and(|size| size.y > size.x), "{down:?}");
+            assert!(drawn[1].is_some());
+            assert!(drawn[2].is_none());
+        }
+    }
+}

@@ -1,0 +1,127 @@
+//! A board of columns of cards dragged between them, and a progress track.
+
+use egui::{Response, RichText, Ui, UiBuilder};
+
+use crate::look::{
+    CARD_RADIUS, KANBAN_COLUMN_MIN_WIDTH, KANBAN_MIN_HEIGHT, PROGRESS_HEIGHT, Palette, SPACE_M, SPACE_S, SPACE_XL,
+    SPACE_XS,
+};
+
+/// One column of a board: its title, its cards' items, and what an empty one says.
+pub struct Column<T> {
+    /// The column's title, shown with its count.
+    pub title: String,
+    /// One card per item.
+    pub items: Vec<T>,
+    /// What an empty column says.
+    pub empty: String,
+}
+
+/// A board: `columns` side by side, each its title and count over a drop zone whose cards
+/// (`card`, one per item) scroll on their own; `salt` keeps the columns' scroll positions.
+/// What was dropped this frame (a card's payload, see [`kanban_card`]) and the column it was
+/// dropped on.
+pub fn kanban<T: Clone + Send + Sync + 'static>(
+    ui: &mut Ui,
+    salt: &str,
+    columns: &[Column<T>],
+    mut card: impl FnMut(&mut Ui, &T),
+) -> Option<(T, usize)> {
+    let mut dropped = None;
+    let count = columns.len().max(1) as f32;
+    let width = ((ui.available_width() - SPACE_M * (count - 1.0)) / count).max(KANBAN_COLUMN_MIN_WIDTH);
+    let height = ui.available_height().max(KANBAN_MIN_HEIGHT);
+    let margin = SPACE_S;
+    // Below the column's title row.
+    let body = height - (2.0 * SPACE_XL - SPACE_S);
+    ui.horizontal_top(|ui| {
+        for (index, column) in columns.iter().enumerate() {
+            ui.vertical(|ui| {
+                ui.set_width(width);
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(&column.title).strong());
+                    ui.label(RichText::new(column.items.len().to_string()).weak());
+                });
+                let frame = egui::Frame::new()
+                    .fill(Palette::of(ui).muted)
+                    .corner_radius(CARD_RADIUS)
+                    .inner_margin(margin as i8);
+                let (_, payload) = ui.dnd_drop_zone::<T, ()>(frame, |ui| {
+                    ui.set_width(width - 2.0 * margin);
+                    ui.set_min_height(body);
+                    column_cards(ui, (salt, index), column, body, &mut card);
+                });
+                if let Some(item) = payload {
+                    dropped = Some(((*item).clone(), index));
+                }
+            });
+        }
+    });
+    dropped
+}
+
+/// A column's cards in their own scroll area `height` tall, or what an empty one says.
+fn column_cards<T>(
+    ui: &mut Ui,
+    salt: impl egui::AsIdSalt,
+    column: &Column<T>,
+    height: f32,
+    card: &mut impl FnMut(&mut Ui, &T),
+) {
+    egui::ScrollArea::vertical().id_salt(salt).auto_shrink([false, false]).max_height(height).show(ui, |ui| {
+        if column.items.is_empty() {
+            crate::text::note(ui, &column.empty);
+        }
+        for item in &column.items {
+            card(ui, item);
+            ui.add_space(SPACE_XS);
+        }
+    });
+}
+
+/// A board's card around `contents`, its text taking no pointer so a click or drag anywhere
+/// on it reaches the card (its buttons stay on top). `draggable`, it carries `payload` to
+/// another column; then its response, for the page's own extras (a context menu).
+pub fn kanban_card<T: Clone + Send + Sync + 'static>(
+    ui: &mut Ui,
+    payload: &T,
+    draggable: bool,
+    contents: impl FnOnce(&mut Ui),
+) -> Option<Response> {
+    let sense = if draggable { egui::Sense::click_and_drag() } else { egui::Sense::hover() };
+    let scoped = ui.scope_builder(UiBuilder::new().sense(sense), |ui| {
+        super::card(ui, |ui| {
+            ui.style_mut().interaction.selectable_labels = false;
+            contents(ui);
+        })
+    });
+    if !draggable {
+        return None;
+    }
+    let response = scoped.response.on_hover_cursor(egui::CursorIcon::Grab);
+    response.dnd_set_drag_payload(payload.clone());
+    if response.dragged() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+    }
+    Some(response)
+}
+
+/// How far something is, as a track across the width: `fraction` of it in the accent, in the
+/// success colour once `complete`, over the muted fill.
+pub fn progress_track(ui: &mut Ui, fraction: f32, complete: bool) -> Response {
+    let palette = Palette::of(ui);
+    let (rect, response) =
+        ui.allocate_exact_size(egui::vec2(ui.available_width(), PROGRESS_HEIGHT), egui::Sense::hover());
+    let radius = PROGRESS_HEIGHT / 2.0;
+    ui.painter().rect_filled(rect, radius, palette.muted);
+    let fraction = fraction.clamp(0.0, 1.0);
+    if fraction > 0.0 {
+        let fill = if complete { palette.success } else { palette.accent };
+        let filled = egui::Rect::from_min_size(rect.min, egui::vec2(rect.width() * fraction, rect.height()));
+        ui.painter().rect_filled(filled, radius, fill);
+    }
+    response.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::WidgetType::ProgressIndicator, true, format!("{:.0}%", fraction * 100.0))
+    });
+    response
+}

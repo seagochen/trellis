@@ -1,0 +1,118 @@
+//! The buttons of an activity bar and the items of a status bar: what
+//! a program puts in the bars its workbench draws (the bars themselves are the shell's).
+
+use egui::{Color32, ImageSource, Rect, Response, Sense, Ui, Vec2};
+
+use super::{badge, badge_width, line, paint_line};
+use crate::icons;
+use crate::look::{
+    ACTIVITY_SIZE, BADGE_HEIGHT, HEADLINE_SIZE, ICON_LARGE, ICON_SIZE, Palette, ROW_HEIGHT, SMALL_SIZE, SPACE_S,
+    SPACE_XS, SPACE_XXS,
+};
+
+/// What a status bar item stands on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StatusEmphasis {
+    /// The bar's own colour: muted ink, a muted fill under the pointer.
+    Plain,
+    /// A bar in the accent (while debugging): ink on the accent, a veil under the pointer.
+    OnAccent,
+    /// Its own accent fill on the bar (the remote indicator), a veil over it under the pointer.
+    Accent,
+}
+
+impl StatusEmphasis {
+    /// The item's `(ink, fill at rest, fill under the pointer)`.
+    fn colours(self, palette: &Palette) -> (Color32, Option<Color32>, Color32) {
+        match self {
+            StatusEmphasis::Plain => (palette.text_muted, None, palette.muted),
+            StatusEmphasis::OnAccent => (palette.on_accent, None, palette.veil(0x1A)),
+            StatusEmphasis::Accent => (palette.on_accent, Some(palette.accent), palette.veil(0x1A)),
+        }
+    }
+}
+
+/// An item of a status bar: `icon` and `text` (either may be missing) as tall as the bar,
+/// filled under the pointer or focused as `emphasis` says. The caller adds its tooltip.
+pub fn status_item(ui: &mut Ui, icon: Option<ImageSource<'_>>, text: &str, emphasis: StatusEmphasis) -> Response {
+    let palette = Palette::of(ui);
+    let (ink, fill, hover) = emphasis.colours(&palette);
+    let galley = (!text.is_empty()).then(|| line(ui, text, SMALL_SIZE, ink));
+    let padding = if fill.is_some() { SPACE_S } else { SPACE_XS };
+    let icon_width = if icon.is_some() { ICON_SIZE } else { 0.0 };
+    let gap = if icon.is_some() && galley.is_some() { SPACE_XS } else { 0.0 };
+    let text_width = galley.as_ref().map_or(0.0, |galley| galley.size().x);
+    let width = padding * 2.0 + icon_width + gap + text_width;
+    let height = ui.available_height().max(ROW_HEIGHT);
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(width, height), Sense::click());
+    if let Some(fill) = fill {
+        ui.painter().rect_filled(rect, 0.0, fill);
+    }
+    if response.hovered() || response.has_focus() {
+        ui.painter().rect_filled(rect, 0.0, hover);
+    }
+    let mut x = rect.left() + padding;
+    if let Some(icon) = icon {
+        let at = Rect::from_center_size(egui::pos2(x + ICON_SIZE / 2.0, rect.center().y), Vec2::splat(ICON_SIZE));
+        icons::paint(ui.painter(), at, icon, ink);
+        x += ICON_SIZE + gap;
+    }
+    if let Some(galley) = galley {
+        paint_line(ui, galley, x, rect, ink);
+    }
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, text));
+    response
+}
+
+/// A button of an activity bar: `icon` (large) on a square as wide as the bar, the view shown
+/// (`active`) marked by a bar at its left, a count (`badge`) at its lower right; `label` read
+/// out. The caller adds its tooltip.
+pub fn activity_item<'a>(
+    ui: &mut Ui,
+    icon: impl Into<ImageSource<'a>>,
+    label: &str,
+    active: bool,
+    badge: Option<usize>,
+) -> Response {
+    activity_button(ui, Mark::Icon(icon.into()), label, active, badge)
+}
+
+/// An activity button marked by a short word instead of an icon, with the same hit area and
+/// active mark.
+pub fn activity_text_item(ui: &mut Ui, mark: &str, label: &str, active: bool) -> Response {
+    activity_button(ui, Mark::Word(mark), label, active, None)
+}
+
+/// What marks an activity button.
+enum Mark<'a> {
+    Icon(ImageSource<'a>),
+    Word(&'a str),
+}
+
+/// An activity button's square, mark, active bar and count.
+fn activity_button(ui: &mut Ui, mark: Mark<'_>, label: &str, active: bool, count: Option<usize>) -> Response {
+    let palette = Palette::of(ui);
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(ACTIVITY_SIZE), Sense::click());
+    response.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Button, true, active, label));
+    let lit = active || response.hovered() || response.has_focus();
+    if active {
+        let bar = Rect::from_min_size(rect.left_top(), egui::vec2(SPACE_XXS, rect.height()));
+        ui.painter().rect_filled(bar, 0.0, palette.accent);
+    }
+    let ink = if lit { palette.text } else { palette.text_muted };
+    match mark {
+        Mark::Icon(icon) => {
+            icons::paint(ui.painter(), Rect::from_center_size(rect.center(), Vec2::splat(ICON_LARGE)), icon, ink)
+        }
+        Mark::Word(word) => {
+            let galley = line(ui, word, HEADLINE_SIZE, ink);
+            let at = rect.center() - galley.size() / 2.0;
+            ui.painter().galley(at, galley, ink);
+        }
+    }
+    if let Some(count) = count.filter(|count| *count > 0) {
+        let left = rect.right() - SPACE_S - badge_width(ui, count);
+        badge(ui, left, rect.bottom() - SPACE_S - BADGE_HEIGHT / 2.0, count);
+    }
+    response
+}

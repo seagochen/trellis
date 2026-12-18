@@ -1,0 +1,275 @@
+//! A range picker in a harness: every theme, the look's sizes, dragging an edge and the band,
+//! staying inside the values, the double click and Home resets, the keys, hovering, disabled,
+//! no values, and AccessKit.
+
+use egui::accesskit::Role;
+use egui::{Event, Modifiers, PointerButton, Pos2, Shape, Vec2};
+use egui_kittest::Harness;
+use egui_kittest::kittest::{NodeT, Queryable};
+use trellis_egui::look::chart::{CHART_LINE, CHART_RANGE_EDGE_ACTIVE, CHART_RANGE_HANDLE, CHART_RANGE_HISTOGRAM};
+use trellis_egui::look::{self, Look};
+
+use super::RangePicker;
+use crate::scale::Histogram;
+use crate::tests::shapes_of;
+
+/// What the harness keeps: the range, what the picker said last, and whether it is enabled.
+struct Picked {
+    range: (f64, f64),
+    changed: bool,
+    committed: bool,
+    reset: bool,
+    rect: egui::Rect,
+    enabled: bool,
+}
+
+/// 0 to 1000 in steps of ten, a bump around 300.
+fn values() -> Vec<f64> {
+    let mut values: Vec<f64> = (0..=100).map(|i| f64::from(i) * 10.0).collect();
+    values.extend((0..200).map(|i| 280.0 + f64::from(i % 40)));
+    values
+}
+
+fn harness(histogram: &Histogram, look: Look, dark: bool, enabled: bool) -> Harness<'_, Picked> {
+    let start = Picked {
+        range: (200.0, 600.0),
+        changed: false,
+        committed: false,
+        reset: false,
+        rect: egui::Rect::NOTHING,
+        enabled,
+    };
+    let mut harness = Harness::builder().with_size(Vec2::new(420.0, 160.0)).with_step_dt(1.0 / 60.0).build_ui_state(
+        move |ui, picked: &mut Picked| {
+            if !picked.enabled {
+                ui.disable();
+            }
+            let mut range = picked.range;
+            let out = RangePicker::new(histogram).reset_to((100.0, 900.0)).show(ui, "range", &mut range);
+            picked.range = range;
+            picked.changed |= out.changed;
+            picked.committed |= out.committed;
+            picked.reset |= out.reset;
+            picked.rect = out.response.rect;
+        },
+        start,
+    );
+    look::install_look(&harness.ctx, look);
+    harness.ctx.set_theme(if dark { egui::Theme::Dark } else { egui::Theme::Light });
+    harness.run_steps(3);
+    harness
+}
+
+/// The x of `value` on the picker's axis (0 to 1000).
+fn x_of(harness: &Harness<'_, Picked>, value: f64) -> f32 {
+    let rect = harness.state().rect;
+    rect.left() + (value / 1000.0) as f32 * rect.width()
+}
+
+/// A point on the histogram at `value`.
+fn at(harness: &Harness<'_, Picked>, value: f64) -> Pos2 {
+    Pos2::new(x_of(harness, value), harness.state().rect.top() + CHART_RANGE_HISTOGRAM / 2.0)
+}
+
+fn button(harness: &mut Harness<'_, Picked>, pos: Pos2, pressed: bool) {
+    harness.event(Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE });
+    harness.step();
+}
+
+/// Drag from `from` to `to` in a few moves, then let go.
+fn drag(harness: &mut Harness<'_, Picked>, from: Pos2, to: Pos2) {
+    harness.hover_at(from);
+    harness.step();
+    button(harness, from, true);
+    for k in 1..=4 {
+        harness.hover_at(from + (to - from) * k as f32 / 4.0);
+        harness.step();
+    }
+    button(harness, to, false);
+    harness.run_steps(2);
+}
+
+fn press(harness: &mut Harness<'_, Picked>, key: egui::Key, modifiers: Modifiers) {
+    harness.event(Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers });
+    harness.event(Event::Key { key, physical_key: None, pressed: false, repeat: false, modifiers });
+    harness.run_steps(2);
+}
+
+fn close(found: (f64, f64), wanted: (f64, f64), within: f64) -> bool {
+    (found.0 - wanted.0).abs() <= within && (found.1 - wanted.1).abs() <= within
+}
+
+/// In every theme: the histogram's ground is the plot's opaque colour, the look's height; the
+/// edges are the accent, the look's width, with tabs of the look's size.
+#[test]
+fn every_theme_draws_the_histogram_edges_and_bar() {
+    let histogram = Histogram::of(&values());
+    for look in Look::ALL {
+        for dark in [false, true] {
+            let harness = harness(&histogram, look, dark, true);
+            let palette = look.palette(dark);
+            let plot = palette.chart().plot;
+            assert_eq!(plot.a(), 255, "{look:?} {dark}");
+            let shapes = shapes_of(&harness.output().shapes);
+            let ground = shapes.iter().any(|shape| {
+                matches!(shape, Shape::Rect(rect) if rect.fill == plot && rect.rect.height() == CHART_RANGE_HISTOGRAM)
+            });
+            assert!(ground, "{look:?} {dark}");
+            let edges = shapes
+                .iter()
+                .filter(|shape| matches!(shape, Shape::LineSegment { stroke, .. } if stroke.color == palette.accent && stroke.width == CHART_LINE))
+                .count();
+            assert_eq!(edges, 2, "{look:?} {dark}");
+            let tab = Vec2::new(CHART_RANGE_HANDLE[0], CHART_RANGE_HANDLE[1]);
+            let tabs = shapes
+                .iter()
+                .filter(|shape| matches!(shape, Shape::Rect(rect) if rect.fill == palette.accent && rect.rect.size() == tab))
+                .count();
+            assert_eq!(tabs, 2, "{look:?} {dark}");
+            assert!(harness.query_by_label("200").is_none(), "numbers are painted, not widgets");
+        }
+    }
+}
+
+/// Dragging the low edge moves the low end only, committed when let go.
+#[test]
+fn dragging_an_edge_moves_that_end() {
+    let histogram = Histogram::of(&values());
+    let mut harness = harness(&histogram, Look::STANDARD, false, true);
+    let (from, to) = (at(&harness, 200.0), at(&harness, 300.0));
+    drag(&mut harness, from, to);
+    let picked = harness.state();
+    assert!(close(picked.range, (300.0, 600.0), 3.0), "{:?}", picked.range);
+    assert!(picked.changed && picked.committed && !picked.reset);
+}
+
+/// Dragging the band moves both ends with the width kept; pushed past the end, it stops there.
+#[test]
+fn dragging_the_band_moves_both_and_stays_inside() {
+    let histogram = Histogram::of(&values());
+    let mut harness = harness(&histogram, Look::GLASS, true, true);
+    let (from, to) = (at(&harness, 400.0), at(&harness, 500.0));
+    drag(&mut harness, from, to);
+    let range = harness.state().range;
+    assert!(close(range, (300.0, 700.0), 3.0), "{range:?}");
+    let (from, to) = (at(&harness, 500.0), at(&harness, 1500.0));
+    drag(&mut harness, from, to);
+    let range = harness.state().range;
+    assert!(close(range, (600.0, 1000.0), 1e-9), "{range:?}");
+    let (from, to) = (at(&harness, 800.0), Pos2::new(0.0, at(&harness, 0.0).y));
+    drag(&mut harness, from, to);
+    assert!(close(harness.state().range, (0.0, 400.0), 1e-9), "{:?}", harness.state().range);
+}
+
+/// A double click resets the range to the one given.
+#[test]
+fn a_double_click_resets() {
+    let histogram = Histogram::of(&values());
+    let mut harness = harness(&histogram, Look::HIGH_CONTRAST, false, true);
+    let pos = at(&harness, 400.0);
+    for pressed in [true, false, true, false] {
+        button(&mut harness, pos, pressed);
+    }
+    harness.run_steps(2);
+    let picked = harness.state();
+    assert_eq!(picked.range, (100.0, 900.0));
+    assert!(picked.reset && picked.committed);
+}
+
+/// Focused, Left and Right move the range a hundredth of the span, Shift narrows and widens,
+/// Ctrl takes larger steps, Home resets; Tab is not kept.
+#[test]
+fn keys_move_widen_and_reset() {
+    let histogram = Histogram::of(&values());
+    let mut harness = harness(&histogram, Look::STANDARD, true, true);
+    harness.get_by_label("Display range").focus();
+    harness.run_steps(1);
+    press(&mut harness, egui::Key::ArrowRight, Modifiers::NONE);
+    assert!(close(harness.state().range, (210.0, 610.0), 1e-9), "{:?}", harness.state().range);
+    assert!(harness.state().committed);
+    press(&mut harness, egui::Key::ArrowLeft, Modifiers::COMMAND);
+    assert!(close(harness.state().range, (110.0, 510.0), 1e-9), "{:?}", harness.state().range);
+    press(&mut harness, egui::Key::ArrowRight, Modifiers::SHIFT);
+    assert!(close(harness.state().range, (100.0, 520.0), 1e-9), "{:?}", harness.state().range);
+    press(&mut harness, egui::Key::ArrowLeft, Modifiers::SHIFT);
+    assert!(close(harness.state().range, (110.0, 510.0), 1e-9), "{:?}", harness.state().range);
+    press(&mut harness, egui::Key::Home, Modifiers::NONE);
+    assert_eq!(harness.state().range, (100.0, 900.0));
+    assert!(harness.state().reset);
+    let picker = harness.get_by_label("Display range");
+    assert!(picker.accesskit_node().is_focused());
+}
+
+/// Hovering the band lights it (the accent's soft fill) and both edges.
+#[test]
+fn hovering_lights_the_part_a_drag_takes() {
+    let histogram = Histogram::of(&values());
+    let mut harness = harness(&histogram, Look::STANDARD, false, true);
+    let palette = Look::STANDARD.palette(false);
+    let pos = at(&harness, 400.0);
+    harness.hover_at(pos);
+    harness.run_steps(2);
+    let shapes = shapes_of(&harness.output().shapes);
+    assert!(shapes.iter().any(|shape| matches!(shape, Shape::Rect(rect) if rect.fill == palette.accent_soft)));
+    let lit = shapes
+        .iter()
+        .filter(|shape| matches!(shape, Shape::LineSegment { stroke, .. } if stroke.width == CHART_RANGE_EDGE_ACTIVE && stroke.color == palette.text))
+        .count();
+    assert_eq!(lit, 2);
+    let pos = at(&harness, 600.0);
+    harness.hover_at(pos);
+    harness.run_steps(2);
+    let shapes = shapes_of(&harness.output().shapes);
+    assert!(!shapes.iter().any(|shape| matches!(shape, Shape::Rect(rect) if rect.fill == palette.accent_soft)));
+}
+
+/// Disabled, a drag changes nothing.
+#[test]
+fn disabled_it_does_not_move() {
+    let histogram = Histogram::of(&values());
+    let mut harness = harness(&histogram, Look::STANDARD, false, false);
+    let (from, to) = (at(&harness, 400.0), at(&harness, 500.0));
+    drag(&mut harness, from, to);
+    let picked = harness.state();
+    assert_eq!(picked.range, (200.0, 600.0));
+    assert!(!picked.changed && !picked.committed);
+}
+
+/// With no value it says so and changes nothing.
+#[test]
+fn no_values_are_said() {
+    let histogram = Histogram::of(&[f64::NAN]);
+    let harness = harness(&histogram, Look::STANDARD, false, true);
+    assert_eq!(harness.state().range, (200.0, 600.0));
+    let found = shapes_of(&harness.output().shapes).iter().any(|shape| match shape {
+        Shape::Text(text) => text.galley.text().contains("No values"),
+        _ => false,
+    });
+    assert!(found);
+}
+
+/// One value still has an axis around it and a range that can be moved.
+#[test]
+fn one_value_still_has_a_range() {
+    let histogram = Histogram::of(&[7.0, 7.0, 7.0]);
+    let mut harness = harness(&histogram, Look::STANDARD, false, true);
+    harness.state_mut().range = (7.0, 7.0);
+    harness.get_by_label("Display range").focus();
+    harness.run_steps(1);
+    press(&mut harness, egui::Key::ArrowRight, Modifiers::SHIFT);
+    let (low, high) = harness.state().range;
+    assert!(low < 7.0 && high > 7.0 && low >= 6.5 && high <= 7.5, "{low}..{high}");
+}
+
+/// For AccessKit it is a slider named "Display range", its value the range, described by how
+/// to use it.
+#[test]
+fn it_is_a_named_slider() {
+    let histogram = Histogram::of(&values());
+    let harness = harness(&histogram, Look::STANDARD, false, true);
+    let node = harness.get_by_label("Display range");
+    assert_eq!(node.accesskit_node().role(), Role::Slider);
+    assert_eq!(node.accesskit_node().value().as_deref(), Some("200 to 600"));
+    let description = node.accesskit_node().description().unwrap_or_default().to_owned();
+    assert!(description.contains("double-click"), "{description}");
+}

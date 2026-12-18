@@ -1,0 +1,56 @@
+//! A preferences window: a window of its own
+//! over the workbench whose contents apply each change at once, so it has no OK or Cancel;
+//! its close button or Escape closes it. The settings in it are the program's. The same window
+//! can be drawn in place in a page ([`inline`]).
+
+use egui::{Id, Ui, Vec2};
+
+use crate::look::{DIALOG_CLEARANCE, PREFERENCES_SIZE, SPACE_S};
+
+/// The preferences window, titled `title`, kept under `id`, `body` drawing the settings
+/// (as tall as they are, scrolled past [`PREFERENCES_SIZE`]). Whether it stays open: its close button, or Escape
+/// pressed while no menu is open in it, closes it.
+pub fn window(ctx: &egui::Context, id: impl Into<Id>, title: &str, body: impl FnOnce(&mut Ui)) -> bool {
+    let popup_open = egui::Popup::is_any_open(ctx);
+    let mut open = true;
+    // Its middle at the window's (as tall as its settings, it is centred by its pivot).
+    let at = ctx.content_rect().center() + Vec2::new(0.0, DIALOG_CLEARANCE);
+    egui::Window::new(title)
+        .id(id.into())
+        // The dialogs' frame and title row (title at the left, × at the right), not egui's
+        // centred title bar with its ▼ that folds the window; as tall as its settings up to the
+        // look's size, past which they scroll, so no empty space under them.
+        .title_bar(false)
+        .frame(crate::dialog::frame(ctx))
+        .resizable(false)
+        .pivot(egui::Align2::CENTER_CENTER)
+        .default_pos(at)
+        .show(ctx, |ui| {
+            let room = (ctx.content_rect().width() - DIALOG_CLEARANCE).max(0.0);
+            if contents(ui, room, title, body) {
+                open = false;
+            }
+        });
+    if !popup_open && ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+        open = false;
+    }
+    open
+}
+
+/// The same window drawn in place in `ui`, among the page's other content, rather than floating
+/// over it: a settings page, or a picture of the window in a gallery. Whether its close button
+/// was clicked; Escape is left to the page.
+pub fn inline(ui: &mut Ui, title: &str, body: impl FnOnce(&mut Ui)) -> bool {
+    crate::dialog::frame(ui.ctx()).show(ui, |ui| contents(ui, ui.available_width(), title, body)).inner
+}
+
+/// What [`window`] and [`inline`] both draw: the title row and the settings, as wide as the
+/// look's size (or `room`, if narrower) and as tall as they are, scrolled past it. Whether the
+/// close button was clicked.
+fn contents(ui: &mut Ui, room: f32, title: &str, body: impl FnOnce(&mut Ui)) -> bool {
+    ui.set_width(PREFERENCES_SIZE.min(room));
+    let closed = crate::dialog::title_row(ui, egui::RichText::new(title));
+    ui.add_space(SPACE_S);
+    egui::ScrollArea::vertical().max_height(PREFERENCES_SIZE).auto_shrink([false, true]).show(ui, body);
+    closed
+}

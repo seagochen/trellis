@@ -1,0 +1,266 @@
+//! Reading and drawing Markdown: the blocks read, both themes, links and their clicks, a
+//! disabled document, the host's hooks and the sizes taken from the look.
+
+use egui::{Event, Modifiers, PointerButton, Pos2, RawInput, Rect};
+use pulldown_cmark::HeadingLevel;
+use trellis_egui::look::{BODY_SIZE, HEADLINE_SIZE, MARKDOWN_CODE_MARGIN, SECTION_SIZE, TITLE_SIZE};
+
+use super::*;
+
+/// What the host was asked, and what it answers.
+#[derive(Default)]
+struct Recorder {
+    opened: Vec<String>,
+    highlighted: Vec<String>,
+    diagrams: Vec<(String, bool)>,
+    /// Whether it draws diagrams itself.
+    draws: bool,
+}
+
+impl Host for Recorder {
+    fn open_link(&mut self, _ctx: &egui::Context, url: &str) {
+        self.opened.push(url.to_string());
+    }
+
+    fn highlight(&mut self, _ui: &Ui, language: &str, _code: &str, _font: &FontId) -> Option<LayoutJob> {
+        self.highlighted.push(language.to_string());
+        None
+    }
+
+    fn diagram(&mut self, ui: &mut Ui, diagram: &Diagram<'_>) -> bool {
+        self.diagrams.push((diagram.source.to_string(), diagram.complete));
+        if self.draws {
+            ui.label("drawn by the host");
+        }
+        self.draws
+    }
+}
+
+/// A context with the look installed, in the dark theme when `dark`.
+fn themed(dark: bool) -> egui::Context {
+    let ctx = egui::Context::default();
+    trellis_egui::look::install(&ctx);
+    ctx.set_theme(if dark { egui::Theme::Dark } else { egui::Theme::Light });
+    ctx
+}
+
+/// One frame of `ctx` with `events`, `add` drawing it; its output.
+fn frame(ctx: &egui::Context, events: Vec<Event>, add: impl FnMut(&mut Ui)) -> egui::FullOutput {
+    let screen = Rect::from_min_size(Pos2::ZERO, egui::vec2(800.0, 2000.0));
+    let mut output = ctx.run_ui(RawInput { screen_rect: Some(screen), events, ..Default::default() }, add);
+    output.textures_delta.clear();
+    output
+}
+
+/// The primary button pressed or released at `pos`.
+fn pointer(pos: Pos2, pressed: bool) -> Event {
+    Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE }
+}
+
+/// `source` clicked at its first line's left end, the document `enabled` or not: the links
+/// the host was asked to open.
+fn clicked(source: &str, enabled: bool) -> Vec<String> {
+    let ctx = themed(false);
+    let mut host = Recorder::default();
+    let top_left = std::cell::Cell::new(Pos2::ZERO);
+    let draw = |ui: &mut Ui, host: &mut Recorder| {
+        if !enabled {
+            ui.disable();
+        }
+        top_left.set(ui.cursor().min);
+        Markdown::new(source).show(ui, host);
+    };
+    frame(&ctx, Vec::new(), |ui| draw(ui, &mut host));
+    let at = top_left.get() + egui::vec2(4.0, 8.0);
+    for event in [Event::PointerMoved(at), pointer(at, true), pointer(at, false)] {
+        frame(&ctx, vec![event], |ui| draw(ui, &mut host));
+    }
+    host.opened
+}
+
+#[test]
+fn headings_lists_tables_code_and_mermaid_blocks_are_read() {
+    let source = "\
+# Title
+
+Paragraph with **bold**, *italic*, `inline`, and [link](https://example.com).
+
+- first
+- [x] done
+
+| Col A | Col B |
+| --- | ---: |
+| 1 | 2 |
+
+```rust
+fn main() {}
+```
+
+```mermaid
+graph TD
+    A --> B
+```
+";
+    let blocks = parse(source);
+    assert!(matches!(&blocks[0], Block::Heading { level: 1, .. }));
+    assert!(matches!(&blocks[1], Block::Paragraph(pieces) if pieces.len() >= 6));
+    assert!(
+        matches!(&blocks[2], Block::List { ordered: None, items } if items.len() == 2 && items[1].checked == Some(true))
+    );
+    assert!(matches!(&blocks[3], Block::Table { header, rows, .. } if header.len() == 2 && rows.len() == 1));
+    assert!(matches!(
+        &blocks[4],
+        Block::Code { language, code, closed: true } if language == "rust" && code == "fn main() {}"
+    ));
+    assert!(matches!(
+        &blocks[5],
+        Block::Code { language, code, closed: true } if language == "mermaid" && code.contains("A --> B")
+    ));
+}
+
+#[test]
+fn an_unclosed_fence_is_told_while_streaming() {
+    let blocks = parse("```mermaid\ngraph TD\n    A --> B");
+    assert!(matches!(blocks.as_slice(), [Block::Code { language, closed: false, .. }] if language == "mermaid"));
+    let blocks = parse("~~~~mermaid\ngraph TD\n    A --> B\n~~~~");
+    assert!(matches!(blocks.as_slice(), [Block::Code { language, closed: true, .. }] if language == "mermaid"));
+    assert!(
+        matches!(parse("    indented").as_slice(), [Block::Code { language, closed: true, .. }] if language.is_empty())
+    );
+}
+
+#[test]
+fn maths_html_images_and_nesting_are_read() {
+    let blocks =
+        parse("a $x^2$ b\n\n$$\\frac{1}{2}$$\n\n<div>raw</div>\n\n![alt](x.png)\n\n> - one\n>   1. two\n\n---");
+    let Block::Paragraph(first) = &blocks[0] else { panic!("{blocks:?}") };
+    assert!(first.contains(&Inline::Math { source: "x^2".into(), display: false }));
+    assert!(
+        matches!(&blocks[1], Block::Paragraph(pieces) if pieces.contains(&Inline::Math { source: "\\frac{1}{2}".into(), display: true }))
+    );
+    assert_eq!(blocks[2], Block::Paragraph(vec![Inline::Html("<div>raw</div>".into())]));
+    assert!(
+        matches!(&blocks[3], Block::Paragraph(pieces) if matches!(&pieces[0], Inline::Link { text, url, .. } if text == "alt" && url == "x.png"))
+    );
+    let Block::Quote(quoted) = &blocks[4] else { panic!("{blocks:?}") };
+    let Block::List { items, .. } = &quoted[0] else { panic!("{quoted:?}") };
+    assert!(matches!(items[0].blocks.as_slice(), [Block::Paragraph(_), Block::List { ordered: Some(1), .. }]));
+    assert_eq!(blocks[5], Block::Rule);
+}
+
+#[test]
+fn a_link_without_text_shows_its_address_and_styles_reach_it() {
+    let blocks = parse("**[](https://a.example)** ~~[b](https://b.example)~~");
+    let Block::Paragraph(pieces) = &blocks[0] else { panic!("{blocks:?}") };
+    assert!(matches!(&pieces[0], Inline::Link { text, style, .. } if text == "https://a.example" && style.bold));
+    assert!(matches!(&pieces[2], Inline::Link { text, style, .. } if text == "b" && style.struck));
+}
+
+#[test]
+fn heading_levels_are_numbers() {
+    assert_eq!(heading_level(HeadingLevel::H1), 1);
+    assert_eq!(heading_level(HeadingLevel::H6), 6);
+}
+
+#[test]
+fn only_web_and_mail_links_open() {
+    for url in ["https://example.com/a", "HTTP://x", "mailto:a@b.c", " https://x"] {
+        assert!(opens(url), "{url}");
+    }
+    for url in [
+        "file:///etc/passwd", "javascript:alert(1)", "JavaScript:alert(1)", "data:text/html,x", "vscode://x",
+        "docs/readme.md", "smb://host/share", "",
+    ] {
+        assert!(!opens(url), "{url}");
+    }
+}
+
+#[test]
+fn every_kind_of_block_is_drawn_in_either_theme() {
+    let source = "# 数据\n\n段落 **粗** *斜* ~~删~~ `code` [链接](https://example.com) $L = -\\sum_i y_i \\log p_i$\n\n\
+                  - 一\n  1. 二\n  2. 三\n- [ ] 任务\n\n> 引用\n\n---\n\n| a | b | c |\n|:-:|--:|---|\n| 1 | $x^2$ |\n\n\
+                  $$\\frac{1}{\\sqrt{2\\pi}}$$\n\n```mermaid\nflowchart LR\nA --> B\n```\n\n```mermaid\npie\n```\n\n\
+                  ```python\nprint(1)\n```\n\n![图](x.png)\n\n<b>html</b>\n\nline  \nbreak\n";
+    for dark in [false, true] {
+        let ctx = themed(dark);
+        let mut host = Recorder::default();
+        let mut height = 0.0;
+        frame(&ctx, Vec::new(), |ui| {
+            Markdown::new(source).id_salt(dark).show(ui, &mut host);
+            Markdown::new("").show(ui, &mut host);
+            Markdown::new("$$\\frac{$$ ``` \n> > >").show(ui, &mut host);
+            height = ui.min_rect().height();
+        });
+        assert!(height > 300.0, "{height}");
+        // A pass egui may repeat draws it all again.
+        assert_eq!(host.highlighted[..2], ["mermaid", "python"], "the mermaid block it cannot draw is code");
+        assert_eq!(host.diagrams.len(), host.highlighted.len());
+    }
+}
+
+#[test]
+fn a_web_link_clicked_is_opened_by_the_host() {
+    assert_eq!(clicked("[site](https://example.com/a)", true), ["https://example.com/a"]);
+}
+
+#[test]
+fn a_link_that_may_not_open_or_a_disabled_document_opens_nothing() {
+    assert!(clicked("[file](file:///etc/passwd)", true).is_empty());
+    assert!(clicked("[site](https://example.com/a)", false).is_empty());
+}
+
+#[test]
+fn the_host_draws_diagrams_first_and_sees_whether_they_are_complete() {
+    let ctx = themed(true);
+    let mut host = Recorder { draws: true, ..Recorder::default() };
+    frame(&ctx, Vec::new(), |ui| {
+        Markdown::new("```mermaid\ngraph TD\nA --> B\n```").show(ui, &mut host);
+        Markdown::new("```mermaid\ngraph TD\nA --> B").streaming(true).show(ui, &mut host);
+        Markdown::new("```mermaid\ngraph TD\nA --> B").show(ui, &mut host);
+    });
+    let complete: Vec<bool> = host.diagrams.iter().map(|(_, complete)| *complete).collect();
+    assert_eq!(complete[..3], [true, false, true]);
+    assert!(host.highlighted.is_empty(), "the host drew them all");
+
+    let mut host = Recorder::default();
+    frame(&ctx, Vec::new(), |ui| Markdown::new("```mermaid\ngraph TD\nA --> B").streaming(true).show(ui, &mut host));
+    assert_eq!(host.highlighted[0], "mermaid", "still streaming: its source");
+}
+
+#[test]
+fn the_copy_button_copies_the_code() {
+    let ctx = themed(false);
+    let mut host = Recorder::default();
+    let corner = std::cell::Cell::new(Pos2::ZERO);
+    let mut draw = |ui: &mut Ui| {
+        corner.set(Pos2::new(ui.max_rect().right(), ui.cursor().top()));
+        Markdown::new("```sh\necho hi\n```").show(ui, &mut host);
+    };
+    frame(&ctx, Vec::new(), &mut draw);
+    let corner = corner.get();
+    let at = Pos2::new(
+        corner.x - f32::from(MARKDOWN_CODE_MARGIN.right) - 12.0,
+        corner.y + f32::from(MARKDOWN_CODE_MARGIN.top) + 10.0,
+    );
+    let mut copied = false;
+    for event in [Event::PointerMoved(at), pointer(at, true), pointer(at, false)] {
+        let output = frame(&ctx, vec![event], &mut draw);
+        copied |= output
+            .platform_output
+            .commands
+            .iter()
+            .any(|command| matches!(command, egui::OutputCommand::CopyText(text) if text == "echo hi"));
+    }
+    assert!(copied);
+}
+
+#[test]
+fn sizes_come_from_the_look() {
+    assert_eq!([1, 2, 3, 4, 6].map(heading_size), [TITLE_SIZE, HEADLINE_SIZE, SECTION_SIZE, BODY_SIZE, BODY_SIZE]);
+    let ctx = themed(false);
+    frame(&ctx, Vec::new(), |ui| {
+        let frame = code_frame(ui);
+        assert_eq!(frame.inner_margin, MARKDOWN_CODE_MARGIN);
+        assert_eq!(frame.fill, trellis_egui::look::Palette::of(ui).surface);
+    });
+}

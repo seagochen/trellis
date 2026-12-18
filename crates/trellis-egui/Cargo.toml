@@ -1,10 +1,11 @@
 [package]
 name = "trellis-egui"
-description = "The egui parts every program built on Trellis shares: theme colours, the system's fonts installed, the window's edges and a title bar drawn by the program on Windows, Linux and macOS, tinted icons, small widgets, and the host-key dialog in eight languages"
+description = "The egui parts every program built on Trellis shares: theme colours, the system's fonts installed, the window's edges and a title bar drawn by the program on Windows, Linux and macOS, tinted icons, the controls, feedback and dialogs, and the host-key dialog in eight languages"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
+license.workspace = true
 
 [lints]
 workspace = true
@@ -14,3 +15,14 @@ egui.workspace = true
 trellis-i18n.workspace = true
 trellis-fonts.workspace = true
 trellis-winframe.workspace = true
+unicode-segmentation.workspace = true
+# Only with `wgpu`: a 3D renderer's target texture shown as an egui texture (`live::gpu`).
+egui-wgpu = { version = "0.36", optional = true }
+
+[features]
+default = []
+# The live view's GPU source: a target texture rendered with the program's wgpu device.
+wgpu = ["dep:egui-wgpu"]
+
+[dev-dependencies]
+egui_kittest = "0.36"

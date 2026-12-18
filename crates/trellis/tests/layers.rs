@@ -11,7 +11,7 @@ fn components_follow_the_dependency_table() {
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     let meta: Value = serde_json::from_slice(&output.stdout).unwrap();
     let packages = meta["packages"].as_array().unwrap();
-    assert_eq!(packages.len(), 5);
+    assert_eq!(packages.len(), 10);
     for pkg in packages {
         let name = pkg["name"].as_str().unwrap();
         let manifest = fs::read_to_string(pkg["manifest_path"].as_str().unwrap()).unwrap().replace("\r\n", "\n");
@@ -24,17 +24,39 @@ fn components_follow_the_dependency_table() {
             assert!(manifest.contains("[lints]\nworkspace = true"), "{name}");
         }
         let allowed: &[&str] = match name {
-            "trellis-i18n" => &["fluent-bundle"],
+            "trellis-i18n" => &["fluent-bundle", "sys-locale"],
             "trellis-fonts" => &["skrifa"],
-            "trellis-winframe" => &["raw-window-handle", "windows-sys"],
-            "trellis-egui" => &["egui", "trellis-i18n", "trellis-fonts", "trellis-winframe"],
-            "trellis" => &["trellis-i18n", "trellis-fonts", "trellis-winframe", "trellis-egui"],
+            // window-vibrancy only on Windows and macOS, objc2-app-kit only on macOS.
+            "trellis-winframe" => &["raw-window-handle", "windows-sys", "window-vibrancy", "objc2-app-kit"],
+            // egui-wgpu only with its `wgpu` feature: the live view's GPU target.
+            "trellis-egui" => {
+                &["egui", "unicode-segmentation", "trellis-i18n", "trellis-fonts", "trellis-winframe", "egui-wgpu"]
+            }
+            "trellis-markdown" => &["egui", "pulldown-cmark", "trellis-egui"],
+            "trellis-files" => &["egui", "rfd"],
+            // Statistics, ticks and drawing of its own: no numeric or plotting crates.
+            "trellis-chart" => &["egui", "trellis-egui"],
+            // Geometry, masks and tools of its own over the canvas: no geometry or imaging crates.
+            "trellis-annotate" => &["egui", "trellis-egui"],
+            // A program, not a library: the gallery and its PNGs, never depended on.
+            "trellis-gallery" => &["trellis", "egui", "eframe", "egui_extras", "egui_kittest", "image"],
+            "trellis" => &[
+                "trellis-i18n", "trellis-fonts", "trellis-winframe", "trellis-egui", "trellis-markdown",
+                "trellis-files", "trellis-chart", "trellis-annotate",
+            ],
             _ => panic!("unexpected crate {name}"),
         };
         for dep in pkg["dependencies"].as_array().unwrap() {
             let target = dep["name"].as_str().unwrap();
             if dep["kind"] == "dev"
-                && matches!((name, target), ("trellis", "serde_json") | ("trellis-fonts", "trellis-i18n"))
+                && matches!(
+                    (name, target),
+                    ("trellis", "serde_json")
+                        | ("trellis-fonts", "trellis-i18n")
+                        | ("trellis-egui", "egui_kittest")
+                        | ("trellis-chart", "egui_kittest")
+                        | ("trellis-annotate", "egui_kittest")
+                )
             {
                 continue;
             }
@@ -42,6 +64,7 @@ fn components_follow_the_dependency_table() {
         }
         if name == "trellis" {
             assert_eq!(pkg["features"]["default"], serde_json::json!([]));
+            assert_eq!(pkg["features"]["live-wgpu"], serde_json::json!(["egui", "trellis-egui/wgpu"]));
             for dep in allowed {
                 let feature = dep.strip_prefix("trellis-").unwrap();
                 assert_eq!(pkg["features"][feature], serde_json::json!([format!("dep:{dep}")]));

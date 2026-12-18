@@ -1,5 +1,4 @@
-//! The Windows title bar a program draws itself (Crescent's and
-//! AnnotaryCat's, homology#28), the way VS Code, Chrome and Windows
+//! The Windows title bar a program draws itself, the way VS Code, Chrome and Windows
 //! Terminal draw theirs: the window keeps the system's frame (its shadow,
 //! resize edges and snapping), the caption is taken into the client area,
 //! and the window tells the system what each point of it is
@@ -11,8 +10,7 @@
 //! Moving onto a screen of another scale works too: winit 0.30 would place
 //! the window as if it had the system's caption and bounce it at the edge
 //! between two screens; the system's suggested place is taken instead
-//! (`WM_DPICHANGED`). First written for AnnotaryCat (seagochen/annotary#152,
-//! #199), then for Crescent (seagochen/crescent#49), now one copy for both.
+//! (`WM_DPICHANGED`). One copy for every program built on Trellis.
 //!
 //! The program says where the caption and the maximize button are each
 //! frame ([`set_regions`]); the rest of the window stays the program's. It
@@ -20,8 +18,19 @@
 //! Microsoft Store's purchase window) is shown over. Elsewhere than Windows
 //! every call does nothing and [`installed`] is false.
 //!
+//! The window's other ties to the system live here too: the system's material
+//! behind a window ([`apply_system_backdrop`]: Mica or Acrylic on Windows,
+//! vibrancy on macOS, none on Linux) and its settings about a window's look
+//! ([`system_look`]: high contrast, less transparency).
+//!
 //! The only crate here allowed `unsafe` code, in its `ffi` module alone: a
-//! window's messages are handled only through Win32.
+//! window's messages and the system's settings are had only through Win32.
+
+mod material;
+mod preferences;
+
+pub use material::{Backdrop, Unavailable, apply_backdrop, apply_system_backdrop, clear_backdrop, preferred};
+pub use preferences::{SystemLook, system_look};
 
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 use std::sync::{Mutex, OnceLock};
@@ -241,6 +250,11 @@ mod ffi {
         WM_NCMOUSELEAVE, WM_NCMOUSEMOVE, WM_NCRBUTTONUP, WM_SYSCOMMAND,
     };
 
+    use windows_sys::Win32::Foundation::ERROR_SUCCESS;
+    use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
+    use windows_sys::Win32::UI::Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{SPI_GETHIGHCONTRAST, SystemParametersInfoW};
+
     use super::{Hit, Press};
 
     thread_local! {
@@ -273,6 +287,46 @@ mod ffi {
             };
         }
         taken
+    }
+
+    /// Whether a high-contrast theme is on; `None` when the system does not say.
+    pub(crate) fn high_contrast() -> Option<bool> {
+        let mut info = HIGHCONTRASTW {
+            cbSize: std::mem::size_of::<HIGHCONTRASTW>() as u32,
+            dwFlags: 0,
+            lpszDefaultScheme: std::ptr::null_mut(),
+        };
+        // SAFETY: a query of the system into a filled local of the size it is told.
+        let read = unsafe { SystemParametersInfoW(SPI_GETHIGHCONTRAST, info.cbSize, (&raw mut info).cast(), 0) } != 0;
+        read.then_some(info.dwFlags & HCF_HIGHCONTRASTON != 0)
+    }
+
+    /// Whether the user's "transparency effects" are on (the Personalize setting
+    /// `EnableTransparency`); `None` where the system has no such setting.
+    pub(crate) fn transparency_effects() -> Option<bool> {
+        let key = wide("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize");
+        let name = wide("EnableTransparency");
+        let mut value: u32 = 0;
+        let mut size = std::mem::size_of::<u32>() as u32;
+        // SAFETY: null-terminated names that outlive the call, and a DWORD local of the
+        // size it is told; only a DWORD is accepted.
+        let status = unsafe {
+            RegGetValueW(
+                HKEY_CURRENT_USER,
+                key.as_ptr(),
+                name.as_ptr(),
+                RRF_RT_REG_DWORD,
+                std::ptr::null_mut(),
+                (&raw mut value).cast(),
+                &mut size,
+            )
+        };
+        (status == ERROR_SUCCESS).then_some(value != 0)
+    }
+
+    /// `text` as a null-terminated UTF-16 string, as Win32 takes names.
+    fn wide(text: &str) -> Vec<u16> {
+        text.encode_utf16().chain(std::iter::once(0)).collect()
     }
 
     /// Whether the window is maximized.
@@ -379,7 +433,7 @@ mod ffi {
     /// on the new screen. Its centre then falls back on the old screen, whose
     /// scale it takes again: the window bounces at the edge and never
     /// crosses. The system's suggested place, as WM_DPICHANGED asks, keeps
-    /// the pointer where it is on the window (seagochen/annotary#199).
+    /// the pointer where it is on the window.
     fn dpi_changed(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
         // SAFETY: WM_DPICHANGED's `lparam` is the suggested RECT, valid during the call.
         let suggested = unsafe { *(lparam as *const RECT) };

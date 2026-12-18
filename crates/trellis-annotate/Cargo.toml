@@ -1,0 +1,18 @@
+[package]
+name = "trellis-annotate"
+description = "Shapes and pixel layers drawn and edited over a Trellis canvas: polygons, quadrilaterals, boxes upright and turned, points, their hit tests and handles, the tools that place and edit them, an 8-bit layer painted with a brush, mask clean-up and contours, pixel selections"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+egui.workspace = true
+trellis-egui.workspace = true
+
+[dev-dependencies]
+egui_kittest = "0.36"
