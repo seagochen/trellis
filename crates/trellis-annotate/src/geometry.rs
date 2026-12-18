@@ -3,13 +3,17 @@
 //! eight handles, keeping shapes inside the content, point in polygon, the nearest point on
 //! an edge, area, simplicity, and a polygon filled into pixels.
 //!
-//! Only egui's value types (`Pos2`, `Rect`, `Vec2`) are used here: nothing draws or reads
-//! input, so every rule can be tested on its own.
+//! Only egui's value types (`Pos2`, `Rect`, `Vec2`) and the canvas's rule of keeping a
+//! point on the content ([`point_within`]) are used here: nothing draws or reads input, so
+//! every rule can be tested on its own. A size or rect given by the program is taken as it
+//! comes (a negative or NaN size holds nothing, a rect out of order touches nothing): no
+//! number makes these panic.
 //!
 //! Pixels are row-major, one byte each; a pixel `(column, row)` covers
 //! `[column, column + 1) × [row, row + 1)` and its centre is at `+ 0.5`.
 
 use egui::{Pos2, Rect, Vec2};
+use trellis_egui::canvas::{content_size, point_within};
 
 /// What a box's turn snaps to with Shift held, degrees.
 pub const TURN_SNAP: f32 = 15.0;
@@ -112,7 +116,7 @@ impl Geometry {
             Geometry::Rect(rect) => Geometry::Rect(rect.translate(kept)),
             Geometry::Rotated { rect, angle } => {
                 let centre = rect.center();
-                let to = Pos2::new((centre.x + delta.x).clamp(0.0, size.x), (centre.y + delta.y).clamp(0.0, size.y));
+                let to = point_within(centre + delta, size);
                 Geometry::Rotated { rect: rect.translate(to - centre), angle: *angle }
             }
             Geometry::Quad(points) => Geometry::Quad(points.map(|point| point + kept)),
@@ -353,17 +357,19 @@ pub fn bearing(centre: Pos2, point: Pos2) -> f32 {
     d.y.atan2(d.x).to_degrees()
 }
 
-/// `rect` ordered and held inside content of `size`.
+/// `rect` ordered and held inside content of `size` ([`point_within`]).
 pub fn clamp_rect(rect: Rect, size: Vec2) -> Rect {
     let rect = Rect::from_two_pos(rect.min, rect.max);
-    let held = |point: Pos2| Pos2::new(point.x.clamp(0.0, size.x.max(0.0)), point.y.clamp(0.0, size.y.max(0.0)));
-    Rect::from_min_max(held(rect.min), held(rect.max))
+    Rect::from_min_max(point_within(rect.min, size), point_within(rect.max, size))
 }
 
-/// Whether a circle touches `rect`.
+/// Whether a circle touches `rect`. A rect whose corners are out of order or NaN
+/// (`Rect::NOTHING` among them) holds nothing, as for `Rect::contains`, and touches no
+/// circle.
 pub fn circle_hits_rect(centre: Pos2, radius: f32, rect: Rect) -> bool {
-    let nearest = Pos2::new(centre.x.clamp(rect.left(), rect.right()), centre.y.clamp(rect.top(), rect.bottom()));
-    nearest.distance(centre) <= radius
+    // Written so a NaN corner fails it too; past it, `clamp` has ordered bounds.
+    let holds = rect.min.x <= rect.max.x && rect.min.y <= rect.max.y;
+    holds && centre.clamp(rect.min, rect.max).distance(centre) <= radius
 }
 
 /// `rect` moved by `delta`, no further than the content's edges.
@@ -374,6 +380,7 @@ pub fn move_within(rect: Rect, delta: Vec2, size: Vec2) -> Rect {
 /// As much of `delta` as keeps `bounds` inside content of `size`. Bounds larger than the
 /// content stay put on that axis.
 pub fn delta_within(bounds: Rect, delta: Vec2, size: Vec2) -> Vec2 {
+    let size = content_size(size);
     // Max then min, not clamp: bounds larger than the content must not panic.
     let limit = |delta: f32, low: f32, high: f32| delta.max(low).min(high);
     Vec2::new(

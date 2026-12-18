@@ -390,3 +390,50 @@ fn the_standard_bar_has_the_icon_set_s_zoom_icons_and_the_standard_keys() {
         assert!(!crate::words().text(shortcut.action).starts_with("trellis-"), "{} has words", shortcut.action);
     }
 }
+
+/// The awkward numbers a program may hand a canvas: NaN, the infinities, ends out of order,
+/// negatives, subnormals and the largest `f32`.
+const AWKWARD: [f32; 9] = [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, -1.0, 0.0, 1e-45, 5.0, f32::MAX, -f32::MAX];
+
+/// Whatever the zooms given, a viewport has ordered, positive and finite zooms and a zoom
+/// within them; zooming, fitting and mapping it never panic.
+#[test]
+fn any_zooms_given_make_a_usable_viewport() {
+    for (start, end) in AWKWARD.iter().flat_map(|a| AWKWARD.iter().map(move |b| (*a, *b))) {
+        for viewport in [Viewport::new(start..=end), Canvas::new(start..=end, Fit::Fill).viewport] {
+            let (least, most) = (*viewport.zooms().start(), *viewport.zooms().end());
+            assert!(least > 0.0 && least <= most && most.is_finite(), "{start}..={end}: {least}..={most}");
+            assert!(viewport.zoom >= least && viewport.zoom <= most, "{start}..={end}: zoom {}", viewport.zoom);
+            let mut moved = viewport;
+            moved.zoom_by(f32::NAN, Vec2::splat(10.0));
+            assert!(moved.zoom >= least && moved.zoom <= most, "{start}..={end}: zoom by NaN");
+        }
+    }
+    let one = Viewport::new(5.0..=1.0);
+    assert_eq!(one.zooms(), 1.0..=5.0, "ends in either order");
+    assert_eq!(Viewport::new(f32::NAN..=2.0).zooms(), 2.0..=2.0, "a NaN end gives way to the other");
+    assert_eq!(Viewport::new(f32::NAN..=f32::NAN).zooms(), 1.0..=1.0, "no end at all: zoom 1");
+}
+
+/// Whatever the content's size and the point, a point held on the content is finite and
+/// inside it; a negative or NaN size counts as none.
+#[test]
+fn a_point_is_held_on_any_content_without_panicking() {
+    for (width, height) in AWKWARD.iter().flat_map(|a| AWKWARD.iter().map(move |b| (*a, *b))) {
+        for (x, y) in AWKWARD.iter().flat_map(|a| AWKWARD.iter().map(move |b| (*a, *b))) {
+            let view = View {
+                rect: Rect::from_min_size(Pos2::ZERO, Vec2::splat(100.0)),
+                zoom: 1.0,
+                origin: Pos2::ZERO,
+                size: Vec2::new(width, height),
+            };
+            let held = view.clamp(Pos2::new(x, y));
+            let extent = Vec2::new(width.max(0.0), height.max(0.0));
+            assert!(!held.x.is_nan() && !held.y.is_nan(), "{x},{y} on {width}x{height}: {held:?}");
+            assert!(held.x >= 0.0 && held.x <= extent.x && held.y >= 0.0 && held.y <= extent.y, "{held:?}");
+            let _ = view.to_content_clamped(Pos2::new(x, y));
+        }
+    }
+    let view = View::fitted(Rect::from_min_size(Pos2::ZERO, Vec2::splat(100.0)), Vec2::new(-5.0, f32::NAN));
+    assert_eq!(view.clamp(Pos2::new(3.0, 4.0)), Pos2::ZERO, "no content: its origin");
+}

@@ -184,3 +184,67 @@ fn polygons_that_are_not_convex_are_filled_by_triangles() {
     assert_eq!(triangulate(&l[..3]).len(), 1);
     assert!(triangulate(&l[..2]).is_empty());
 }
+
+/// The awkward numbers a program may hand the geometry: NaN, the infinities, negatives,
+/// subnormals and a huge size.
+const AWKWARD: [f32; 8] = [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, -3.0, 0.0, 1e-45, 7.0, 1e30];
+
+/// Every rect corner the awkward numbers make: ordered, out of order, NaN, `Rect::NOTHING`.
+fn awkward_rects() -> Vec<Rect> {
+    let mut rects = vec![Rect::NOTHING, Rect::EVERYTHING, Rect::from_min_max(pos2(10.0, 10.0), pos2(0.0, 0.0))];
+    for a in AWKWARD {
+        for b in AWKWARD {
+            rects.push(Rect::from_min_max(pos2(a, 0.0), pos2(b, 10.0)));
+            rects.push(Rect::from_min_max(pos2(0.0, a), pos2(10.0, b)));
+        }
+    }
+    rects
+}
+
+/// No rect, however out of order or NaN, makes a circle's hit test panic; one out of order
+/// (`Rect::NOTHING` among them) holds nothing and is touched by nothing, as `Rect::contains`
+/// has it.
+#[test]
+fn any_rect_is_hit_tested_without_panicking() {
+    for rect in awkward_rects() {
+        for centre in [pos2(5.0, 5.0), pos2(f32::NAN, 1.0), pos2(f32::INFINITY, 0.0)] {
+            let hit = circle_hits_rect(centre, 2.0, rect);
+            assert_eq!(hit, Geometry::Rect(rect).touches_circle(centre, 2.0), "{rect:?}");
+            if rect.min.x > rect.max.x || rect.min.y > rect.max.y {
+                assert!(!hit, "{rect:?} is empty");
+            }
+        }
+    }
+    assert!(!circle_hits_rect(pos2(5.0, 5.0), 100.0, Rect::NOTHING));
+    assert!(!circle_hits_rect(pos2(5.0, 5.0), 1.0, Rect::from_min_max(pos2(10.0, 10.0), pos2(0.0, 0.0))));
+    assert!(circle_hits_rect(pos2(12.0, 5.0), 2.5, Rect::from_min_max(pos2(0.0, 0.0), pos2(10.0, 10.0))));
+}
+
+/// Whatever the content's size, a shape moved within it never panics, and a box (turned or
+/// not) ends inside it; a negative or NaN size counts as none.
+#[test]
+fn shapes_move_within_any_content_without_panicking() {
+    let rect = Rect::from_min_max(pos2(1.0, 1.0), pos2(3.0, 3.0));
+    let shapes = [
+        Geometry::Rect(rect),
+        Geometry::Rotated { rect, angle: 10.0 },
+        Geometry::Point(pos2(2.0, 2.0)),
+        Geometry::Polygon(vec![pos2(1.0, 1.0), pos2(3.0, 1.0), pos2(2.0, 3.0)]),
+    ];
+    for (width, height) in AWKWARD.iter().flat_map(|a| AWKWARD.iter().map(move |b| (*a, *b))) {
+        let size = vec2(width, height);
+        let extent = vec2(width.max(0.0), height.max(0.0));
+        for delta in [vec2(1.0, 1.0), vec2(f32::NAN, -2.0), vec2(f32::INFINITY, f32::NEG_INFINITY)] {
+            for shape in &shapes {
+                let moved = shape.moved_within(delta, size);
+                if let Geometry::Rotated { rect, .. } = moved {
+                    let centre = rect.center();
+                    assert!(centre.x >= 0.0 && centre.x <= extent.x, "{size:?} {delta:?}: {centre:?}");
+                    assert!(centre.y >= 0.0 && centre.y <= extent.y, "{size:?} {delta:?}: {centre:?}");
+                }
+            }
+            let held = clamp_rect(Rect::from_min_max(pos2(-5.0, 2.0), pos2(f32::NAN, 9.0)), size);
+            assert!(held.min.x >= 0.0 && held.max.x <= extent.x && held.max.y <= extent.y, "{size:?}: {held:?}");
+        }
+    }
+}

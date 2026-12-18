@@ -168,6 +168,20 @@ fn fit_zoom(room: Vec2, size: Vec2) -> f32 {
     (room.x / size.x).min(room.y / size.y).max(0.0)
 }
 
+/// Content `size` as the canvas keeps things inside it: a negative or NaN side counts as
+/// none. The one rule of what content of a size a program gives holds: [`point_within`] and
+/// the annotation shapes kept inside the content.
+pub fn content_size(size: Vec2) -> Vec2 {
+    // `max` drops a NaN side.
+    size.max(Vec2::ZERO)
+}
+
+/// `point` held within content `size` across ([`content_size`]), a NaN coordinate going to
+/// 0: whatever the numbers, it does not panic, as `clamp` would on a negative or NaN size.
+pub fn point_within(point: Pos2, size: Vec2) -> Pos2 {
+    point.max(Pos2::ZERO).min(content_size(size).to_pos2())
+}
+
 /// How far a fit may zoom content in: the one rule of every canvas's fit, chosen by what the
 /// content is for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -205,10 +219,16 @@ pub struct Viewport {
 }
 
 impl Viewport {
-    /// Content at the view's top left at zoom 1 (held within `zooms`).
+    /// Content at the view's top left at zoom 1, held within `zooms`. The zooms are taken as
+    /// a program may give them: ends in either order, a NaN end giving way to the other (both
+    /// NaN: zoom 1 alone), each end kept positive and finite.
     pub fn new(zooms: RangeInclusive<f32>) -> Self {
-        let (least, most) = (*zooms.start(), *zooms.end());
-        Viewport { pan: Vec2::ZERO, zoom: 1.0_f32.clamp(least, most), least, most }
+        let (start, end) = zooms.into_inner();
+        // `min`/`max` drop a NaN end, and leave none out of order.
+        let (least, most) = if start.is_nan() && end.is_nan() { (1.0, 1.0) } else { (start.min(end), start.max(end)) };
+        let usable = |zoom: f32| zoom.clamp(f32::MIN_POSITIVE, f32::MAX);
+        let viewport = Viewport { pan: Vec2::ZERO, zoom: 1.0, least: usable(least), most: usable(most) };
+        Viewport { zoom: viewport.within(1.0), ..viewport }
     }
 
     /// The viewport with the content's origin at `pan` from the view's top left.
@@ -222,9 +242,9 @@ impl Viewport {
         self.least..=self.most
     }
 
-    /// `zoom` held within the zooms it allows.
+    /// `zoom` held within the zooms it allows (a NaN zoom is the least).
     pub fn within(&self, zoom: f32) -> f32 {
-        zoom.clamp(self.least, self.most)
+        zoom.max(self.least).min(self.most)
     }
 
     /// Where `point` of the content is on the screen, for a view whose top left is at
@@ -347,9 +367,9 @@ impl View {
         Rect::from_min_size(self.origin, self.size * self.zoom)
     }
 
-    /// A content point held within the content's bounds.
+    /// A content point held within the content's bounds ([`point_within`]).
     pub fn clamp(&self, point: Pos2) -> Pos2 {
-        Pos2::new(point.x.clamp(0.0, self.size.x), point.y.clamp(0.0, self.size.y))
+        point_within(point, self.size)
     }
 
     /// A screen point in content units, held within the content's bounds: where a pointer

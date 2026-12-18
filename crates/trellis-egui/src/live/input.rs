@@ -3,7 +3,7 @@
 
 use egui::{Event, EventFilter, Key, Modifiers, PointerButton, Pos2, Response, Ui, Vec2};
 
-use crate::canvas::View;
+use crate::canvas::{View, point_within};
 
 /// One frame's input over a view in [`Mode::Scene`](super::Mode::Scene).
 #[derive(Clone, Debug, PartialEq)]
@@ -73,9 +73,8 @@ pub(super) fn pixel_at(view: &View, pointer: Pos2) -> Option<Pos2> {
     if !content.is_positive() || !content.contains(pointer) {
         return None;
     }
-    let at = view.to_content(pointer);
-    let most = (view.size - Vec2::splat(1.0)).max(Vec2::ZERO);
-    Some(Pos2::new(at.x.floor().clamp(0.0, most.x), at.y.floor().clamp(0.0, most.y)))
+    // Held on the last pixel's corner: a pixel is one wide.
+    Some(point_within(view.to_content(pointer).floor(), view.size - Vec2::splat(1.0)))
 }
 
 /// This frame's input over the view `response`, whose picture is shown as `view` says: a
