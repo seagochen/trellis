@@ -1,6 +1,8 @@
 //! The crates' layering: where `unsafe` code may be, each crate's direct production and test
-//! dependencies across all targets, and every feature each crate has.
+//! dependencies across all targets, every feature each crate has, what a crate re-exports from
+//! another, and the architecture map's list of egui's modules.
 use serde_json::Value;
+use std::path::{Path, PathBuf};
 use std::{fs, process::Command};
 
 /// Every package of the workspace, as `cargo metadata` describes it, or why it could not be read.
@@ -159,6 +161,84 @@ fn test_helpers_are_turned_on_only_for_tests() {
                 .any(|feature| feature == "testing" || feature == "egui-testing")
             {
                 assert_eq!(dep["kind"], "dev", "{name} turns on {target}'s test helpers outside its tests");
+            }
+        }
+    }
+}
+
+/// The modules `trellis-egui` declares public (`pub mod`), in the order of its `lib.rs`.
+fn egui_modules() -> Vec<&'static str> {
+    include_str!("../../trellis-egui/src/lib.rs")
+        .lines()
+        .filter_map(|line| line.strip_prefix("pub mod ")?.strip_suffix(';'))
+        .collect()
+}
+
+/// The architecture's map lists `trellis-egui`'s public modules as its `lib.rs` declares them,
+/// no more and no fewer: the list after `公开模块：` in the egui component's summary, up to `。`.
+#[test]
+fn the_architecture_lists_egui_s_modules_as_they_are() {
+    let architecture = include_str!("../../../.shenshi/analysis/architecture.yaml");
+    let (_, egui) = architecture.split_once("- id: egui").expect("the architecture has the egui component");
+    let (summary, _) = egui.split_once("- id: ").expect("another component follows egui");
+    let (_, listed) = summary.split_once("公开模块：").expect("egui's summary lists its public modules");
+    let (listed, _) = listed.split_once('。').expect("the list ends with 。");
+    let mut listed: Vec<&str> = listed.split('、').collect();
+    let mut modules = egui_modules();
+    listed.sort_unstable();
+    modules.sort_unstable();
+    assert_eq!(listed, modules, "egui's modules in .shenshi/analysis/architecture.yaml");
+}
+
+/// What a library crate re-exports from another crate, each for a reason; anything else is
+/// used from the crate it is in. The entry crate re-exports whole crates: that is its job.
+const CROSS_CRATE: &[(&str, &str)] = &[
+    // `Look::with_system` takes it: a program with the egui feature alone can name it.
+    ("trellis-egui", "pub use trellis_winframe::SystemLook;"),
+    // The program's renderer builds on the same wgpu as the live view's target.
+    ("trellis-egui", "pub use egui_wgpu;"),
+    // A program formats with the same Fluent types the catalogs are made with.
+    ("trellis-i18n", "pub use fluent_bundle;"),
+];
+
+/// Every Rust file under `dir`, at any depth, or why a folder could not be read.
+fn rust_files(dir: &Path) -> std::io::Result<Vec<PathBuf>> {
+    let mut files = Vec::new();
+    for entry in fs::read_dir(dir)? {
+        let path = entry?.path();
+        if path.is_dir() {
+            files.extend(rust_files(&path)?);
+        } else if path.extension().is_some_and(|extension| extension == "rs") {
+            files.push(path);
+        }
+    }
+    Ok(files)
+}
+
+#[test]
+fn library_crates_re_export_from_other_crates_only_what_is_listed() {
+    for pkg in packages().expect("cargo metadata describes the workspace") {
+        let name = name(&pkg);
+        if name == "trellis" || name == "trellis-gallery" {
+            continue;
+        }
+        let dependencies: Vec<String> = pkg["dependencies"]
+            .as_array()
+            .expect("a package lists its dependencies")
+            .iter()
+            .filter_map(|dep| dep["name"].as_str())
+            .map(|dep| dep.replace('-', "_"))
+            .collect();
+        let manifest = Path::new(pkg["manifest_path"].as_str().expect("a package has its manifest path"));
+        let sources = manifest.parent().expect("a manifest is in its crate's folder").join("src");
+        for file in rust_files(&sources).expect("a crate's sources are readable") {
+            let text = fs::read_to_string(&file).expect("a source file is readable");
+            for line in text.lines().map(str::trim) {
+                let Some(path) = line.strip_prefix("pub use ") else { continue };
+                let first = path.trim_start_matches("::").split([':', ';', ' ', '{']).next().unwrap_or_default();
+                if dependencies.iter().any(|dep| dep == first) {
+                    assert!(CROSS_CRATE.contains(&(name, line)), "{name} re-exports another crate's item: {line}");
+                }
             }
         }
     }
