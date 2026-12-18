@@ -1,7 +1,7 @@
 //! Layout: page headings, cards of each kind, a card grid, a board, overlays over a picture, a
 //! panel whose edge is dragged, an empty view and paging.
 
-use egui::{Id, RichText, Sense, Ui, UiBuilder, Vec2};
+use egui::{Id, Rect, RichText, Sense, Ui, UiBuilder, Vec2};
 use trellis::egui::controls::{self, ButtonVariant};
 use trellis::egui::icons::Icon;
 use trellis::egui::layout::{self, Column, OverlayBarAction, OverlayCorner, Side, Splitter};
@@ -51,15 +51,7 @@ pub fn show(ui: &mut Ui, state: &mut State) {
     group(ui, "Card grid", |ui| {
         let items: Vec<String> = (1..=8).map(|at| format!("Project {at}")).collect();
         sized(ui, 220.0, |ui| {
-            layout::card_grid(ui, &items, Vec2::new(200.0, 80.0), |ui, rect, item| {
-                ui.scope_builder(UiBuilder::new().max_rect(rect), |ui| {
-                    layout::card(ui, |ui| {
-                        ui.set_min_size(rect.size() - Vec2::splat(tokens::SPACE_XXL));
-                        layout::card_title(ui, item.as_str());
-                        caption(ui, "320 images");
-                    });
-                });
-            });
+            layout::card_grid(ui, &items, Vec2::new(200.0, 80.0), |ui, rect, item| grid_card(ui, rect, item));
         });
     });
     group(ui, "Board", |ui| board(ui, state));
@@ -153,6 +145,18 @@ fn cards(ui: &mut Ui, state: &mut State) {
     });
 }
 
+/// A card filling `rect`, a cell of the card grid, titled `title`.
+fn grid_card(ui: &mut Ui, rect: Rect, title: &str) {
+    ui.scope_builder(UiBuilder::new().max_rect(rect), |ui| {
+        layout::card(ui, |ui| {
+            // What is left inside the card's border and margin, whatever the theme's line.
+            ui.set_min_height(ui.available_height());
+            layout::card_title(ui, title);
+            caption(ui, "320 images");
+        });
+    });
+}
+
 /// A board of three columns whose cards are dragged between them.
 fn board(ui: &mut Ui, state: &mut State) {
     caption(ui, "Drag a card to another column.");
@@ -223,4 +227,43 @@ fn overlays(ui: &mut Ui) {
             ui.add_space(tokens::SPACE_L);
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use egui::{Pos2, Rect, Shape, Vec2};
+    use trellis::egui::look::Theme;
+
+    use super::grid_card;
+
+    /// The bounds of every shape painted, nested ones included.
+    fn painted(shapes: &[egui::epaint::ClippedShape]) -> Vec<Rect> {
+        fn walk(shape: &Shape, out: &mut Vec<Rect>) {
+            match shape {
+                Shape::Vec(list) => list.iter().for_each(|inner| walk(inner, out)),
+                other => out.push(other.visual_bounding_rect()),
+            }
+        }
+        let mut out = Vec::new();
+        shapes.iter().for_each(|clipped| walk(&clipped.shape, &mut out));
+        out
+    }
+
+    /// A card in a cell of the grid keeps to its cell in every theme, its border whole where
+    /// high contrast widens it.
+    #[test]
+    fn a_grid_card_keeps_to_its_cell_in_every_theme() {
+        let cell = Rect::from_min_size(Pos2::new(10.0, 20.0), Vec2::new(240.0, 80.0));
+        for theme in Theme::ALL {
+            let ctx = egui::Context::default();
+            theme.install(&ctx);
+            let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+                grid_card(ui, cell, "Project 1");
+            });
+            output.textures_delta.clear();
+            for bounds in painted(&output.shapes).into_iter().filter(|bounds| bounds.is_positive()) {
+                assert!(cell.expand(0.01).contains_rect(bounds), "{theme:?}: {bounds:?} leaves the cell {cell:?}");
+            }
+        }
+    }
 }
