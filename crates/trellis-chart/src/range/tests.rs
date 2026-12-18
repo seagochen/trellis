@@ -296,9 +296,9 @@ fn a_focused_picker_has_one_ring_in_every_theme() {
 fn between_buttons(histogram: &ValueHistogram, start: (f64, f64)) -> Harness<'_, (f64, f64)> {
     let mut harness = Harness::builder().with_size(Vec2::new(420.0, 240.0)).with_step_dt(1.0 / 60.0).build_ui_state(
         move |ui, range: &mut (f64, f64)| {
-            let _ = ui.button("Before");
+            let _ = trellis_egui::controls::secondary_button(ui, "Before");
             let _ = RangePicker::new(histogram).show(ui, "range", range);
-            let _ = ui.button("After");
+            let _ = trellis_egui::controls::secondary_button(ui, "After");
         },
         start,
     );
