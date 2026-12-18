@@ -33,23 +33,56 @@ use fluent_bundle::{FluentArgs, FluentResource, FluentValue};
 /// the same version.
 pub use fluent_bundle;
 
+/// A language Trellis speaks: one row of [`LANGS`].
+struct Language {
+    /// Its code, the name of its Fluent file.
+    code: &'static str,
+    /// Its name in its own words.
+    name: &'static str,
+    /// The primary subtag of the system locales it serves (`pt` for `pt-PT` too); the first
+    /// row with a subtag serves it, but for the region rule of [`language_for`].
+    primary: &'static str,
+}
+
+/// Every language, in the order a list to choose from shows them, English first: a language
+/// is a row here.
+const LANGS: &[Language] = &[
+    Language { code: "en", name: "English", primary: "en" },
+    Language { code: "zh-Hans", name: "简体中文", primary: "zh" },
+    Language { code: "zh-Hant-TW", name: "繁體中文", primary: "zh" },
+    Language { code: "pt-BR", name: "Português (Brasil)", primary: "pt" },
+    Language { code: "es", name: "Español", primary: "es" },
+    Language { code: "ja", name: "日本語", primary: "ja" },
+    Language { code: "ko", name: "한국어", primary: "ko" },
+    Language { code: "fr", name: "Français", primary: "fr" },
+];
+
+/// The code of Chinese in traditional characters, which [`language_for`] chooses by region.
+const TRADITIONAL_CHINESE: &str = "zh-Hant-TW";
+
+/// The codes of [`LANGS`], in its order.
+const CODES: [&str; LANGS.len()] = {
+    let mut codes = [""; LANGS.len()];
+    let mut at = 0;
+    while at < LANGS.len() {
+        codes[at] = LANGS[at].code;
+        at += 1;
+    }
+    codes
+};
+
 /// The languages, by their code.
-pub const LANGUAGES: &[&str] = &["en", "zh-Hans", "zh-Hant-TW", "pt-BR", "es", "ja", "ko", "fr"];
+pub const LANGUAGES: &[&str] = &CODES;
+
+/// The row of language `code`, if it is one.
+fn row(code: &str) -> Option<&'static Language> {
+    LANGS.iter().find(|language| language.code == code)
+}
 
 /// Each language's name in its own words, for a list to choose from; empty for a code
 /// not among [`LANGUAGES`].
 pub fn language_name(code: &str) -> &'static str {
-    match code {
-        "en" => "English",
-        "zh-Hans" => "简体中文",
-        "zh-Hant-TW" => "繁體中文",
-        "pt-BR" => "Português (Brasil)",
-        "es" => "Español",
-        "ja" => "日本語",
-        "ko" => "한국어",
-        "fr" => "Français",
-        _ => "",
-    }
+    row(code).map_or("", |language| language.name)
 }
 
 /// The language of [`LANGUAGES`] for the system's locale (a BCP 47 tag such as `zh-TW`,
@@ -60,17 +93,10 @@ pub fn language_for(locale: &str) -> &'static str {
     let locale = locale.replace('_', "-").to_lowercase();
     let mut parts = locale.split('-');
     let primary = parts.next().unwrap_or_default();
-    let traditional = parts.any(|part| matches!(part, "tw" | "hk" | "mo" | "hant"));
-    match primary {
-        "zh" if traditional => "zh-Hant-TW",
-        "zh" => "zh-Hans",
-        "pt" => "pt-BR",
-        "es" => "es",
-        "ja" => "ja",
-        "ko" => "ko",
-        "fr" => "fr",
-        _ => "en",
+    if primary == "zh" && parts.any(|part| matches!(part, "tw" | "hk" | "mo" | "hant")) {
+        return TRADITIONAL_CHINESE;
     }
+    LANGS.iter().find(|language| language.primary == primary).map_or("en", |language| language.code)
 }
 
 /// The language the process starts in: English, or with the `test-isolation` feature the
@@ -94,13 +120,13 @@ thread_local! {
 
 /// The code of [`LANGUAGES`] that `code` is, if it is one.
 fn known(code: &str) -> Option<&'static str> {
-    LANGUAGES.iter().find(|known| **known == code).copied()
+    row(code).map(|language| language.code)
 }
 
 /// Every language of [`LANGUAGES`] with its own name ([`language_name`]), for a list to
 /// choose from.
 pub fn languages() -> impl Iterator<Item = (&'static str, &'static str)> {
-    LANGUAGES.iter().map(|code| (*code, language_name(code)))
+    LANGS.iter().map(|language| (language.code, language.name))
 }
 
 /// The language in effect: this thread's own when one was set, else the process's.
@@ -215,21 +241,34 @@ impl Catalog {
     /// Message `id` in language `code` with `args`, and whether it formatted cleanly (every
     /// argument it names given); none when that language lacks it.
     pub fn format(&self, code: &str, id: &str, args: Option<&FluentArgs<'_>>) -> Option<(String, bool)> {
-        let bundle = self.bundles.get(code)?;
-        let pattern = bundle.get_message(id)?.value()?;
-        let mut errors = Vec::new();
-        let text = bundle.format_pattern(pattern, args, &mut errors).into_owned();
-        Some((text, errors.is_empty()))
+        self.format_part(code, id, None, args)
     }
 
     /// Attribute `attribute` of message `id` (`.short` under `id = …`) in language `code`
     /// with `args`, if it has it and it formats cleanly.
     pub fn attribute_in(&self, code: &str, id: &str, attribute: &str, args: &[(&str, Arg<'_>)]) -> Option<String> {
+        let (text, clean) = self.format_part(code, id, Some(attribute), fluent_args(args).as_ref())?;
+        clean.then_some(text)
+    }
+
+    /// Message `id`'s value, or its `attribute` when one is named, in language `code` with
+    /// `args`, and whether it formatted cleanly; none when that language lacks it.
+    fn format_part(
+        &self,
+        code: &str,
+        id: &str,
+        attribute: Option<&str>,
+        args: Option<&FluentArgs<'_>>,
+    ) -> Option<(String, bool)> {
         let bundle = self.bundles.get(code)?;
-        let pattern = bundle.get_message(id)?.get_attribute(attribute)?.value();
+        let message = bundle.get_message(id)?;
+        let pattern = match attribute {
+            None => message.value()?,
+            Some(attribute) => message.get_attribute(attribute)?.value(),
+        };
         let mut errors = Vec::new();
-        let text = bundle.format_pattern(pattern, fluent_args(args).as_ref(), &mut errors).into_owned();
-        errors.is_empty().then_some(text)
+        let text = bundle.format_pattern(pattern, args, &mut errors).into_owned();
+        Some((text, errors.is_empty()))
     }
 
     /// Message `id` in language `code` with `args`, if that language has it and it formats
@@ -284,12 +323,7 @@ pub mod testing {
         if let Err((_, errors)) = FluentResource::try_new(source.to_string()) {
             return Err(format!("{errors:?}"));
         }
-        // A message starts its line with its id; continuation lines are indented.
-        let mut ids: Vec<String> = source
-            .lines()
-            .filter(|line| line.starts_with(|first: char| first.is_ascii_alphabetic()))
-            .filter_map(|line| line.split_once('=').map(|(id, _)| id.trim().to_string()))
-            .collect();
+        let mut ids: Vec<String> = messages(source).into_iter().map(|(id, _)| id).collect();
         ids.sort();
         Ok(ids)
     }
@@ -437,8 +471,6 @@ pub mod testing {
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::unwrap_used)]
-
     use super::*;
 
     #[test]
@@ -450,6 +482,19 @@ mod tests {
         for language in chosen {
             assert!(LANGUAGES.contains(&language), "{language}");
         }
+    }
+
+    /// Each language's own code chooses it again, so each row's subtag and the region rule
+    /// lead to a language of the table, and no two rows share a code.
+    #[test]
+    fn every_language_is_chosen_by_its_own_code() {
+        for code in LANGUAGES {
+            assert_eq!(language_for(code), *code);
+        }
+        let mut codes = LANGUAGES.to_vec();
+        codes.sort_unstable();
+        codes.dedup();
+        assert_eq!(codes.len(), LANGUAGES.len(), "no two alike");
     }
 
     /// Every language has a name of its own; Chinese is told apart by its script alone.

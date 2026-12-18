@@ -299,8 +299,8 @@ pub struct Frame {
 
 impl Frame {
     /// A frame of `columns`, in order; an error when a name repeats or a length differs. (No
-    /// `Frame::new`: the look's conventions keep that spelling for egui's frames. An empty frame
-    /// is the `Default`.)
+    /// `Frame::new`, which reads as egui's frame, refused by the look's conventions. An empty
+    /// frame is the `Default`.)
     pub fn from_columns<N: Into<String>>(columns: impl IntoIterator<Item = (N, Column)>) -> Result<Frame, FrameError> {
         let mut frame = Self::default();
         for (name, column) in columns {
@@ -485,7 +485,8 @@ mod tests {
         assert_eq!(c.codes(), [Some(0), Some(1), Some(0), Some(2)]);
         assert_eq!(c.get(3), Some("c"));
         assert_eq!(c.get(9), None);
-        let ordered = Categorical::with_order(["b", "a", "z", "c"], ["c", "b", "a"]).unwrap_or_default();
+        let ordered = Categorical::with_order(["b", "a", "z", "c"], ["c", "b", "a"])
+            .expect("an order of known and unknown levels");
         assert_eq!(ordered.levels(), ["c", "b", "a"]);
         assert_eq!(ordered.codes(), [Some(1), Some(2), None, Some(0)], "a value outside the order is missing");
         assert_eq!(Categorical::with_order(["a"], ["a", "a"]), Err(FrameError::DuplicateLevel("a".into())));
@@ -499,7 +500,7 @@ mod tests {
             ("x", Column::numeric([1.0, f64::NAN, 3.0, 4.0])),
             ("g", Column::categorical(["a", "b", "a", "b"])),
         ])
-        .unwrap();
+        .expect("columns of one length");
         let chained = Frame::default().with_numeric("x", [1.0, 2.0]).and_then(|f| f.with_categorical("g", ["a", "b"]));
         assert_eq!(chained.map(|f| f.names().count()), Ok(2));
         assert_eq!(frame.len(), 4);
@@ -511,13 +512,13 @@ mod tests {
         );
         assert!(matches!(frame.categorical("x"), Err(FrameError::WrongKind { .. })));
         assert_eq!(frame.column("nope"), Err(FrameError::MissingColumn("nope".into())));
-        let split = frame.split("x", "g").unwrap_or_default();
+        let split = frame.split("x", "g").expect("x split by g");
         assert_eq!(split, vec![("a", vec![1.0, 3.0]), ("b", vec![4.0])], "NaN rows are dropped");
     }
 
     #[test]
     fn bad_columns_are_errors_not_panics() {
-        let mut frame = Frame::default().with_numeric("x", [1.0, 2.0]).unwrap();
+        let mut frame = Frame::default().with_numeric("x", [1.0, 2.0]).expect("one numeric column");
         assert_eq!(
             frame.push("y", Column::Numeric(vec![1.0])),
             Err(FrameError::LengthMismatch { column: "y".into(), expected: 2, found: 1 })
@@ -534,19 +535,19 @@ mod tests {
         Frame::default()
             .with_numeric("t", Vec::new())
             .and_then(|f| f.with_categorical("g", Vec::<&str>::new()))
-            .unwrap()
+            .expect("two empty columns")
     }
 
     /// Rows go on the end, each value into its column; new levels go last.
     #[test]
     fn rows_are_pushed_column_by_column() {
         let mut frame = live();
-        frame.push_row(&[1.0.into(), "a".into()]).unwrap();
-        frame.push_row(&[Value::Number(f64::NAN), Value::Category(None)]).unwrap();
-        frame.extend_rows([[2.0.into(), "b".into()], [3.0.into(), "a".into()]]).unwrap();
+        frame.push_row(&[1.0.into(), "a".into()]).expect("the row fits the columns");
+        frame.push_row(&[Value::Number(f64::NAN), Value::Category(None)]).expect("the row fits the columns");
+        frame.extend_rows([[2.0.into(), "b".into()], [3.0.into(), "a".into()]]).expect("the rows fit the columns");
         assert_eq!(frame.len(), 4);
         assert_eq!(frame.numeric("t").map(|t| t[3]), Ok(3.0));
-        let g = frame.categorical("g").unwrap();
+        let g = frame.categorical("g").expect("g is categorical");
         assert_eq!(g.levels(), ["a", "b"]);
         assert_eq!(g.codes(), [Some(0), None, Some(1), Some(0)]);
     }
@@ -579,30 +580,30 @@ mod tests {
         let mut frame = live().with_max_rows(3);
         assert_eq!(frame.max_rows(), Some(3));
         for (t, g) in [(0.0, "a"), (1.0, "b"), (2.0, "c"), (3.0, "b"), (4.0, "c")] {
-            frame.push_row(&[t.into(), g.into()]).unwrap();
+            frame.push_row(&[t.into(), g.into()]).expect("the row fits the columns");
         }
         assert_eq!(frame.numeric("t"), Ok(&[2.0, 3.0, 4.0][..]));
-        let g = frame.categorical("g").unwrap();
+        let g = frame.categorical("g").expect("g is categorical");
         assert_eq!(g.levels(), ["a", "b", "c"], "a is gone from the rows, not from the levels");
         assert_eq!(g.codes(), [Some(2), Some(1), Some(2)]);
-        frame.extend_rows((5..10).map(|t| [f64::from(t).into(), Value::from("a")])).unwrap();
+        frame.extend_rows((5..10).map(|t| [f64::from(t).into(), Value::from("a")])).expect("the rows fit the columns");
         assert_eq!(frame.numeric("t"), Ok(&[7.0, 8.0, 9.0][..]));
         assert_eq!(frame.categorical("g").map(|g| g.codes().to_vec()), Ok(vec![Some(0); 3]));
         frame.set_max_rows(Some(1));
         assert_eq!(frame.len(), 1, "a lower limit drops rows at once");
         frame.set_max_rows(None);
-        frame.push_row(&[10.0.into(), "b".into()]).unwrap();
+        frame.push_row(&[10.0.into(), "b".into()]).expect("the row fits the columns");
         assert_eq!(frame.len(), 2);
     }
 
     /// A column built with its levels given takes no new ones: a value outside them is missing.
     #[test]
     fn given_levels_stay_closed() {
-        let ordered = Categorical::with_order(["b"], ["a", "b"]).unwrap();
-        let mut frame = Frame::from_columns([("g", Column::Categorical(ordered))]).unwrap();
-        frame.push_row(&["z".into()]).unwrap();
-        frame.push_row(&["a".into()]).unwrap();
-        let g = frame.categorical("g").unwrap();
+        let ordered = Categorical::with_order(["b"], ["a", "b"]).expect("an order without repeats");
+        let mut frame = Frame::from_columns([("g", Column::Categorical(ordered))]).expect("one categorical column");
+        frame.push_row(&["z".into()]).expect("the row fits the column");
+        frame.push_row(&["a".into()]).expect("the row fits the column");
+        let g = frame.categorical("g").expect("g is categorical");
         assert_eq!(g.levels(), ["a", "b"]);
         assert_eq!(g.codes(), [Some(1), None, Some(0)]);
     }

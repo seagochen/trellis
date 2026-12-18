@@ -5,7 +5,7 @@ use egui::{Pos2, Rect};
 use trellis_egui::canvas::View;
 use trellis_egui::look::annotate::ANNOTATE_MIN_BOX;
 
-use super::{Edit, Event, Key, content};
+use super::{Edit, Event, Key};
 use crate::geometry::{Geometry, clamp_rect};
 
 /// Drags out a box.
@@ -40,12 +40,12 @@ impl RectTool {
     pub fn event(&mut self, view: &View, event: &Event) -> Edit<Geometry> {
         match (*event, self.drag) {
             (Event::Press { at, .. }, _) => {
-                let start = content(view, at);
+                let start = view.to_content_clamped(at);
                 self.drag = Some((start, start));
                 Edit::Started
             }
             (Event::Move { at, .. }, Some((start, _))) => {
-                self.drag = Some((start, content(view, at)));
+                self.drag = Some((start, view.to_content_clamped(at)));
                 Edit::Going
             }
             (Event::Release { at, .. }, Some((start, _))) => {

@@ -1,47 +1,22 @@
-//! What the components' tests share: a context in any theme, a frame with events, and the
-//! events of a pointer and the keyboard.
+//! What components' tests share, here and in a program's: a context in any theme, a frame
+//! with events, the events of a pointer and the keyboard, a stand-in icon, and the shapes a
+//! frame painted. Built for Trellis's own tests and, with the `testing` feature, for other
+//! crates' (turn it on in `[dev-dependencies]` only).
 
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, RawInput, Rect};
 
-use crate::look::{Look, Palette};
+use crate::look::{Look, Theme};
 
-/// A context with the look installed, in the dark theme when `dark`.
+/// A context with the standard look installed, in the dark theme when `dark`.
 pub fn themed(dark: bool) -> egui::Context {
-    Variant { look: Look::STANDARD, dark }.ctx()
+    in_theme(Theme { look: Look::STANDARD, dark })
 }
 
-/// One of the six themes a component is tested in: a look, light or dark.
-#[derive(Clone, Copy, Debug)]
-pub struct Variant {
-    /// Its material and contrast.
-    pub look: Look,
-    /// Whether it is dark.
-    pub dark: bool,
-}
-
-impl Variant {
-    /// A context with this theme installed and chosen.
-    pub fn ctx(self) -> egui::Context {
-        let ctx = egui::Context::default();
-        self.install(&ctx);
-        ctx
-    }
-
-    /// Install this theme in `ctx` (a harness's) and choose it.
-    pub fn install(self, ctx: &egui::Context) {
-        crate::look::install_look(ctx, self.look);
-        ctx.set_theme(if self.dark { egui::Theme::Dark } else { egui::Theme::Light });
-    }
-
-    /// Its palette.
-    pub fn palette(self) -> Palette {
-        self.look.palette(self.dark)
-    }
-}
-
-/// Every theme: each look ([`Look::ALL`]), light and dark.
-pub fn variants() -> impl Iterator<Item = Variant> {
-    Look::ALL.into_iter().flat_map(|look| [false, true].map(|dark| Variant { look, dark }))
+/// A context with `theme` installed and chosen.
+pub fn in_theme(theme: Theme) -> egui::Context {
+    let ctx = egui::Context::default();
+    theme.install(&ctx);
+    ctx
 }
 
 /// The screen every test frame has: 1000 × 700.
@@ -102,7 +77,9 @@ impl egui::load::ImageLoader for WhiteIcons {
     }
 }
 
-/// Install the stand-in icon loader ([`WhiteIcons`]) in `ctx`.
+/// Install a stand-in for the SVG loader a program installs in `ctx`: every Trellis icon loads
+/// at once as a white square of the size asked, so what a component paints with it can be read
+/// from its shapes.
 pub fn with_icons(ctx: &egui::Context) {
     ctx.add_image_loader(std::sync::Arc::new(WhiteIcons));
 }
@@ -112,13 +89,13 @@ pub fn icon() -> egui::ImageSource<'static> {
     egui::ImageSource::Texture(egui::load::SizedTexture::new(egui::TextureId::default(), egui::Vec2::splat(16.0)))
 }
 
-/// Every rect painted with a fill in `shapes`, nested shapes included.
-pub fn fills(shapes: &[egui::epaint::ClippedShape]) -> Vec<(Rect, egui::Color32)> {
-    fn walk(shape: &egui::Shape, out: &mut Vec<(Rect, egui::Color32)>) {
+/// Every shape in `shapes`, those nested in a [`egui::Shape::Vec`] included, in the order
+/// painted.
+pub fn shapes(shapes: &[egui::epaint::ClippedShape]) -> Vec<&egui::Shape> {
+    fn walk<'a>(shape: &'a egui::Shape, out: &mut Vec<&'a egui::Shape>) {
         match shape {
-            egui::Shape::Rect(rect) => out.push((rect.rect, rect.fill)),
             egui::Shape::Vec(list) => list.iter().for_each(|inner| walk(inner, out)),
-            _ => {}
+            other => out.push(other),
         }
     }
     let mut out = Vec::new();
@@ -126,4 +103,50 @@ pub fn fills(shapes: &[egui::epaint::ClippedShape]) -> Vec<(Rect, egui::Color32)
         walk(&shape.shape, &mut out);
     }
     out
+}
+
+/// Every rect painted with a fill in `shapes`, nested shapes included.
+pub fn fills(shapes: &[egui::epaint::ClippedShape]) -> Vec<(Rect, egui::Color32)> {
+    self::shapes(shapes)
+        .into_iter()
+        .filter_map(|shape| match shape {
+            egui::Shape::Rect(rect) => Some((rect.rect, rect.fill)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Every text painted in `shapes`, nested shapes included, in the order painted.
+pub fn texts(shapes: &[egui::epaint::ClippedShape]) -> Vec<String> {
+    self::shapes(shapes)
+        .into_iter()
+        .filter_map(|shape| match shape {
+            egui::Shape::Text(text) => Some(text.galley.text().to_string()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// How many keyboard focus rings ([`Palette::focus_ring`](crate::look::Palette::focus_ring))
+/// a frame in `theme` paints once the response `add` gives has the keyboard: one, whoever
+/// draws it, for a focusable part that rings through
+/// [`focus_ring_for`](crate::look::focus_ring_for).
+pub fn focus_rings(theme: Theme, mut add: impl FnMut(&mut egui::Ui) -> egui::Response) -> usize {
+    let ctx = in_theme(theme);
+    let mut id = None;
+    frame_ctx(&ctx, Vec::new(), |ui| id = Some(add(ui).id));
+    if let Some(id) = id {
+        ctx.memory_mut(|memory| memory.request_focus(id));
+    }
+    frame_ctx(&ctx, Vec::new(), |ui| {
+        add(ui);
+    });
+    let output = frame_ctx(&ctx, Vec::new(), |ui| {
+        add(ui);
+    });
+    let ring = theme.palette().focus_ring();
+    shapes(&output.shapes)
+        .into_iter()
+        .filter(|shape| matches!(shape, egui::Shape::Rect(rect) if rect.stroke == ring))
+        .count()
 }

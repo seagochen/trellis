@@ -10,15 +10,19 @@
 //! styles. [`Palette::of`] reads both, so a part asks for its colours the same way in every
 //! theme. High contrast ignores glass: its colours need an opaque ground. [`Look::with_system`]
 //! merges the user's choice with the system's settings and whether the window has a system
-//! material behind it (glass falls back to solid without one).
+//! material behind it (glass falls back to solid without one). A [`Theme`] is a look in light
+//! or dark: [`Theme::ALL`] lists the six that differ once in effect, each named.
+#![expect(clippy::disallowed_methods, reason = "the look: where every colour is made from numbers, once")]
 
 use egui::{Color32, CornerRadius, FontFamily, FontId, Margin, Shadow, Stroke, TextStyle, Ui, Vec2};
 pub use trellis_winframe::SystemLook;
 
 pub mod annotate;
 pub mod chart;
-pub use annotate::AnnotateColors;
-pub use chart::{ChartColors, MarkerShape};
+mod theme;
+pub use annotate::AnnotateColours;
+pub use chart::{ChartColours, MarkerShape};
+pub use theme::Theme;
 
 /// What a window's grounds are made of.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -125,6 +129,46 @@ pub const LINE_WIDTH_HIGH: f32 = 2.0;
 pub const FOCUS_WIDTH: f32 = 1.0;
 /// See [`FOCUS_WIDTH`].
 pub const FOCUS_WIDTH_HIGH: f32 = 3.0;
+/// The width of a pressed button's border; under high contrast, twice the bold line.
+pub const PRESS_WIDTH: f32 = 2.0;
+/// See [`PRESS_WIDTH`].
+pub const PRESS_WIDTH_HIGH: f32 = 2.0 * LINE_WIDTH_HIGH;
+/// The width of an outline that calls for attention (a drop zone dragged over, a canvas
+/// navigator's view): half again a line, under high contrast half again the bold line.
+pub const EMPHASIS_WIDTH: f32 = 1.5 * LINE_WIDTH;
+/// See [`EMPHASIS_WIDTH`].
+pub const EMPHASIS_WIDTH_HIGH: f32 = 1.5 * LINE_WIDTH_HIGH;
+
+/// How strong [`Palette::veil`] is over a row or tool button under the pointer, of 255.
+pub const VEIL_HOVER: u8 = 0x14;
+/// How strong the veil is over an item of a bar (the status bar, the menu bar) under the
+/// pointer or opened.
+pub const VEIL_BAR: u8 = 0x1A;
+/// How strong the veil is over a tab's close button under the pointer.
+pub const VEIL_CLOSE: u8 = 0x1F;
+/// How strong the veil is over the title bar's command centre under the pointer.
+pub const VEIL_FIELD: u8 = 0x0F;
+/// How strong the veil is over every other row of a data table.
+pub const VEIL_STRIPE: u8 = 0x0A;
+
+/// How far ([`mix`]) a solid fill moves towards [`Palette::shade`] under the pointer.
+pub const MIX_HOVER: f32 = 0.12;
+/// How far a solid fill moves towards [`Palette::shade`] pressed.
+pub const MIX_PRESS: f32 = 0.24;
+/// How far a pressed fill moves past its hovered one: a primary button's, a danger outline's.
+pub const MIX_PRESS_STEP: f32 = 0.18;
+/// How far a disabled button's fill moves towards the muted ground.
+pub const MIX_DISABLED_FILL: f32 = 0.65;
+/// How far a disabled button's text moves towards the surface.
+pub const MIX_DISABLED_TEXT: f32 = 0.6;
+/// How far a disabled mark (a tool button's icon, a welcome page's link) fades into its
+/// ground.
+pub const MIX_FAINT: f32 = 0.5;
+/// How far text that does not apply (a disabled entry, a step not reached) fades into its
+/// ground.
+pub const MIX_INAPPLICABLE: f32 = 0.45;
+/// How far a help icon at rest fades into the surface, until the pointer is over it.
+pub const MIX_RESTING: f32 = 0.18;
 /// How opaque a glass theme's page, surface and muted grounds are: enough that text keeps
 /// 4.5:1 over a white or a black desktop.
 pub const GLASS_ALPHA: u8 = 208;
@@ -146,8 +190,13 @@ pub struct Palette {
     pub text: Color32,
     /// Text that matters less: hints, labels.
     pub text_muted: Color32,
-    /// The accent: what is chosen, what goes ahead, links, focus.
+    /// The accent as a fill: a primary button, a count badge, a status bar in the accent,
+    /// carrying [`Palette::on_accent`].
     pub accent: Color32,
+    /// The accent as ink on the page's grounds: links, a chosen tab's or row's name, the
+    /// focus ring, an outline or a thin bar in the accent. In the dark theme it is lighter than
+    /// [`Palette::accent`], which must stay dark enough to carry white text.
+    pub accent_ink: Color32,
     /// The accent under the pointer.
     pub accent_hover: Color32,
     /// Accent-tinted background for selected items.
@@ -209,6 +258,7 @@ pub const LIGHT: Palette = Palette {
     text: Color32::from_rgb(0x18, 0x18, 0x1B),
     text_muted: Color32::from_rgb(0x6B, 0x6B, 0x74),
     accent: Color32::from_rgb(0x25, 0x63, 0xEB),
+    accent_ink: Color32::from_rgb(0x25, 0x63, 0xEB),
     accent_hover: Color32::from_rgb(0x1D, 0x4E, 0xD8),
     accent_soft: Color32::from_rgb(0xEC, 0xF2, 0xFE),
     on_accent: Color32::WHITE,
@@ -244,8 +294,9 @@ pub const DARK: Palette = Palette {
     border_strong: Color32::from_rgb(0x3F, 0x3F, 0x46),
     text: Color32::from_rgb(0xEC, 0xEC, 0xEF),
     text_muted: Color32::from_rgb(0xA1, 0xA1, 0xAA),
-    accent: Color32::from_rgb(0x3B, 0x82, 0xF6),
-    accent_hover: Color32::from_rgb(0x60, 0x9B, 0xFA),
+    accent: Color32::from_rgb(0x25, 0x63, 0xEB),
+    accent_ink: Color32::from_rgb(0x3B, 0x82, 0xF6),
+    accent_hover: Color32::from_rgb(0x1D, 0x4E, 0xD8),
     accent_soft: Color32::from_rgb(0x1C, 0x2A, 0x45),
     on_accent: Color32::WHITE,
     accent_solid: Color32::from_rgb(0x3B, 0x82, 0xF6),
@@ -282,6 +333,7 @@ pub const HIGH_CONTRAST_LIGHT: Palette = Palette {
     text: Color32::BLACK,
     text_muted: Color32::from_rgb(0x3F, 0x3F, 0x46),
     accent: Color32::from_rgb(0x1E, 0x40, 0xAF),
+    accent_ink: Color32::from_rgb(0x1E, 0x40, 0xAF),
     accent_hover: Color32::from_rgb(0x1E, 0x3A, 0x8A),
     accent_soft: Color32::from_rgb(0xE6, 0xED, 0xFD),
     on_accent: Color32::WHITE,
@@ -319,6 +371,7 @@ pub const HIGH_CONTRAST_DARK: Palette = Palette {
     text: Color32::WHITE,
     text_muted: Color32::from_rgb(0xD4, 0xD4, 0xD8),
     accent: Color32::from_rgb(0x8A, 0xB8, 0xFF),
+    accent_ink: Color32::from_rgb(0x8A, 0xB8, 0xFF),
     accent_hover: Color32::from_rgb(0xA8, 0xCB, 0xFF),
     accent_soft: Color32::from_rgb(0x10, 0x24, 0x48),
     on_accent: Color32::BLACK,
@@ -388,12 +441,6 @@ impl Palette {
         Look::of_ctx(ctx).palette(ctx.theme() == egui::Theme::Dark)
     }
 
-    /// The standard dark palette when `dark`, else the standard light one, whatever look is
-    /// installed (for [`Look`]'s, [`Look::palette`]).
-    pub fn for_dark(dark: bool) -> Palette {
-        if dark { DARK } else { LIGHT }
-    }
-
     /// Whether this is a dark theme's palette.
     pub fn is_dark(&self) -> bool {
         self.dark
@@ -409,16 +456,34 @@ impl Palette {
         self.look.material == Material::Glass
     }
 
+    /// `standard`, or `high` under high contrast: every width that thickens for people with
+    /// low vision is picked here.
+    pub fn by_contrast<T>(&self, standard: T, high: T) -> T {
+        if self.is_high_contrast() { high } else { standard }
+    }
+
     /// The width of a border, divider or outline: [`LINE_WIDTH`], or [`LINE_WIDTH_HIGH`]
     /// under high contrast.
     pub fn line_width(&self) -> f32 {
-        if self.is_high_contrast() { LINE_WIDTH_HIGH } else { LINE_WIDTH }
+        self.by_contrast(LINE_WIDTH, LINE_WIDTH_HIGH)
     }
 
     /// The width of a keyboard focus ring: [`FOCUS_WIDTH`], or [`FOCUS_WIDTH_HIGH`] under high
     /// contrast.
     pub fn focus_width(&self) -> f32 {
-        if self.is_high_contrast() { FOCUS_WIDTH_HIGH } else { FOCUS_WIDTH }
+        self.by_contrast(FOCUS_WIDTH, FOCUS_WIDTH_HIGH)
+    }
+
+    /// The width of a pressed button's border: [`PRESS_WIDTH`], or [`PRESS_WIDTH_HIGH`] under
+    /// high contrast.
+    pub fn press_width(&self) -> f32 {
+        self.by_contrast(PRESS_WIDTH, PRESS_WIDTH_HIGH)
+    }
+
+    /// The width of an outline that calls for attention: [`EMPHASIS_WIDTH`], or
+    /// [`EMPHASIS_WIDTH_HIGH`] under high contrast.
+    pub fn emphasis_width(&self) -> f32 {
+        self.by_contrast(EMPHASIS_WIDTH, EMPHASIS_WIDTH_HIGH)
     }
 
     /// A border, divider or outline in `colour`, [`Palette::line_width`] wide.
@@ -426,10 +491,20 @@ impl Palette {
         Stroke::new(self.line_width(), colour)
     }
 
-    /// The ring round what has the keyboard, [`Palette::focus_width`] wide: the accent, or
-    /// under high contrast the text's colour, which stands out on every fill and ground.
+    /// A pressed button's border in `colour`, [`Palette::press_width`] wide.
+    pub fn press_line(&self, colour: Color32) -> Stroke {
+        Stroke::new(self.press_width(), colour)
+    }
+
+    /// An outline that calls for attention in `colour`, [`Palette::emphasis_width`] wide.
+    pub fn emphasis_line(&self, colour: Color32) -> Stroke {
+        Stroke::new(self.emphasis_width(), colour)
+    }
+
+    /// The ring round what has the keyboard, [`Palette::focus_width`] wide: the accent's ink,
+    /// or under high contrast the text's colour, which stands out on every fill and ground.
     pub fn focus_ring(&self) -> Stroke {
-        Stroke::new(self.focus_width(), if self.is_high_contrast() { self.text } else { self.accent })
+        Stroke::new(self.focus_width(), self.by_contrast(self.accent_ink, self.text))
     }
 
     /// The shadow under a window or dialog in this theme.
@@ -498,7 +573,7 @@ impl Tone {
             Tone::Danger => palette.danger,
             Tone::Warning => palette.warning,
             Tone::Success => palette.success,
-            Tone::Info => palette.accent,
+            Tone::Info => palette.accent_ink,
             Tone::Muted => palette.text_muted,
         }
     }
@@ -529,6 +604,12 @@ pub const OVERLAY_TEXT: Color32 = Color32::WHITE;
 pub const WINDOW_CLOSE_INK: Color32 = Color32::WHITE;
 /// The tint that leaves a picture's colours as they are, for `Painter::image`.
 pub const NO_TINT: Color32 = Color32::WHITE;
+
+/// A pressed fill from its `hovered` one: [`MIX_PRESS_STEP`] further from `ink`, the text it
+/// carries, so pressing never takes the text's contrast away (a primary button's).
+pub fn press_from(hovered: Color32, ink: Color32) -> Color32 {
+    mix(hovered, ink_on(ink), MIX_PRESS_STEP)
+}
 
 /// Black or white, whichever reads better on `fill` (a label on a class's colour).
 pub fn ink_on(fill: Color32) -> Color32 {
@@ -740,6 +821,9 @@ pub const MENU_BAR_MENU_WIDTH: f32 = 240.0;
 pub const COMMAND_CENTRE_MAX_WIDTH: f32 = 600.0;
 /// See [`COMMAND_CENTRE_MAX_WIDTH`].
 pub const COMMAND_CENTRE_MIN_WIDTH: f32 = 120.0;
+/// The share of the title bar's width the command centre takes, at most
+/// [`COMMAND_CENTRE_MAX_WIDTH`].
+pub const COMMAND_CENTRE_SHARE: f32 = 0.38;
 /// A welcome page's title, its subtitle and a section's name.
 pub const WELCOME_TITLE_SIZE: f32 = 32.0;
 /// See [`WELCOME_TITLE_SIZE`].
@@ -764,6 +848,85 @@ pub const MARKDOWN_QUOTE_BAR: f32 = 3.0;
 pub const MARKDOWN_STRONG_GROWTH: f32 = 0.5;
 /// How much smaller inline code is than the text around it (never below [`SMALL_SIZE`]).
 pub const MARKDOWN_CODE_SHRINK: f32 = 1.0;
+/// The gap between a Markdown flowchart's layers, and between the nodes of a layer.
+pub const MARKDOWN_FLOW_LAYER_GAP: f32 = 48.0;
+/// See [`MARKDOWN_FLOW_LAYER_GAP`].
+pub const MARKDOWN_FLOW_NODE_GAP: f32 = 16.0;
+/// How far a flowchart's link bends out for each layer it passes over.
+pub const MARKDOWN_FLOW_BEND: f32 = 26.0;
+/// The room round a flowchart node's text, across and down: a box's, and a diamond's.
+pub const MARKDOWN_FLOW_BOX_PAD: Vec2 = Vec2::new(20.0, 12.0);
+/// See [`MARKDOWN_FLOW_BOX_PAD`].
+pub const MARKDOWN_FLOW_DIAMOND_PAD: Vec2 = Vec2::new(28.0, 18.0);
+/// The room round a flowchart, past its nodes and bent links.
+pub const MARKDOWN_FLOW_EDGE: f32 = SPACE_XS;
+/// The width of a flowchart's links; under high contrast, as much bolder as a line is.
+pub const MARKDOWN_FLOW_LINE: f32 = 1.3;
+/// See [`MARKDOWN_FLOW_LINE`].
+pub const MARKDOWN_FLOW_LINE_HIGH: f32 = MARKDOWN_FLOW_LINE * LINE_WIDTH_HIGH / LINE_WIDTH;
+/// A dotted flowchart link's dash, and the gap between dashes.
+pub const MARKDOWN_FLOW_DASH: f32 = 5.0;
+/// See [`MARKDOWN_FLOW_DASH`].
+pub const MARKDOWN_FLOW_DASH_GAP: f32 = SPACE_XS;
+/// A flowchart arrowhead's length, and its half-width.
+pub const MARKDOWN_FLOW_ARROW: Vec2 = Vec2::new(SPACE_S, SPACE_XS);
+
+/// The room macOS's three window buttons take at the title bar's left end.
+pub const WINDOW_MAC_BUTTONS: f32 = 72.0;
+/// The width of a title bar's window button.
+pub const WINDOW_BUTTON_WIDTH: f32 = 44.0;
+/// How close to a window's edge the pointer resizes it, for a program that draws its frame.
+pub const RESIZE_EDGE: f32 = 5.0;
+/// Half the room a dragged edge can be grabbed in, either side of its line.
+pub const EDGE_GRAB: f32 = SPACE_XS - LINE_WIDTH;
+/// The room a thin upright or level separator takes across: a tool strip's, a menu's.
+pub const SEPARATOR_ROOM: f32 = SPACE_S + LINE_WIDTH;
+/// The most room a welcome page keeps above its column, however tall the page.
+pub const WELCOME_TOP_MAX: f32 = 200.0;
+/// The box a help icon (`controls::info`) takes, round the icon.
+pub const INFO_BOX: Vec2 = Vec2::new(ICON_SIZE + SPACE_XS, ICON_SIZE + SPACE_S);
+/// The room a choice list keeps past its widest entry: the tick, the margins and a scroll bar.
+pub const CHOICE_ROOM: f32 = 3.0 * ICON_SIZE;
+/// The room after a counted tool button's counts.
+pub const COUNTED_PADDING: f32 = 3.0;
+/// How far a counted tool button's counts start inside its icon square: a point after the
+/// icon, in the square's own margin, so the counts take little of a crowded row.
+pub const COUNTED_OVERLAP: f32 = (ACTION_SIZE - ICON_SIZE) / 2.0 - LINE_WIDTH;
+/// Side of the soft circle behind an empty view's icon, and of the icon in it.
+pub const EMPTY_BADGE: f32 = 88.0;
+/// See [`EMPTY_BADGE`].
+pub const EMPTY_BADGE_ICON: f32 = 48.0;
+
+/// The corner radius of a chip.
+pub const CHIP_RADIUS: u8 = RADIUS_SMALL;
+/// A chip's total padding across, and down.
+pub const CHIP_PAD_X: f32 = 2.0 * TAG_MARGIN.left as f32;
+/// See [`CHIP_PAD_X`].
+pub const CHIP_PAD_Y: f32 = 2.0 * TAG_MARGIN.top as f32;
+/// The side of a chip's leading icon.
+pub const CHIP_ICON_SIZE: f32 = 11.0;
+/// The room between a chip's icon and its caption.
+pub const CHIP_ICON_GAP: f32 = 3.0;
+
+/// How far a corner status badge over a picture sits in from its edges.
+pub const OVERLAY_BADGE_INSET: f32 = SPACE_XS;
+/// The room inside a corner status badge, across and down.
+pub const OVERLAY_BADGE_PAD: Vec2 = Vec2::new(6.0, 2.0);
+/// The room between a badge's icon and its text.
+pub const OVERLAY_BADGE_ICON_GAP: f32 = SPACE_XS;
+/// How opaque a badge's border, tinted with its ink, is (of 255): it parts the badge from a
+/// light or dark photo.
+pub const OVERLAY_BADGE_BORDER_ALPHA: u8 = 56;
+/// The room across inside a single-line bar over a picture.
+pub const OVERLAY_BAR_PAD_X: f32 = 6.0;
+/// The room inside an action pill in a bar over a picture, across and down.
+pub const OVERLAY_PILL_PAD: Vec2 = Vec2::new(5.0, 1.5);
+/// How far a pill sits in from the bar's right end, and the least room above and below it.
+pub const OVERLAY_PILL_INSET: f32 = SPACE_XXS;
+/// The least room between a bar's text and its pill.
+pub const OVERLAY_PILL_GAP: f32 = SPACE_XS;
+/// The most of a picture's height a wrapped caption bar covers.
+pub const OVERLAY_CAPTION_SHARE: f32 = 0.4;
 
 /// Side of an icon in a control, of one in a tag, and of a large one (an activity bar's).
 pub const ICON_SIZE: f32 = 16.0;
@@ -803,9 +966,21 @@ pub fn install_look(ctx: &egui::Context, look: Look) {
     ctx.add_plugin(FocusRing);
 }
 
+/// Ring `rect` when `response` has the keyboard focus: the one way a focusable part of
+/// Trellis (or of a program) shows its focus, so every part has exactly one ring in every
+/// theme. Under high contrast the look rings whatever has the keyboard at the end of the pass
+/// (egui's own widgets included, round the response's rect), so nothing is painted here; in
+/// the other looks the ring is painted inside `rect`.
+pub fn focus_ring_for(ui: &Ui, response: &egui::Response, rect: egui::Rect) {
+    let palette = Palette::of(ui);
+    if response.has_focus() && !palette.is_high_contrast() {
+        paint_focus_ring(ui.painter(), rect, &palette);
+    }
+}
+
 /// Under high contrast, rings whatever has the keyboard at the end of every pass, so every
 /// focusable part (egui's own included) shows its focus boldly, not only by a fill. Added once
-/// by [`install_look`]; does nothing in the other looks.
+/// by [`install_look`]; does nothing in the other looks, where [`focus_ring_for`] rings.
 struct FocusRing;
 
 impl egui::Plugin for FocusRing {
@@ -831,7 +1006,9 @@ impl egui::Plugin for FocusRing {
 
 /// Paint the keyboard focus ring inside `rect`: [`Palette::focus_ring`], and under high
 /// contrast a line in the page's colour inside it, so the ring shows on a fill of any colour
-/// (the text's colour alone fades on the accent).
+/// (the text's colour alone fades on the accent). This only draws the ring (a swatch of it, the
+/// look's end-of-pass ring); a focusable part calls [`focus_ring_for`], which knows whether
+/// the ring is already drawn.
 pub fn paint_focus_ring(painter: &egui::Painter, rect: egui::Rect, palette: &Palette) {
     painter.rect_stroke(rect, RADIUS, palette.focus_ring(), egui::StrokeKind::Inside);
     if palette.is_high_contrast() {
@@ -893,7 +1070,7 @@ fn visuals(palette: &Palette) -> egui::Visuals {
     visuals.extreme_bg_color = opaque(palette.surface);
     visuals.text_edit_bg_color = Some(opaque(palette.surface));
     visuals.code_bg_color = palette.muted;
-    visuals.hyperlink_color = palette.accent;
+    visuals.hyperlink_color = palette.accent_ink;
     visuals.error_fg_color = palette.danger;
     visuals.warn_fg_color = palette.warning;
     visuals.weak_text_color = Some(palette.text_muted);
@@ -924,7 +1101,7 @@ fn widget_visuals(widgets: &mut egui::style::Widgets, palette: &Palette) {
         (&mut widgets.inactive, palette.surface, palette.line(palette.border_strong)),
         (&mut widgets.hovered, palette.muted, palette.line(palette.text_muted)),
         (&mut widgets.active, palette.accent_soft, palette.focus_ring()),
-        (&mut widgets.open, palette.surface, palette.line(palette.accent)),
+        (&mut widgets.open, palette.surface, palette.line(palette.accent_ink)),
     ] {
         state.bg_fill = palette.surface;
         state.weak_bg_fill = fill;
@@ -963,14 +1140,20 @@ pub fn mix(from: Color32, to: Color32, amount: f32) -> Color32 {
 /// The WCAG 2 contrast ratio of two opaque colours.
 pub fn contrast_ratio(a: Color32, b: Color32) -> f32 {
     let relative = |colour: Color32| {
-        let [r, g, b, _] = colour.to_array().map(|channel| {
-            let channel = f32::from(channel) / 255.0;
-            if channel <= 0.04045 { channel / 12.92 } else { ((channel + 0.055) / 1.055).powf(2.4) }
-        });
+        let [r, g, b] = linear_rgb(colour);
         0.2126 * r + 0.7152 * g + 0.0722 * b
     };
     let (light, dark) = (relative(a).max(relative(b)), relative(a).min(relative(b)));
     (light + 0.05) / (dark + 0.05)
+}
+
+/// The red, green and blue of an opaque `colour` as linear light, each 0 to 1: sRGB's
+/// transfer function undone.
+pub(crate) fn linear_rgb(colour: Color32) -> [f32; 3] {
+    [colour.r(), colour.g(), colour.b()].map(|channel| {
+        let channel = f32::from(channel) / 255.0;
+        if channel <= 0.04045 { channel / 12.92 } else { ((channel + 0.055) / 1.055).powf(2.4) }
+    })
 }
 
 /// The colour a translucent `top` shows over an opaque `bottom`.
@@ -1023,9 +1206,6 @@ mod tests {
         assert_eq!(Look::HIGH_CONTRAST.with_system(system(Some(false), None), false), Look::HIGH_CONTRAST);
     }
 
-    /// Every palette with its light or dark and its look.
-    const ALL_PALETTES: [Palette; 6] = [LIGHT, DARK, GLASS_LIGHT, GLASS_DARK, HIGH_CONTRAST_LIGHT, HIGH_CONTRAST_DARK];
-
     /// The grounds text sits on, as shown: a glass ground over a white and over a black
     /// desktop (the worst cases), a solid one as it is.
     fn shown_grounds(palette: &Palette) -> Vec<Color32> {
@@ -1042,9 +1222,8 @@ mod tests {
     /// contrast.
     #[test]
     fn text_is_readable_on_every_surface_in_every_theme() {
-        for palette in ALL_PALETTES {
-            let (body, quiet) = if palette.is_high_contrast() { (7.0, 7.0) } else { (4.5, 4.5) };
-            let body = if palette.is_glass() { body } else { 7.0 };
+        for palette in Theme::ALL.map(Theme::palette) {
+            let (body, quiet) = (7.0, palette.by_contrast(4.5, 7.0));
             for background in shown_grounds(&palette) {
                 let text = contrast_ratio(palette.text, background);
                 assert!(text >= body, "{:?} on {background:?}: {text:.2}", palette.text);
@@ -1054,33 +1233,46 @@ mod tests {
         }
     }
 
-    /// WCAG AA for every fill and its text, at rest and as hovered and pressed buttons
-    /// darken (light) or lighten (dark) their fill; AAA (7:1) under high
-    /// contrast.
+    /// WCAG AA for every fill and its text, at rest, hovered and pressed as buttons show them
+    /// (the accent through its hover colour and [`press_from`], the others moved towards the
+    /// shade); AAA (7:1) under high contrast. No theme and no fill is let off.
     #[test]
     fn text_on_solid_fills_is_readable_in_every_theme() {
-        for palette in ALL_PALETTES {
+        for palette in Theme::ALL.map(Theme::palette) {
             let least = if palette.is_high_contrast() { 7.0 } else { 4.5 };
-            let shade = palette.shade();
-            for (fill, text) in [
-                (palette.accent, palette.on_accent),
-                (palette.accent_solid, palette.on_accent_solid),
-                (palette.success_solid, palette.on_success),
-                (palette.warning_solid, palette.on_warning),
-                (palette.danger, palette.on_danger),
-                (palette.overlay_neutral, palette.on_overlay_neutral),
+            let shaded =
+                |fill: Color32| [fill, mix(fill, palette.shade(), MIX_HOVER), mix(fill, palette.shade(), MIX_PRESS)];
+            let accent = [palette.accent, palette.accent_hover, press_from(palette.accent_hover, palette.on_accent)];
+            for (states, text) in [
+                (accent, palette.on_accent),
+                (shaded(palette.accent_solid), palette.on_accent_solid),
+                (shaded(palette.success_solid), palette.on_success),
+                (shaded(palette.warning_solid), palette.on_warning),
+                (shaded(palette.danger), palette.on_danger),
+                (shaded(palette.overlay_neutral), palette.on_overlay_neutral),
             ] {
-                let amounts: &[f32] = if fill == palette.accent { &[0.0] } else { &[0.0, 0.12, 0.24] };
-                for amount in amounts {
-                    let shown = mix(fill, shade, *amount);
+                for shown in states {
                     let ratio = contrast_ratio(shown, text);
-                    assert!(
-                        ratio >= least || (fill == palette.accent && !palette.is_high_contrast()),
-                        "{shown:?} under {text:?}: {ratio:.2}"
-                    );
+                    assert!(ratio >= least, "{:?}: {shown:?} under {text:?}: {ratio:.2}", palette.look);
                 }
             }
             assert!(contrast_ratio(palette.log_ink, palette.log) >= 7.0);
+        }
+    }
+
+    /// The accent as ink (links, a chosen tab's name) reads at 4.5:1 on the solid page and
+    /// surface of every theme (7:1 under high contrast); the accent as a fill is the same
+    /// colour except in the dark themes, where the fill is darker to carry white text.
+    #[test]
+    fn the_accent_s_ink_reads_on_the_page() {
+        for palette in Theme::ALL.map(Theme::palette) {
+            let least = if palette.is_high_contrast() { 7.0 } else { 4.5 };
+            for ground in [opaque(palette.page), opaque(palette.surface)] {
+                let ratio = contrast_ratio(palette.accent_ink, ground);
+                assert!(ratio >= least, "{:?} dark {}: {ratio:.2}", palette.look, palette.dark);
+            }
+            let split = palette.dark && !palette.is_high_contrast();
+            assert_eq!(palette.accent_ink != palette.accent, split);
         }
     }
 

@@ -1,12 +1,7 @@
 //! Empty views measured at the available width before centering.
 use crate::icons::{self, Icon};
-use crate::look::{HEADLINE_SIZE, Palette, SPACE_M};
+use crate::look::{EMPTY_BADGE, EMPTY_BADGE_ICON, HEADLINE_SIZE, Palette, SPACE_M};
 use egui::{Rect, RichText, Sense, Ui, UiBuilder, Vec2};
-
-/// Side of the soft circle behind an empty view's icon, and of the icon in it.
-const BADGE: f32 = 88.0;
-/// See [`BADGE`].
-const BADGE_ICON: f32 = 48.0;
 
 /// Draw `icon` in a soft circle, `title`, `body` and `actions` (buttons, or nothing; a
 /// caller wanting room above them adds it), centred in the space left, which it takes. The
@@ -23,10 +18,10 @@ pub fn empty_state(
     let mut content = |ui: &mut Ui| {
         ui.vertical_centered(|ui| {
             if let Some(icon) = icon {
-                let (circle, _) = ui.allocate_exact_size(Vec2::splat(BADGE), Sense::hover());
-                ui.painter().circle_filled(circle.center(), BADGE / 2.0, colours.accent_soft);
-                let at = Rect::from_center_size(circle.center(), Vec2::splat(BADGE_ICON));
-                icons::paint(ui.painter(), at, icon, colours.accent);
+                let (circle, _) = ui.allocate_exact_size(Vec2::splat(EMPTY_BADGE), Sense::hover());
+                ui.painter().circle_filled(circle.center(), EMPTY_BADGE / 2.0, colours.accent_soft);
+                let at = Rect::from_center_size(circle.center(), Vec2::splat(EMPTY_BADGE_ICON));
+                icons::paint(ui.painter(), at, icon, colours.accent_ink);
                 ui.add_space(SPACE_M);
             }
             if let Some(title) = title {
@@ -49,8 +44,6 @@ pub fn empty_state(
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::unwrap_used, reason = "tests")]
-
     use super::*;
 
     /// The group stays centred in the
@@ -58,8 +51,8 @@ mod tests {
     /// themes.
     #[test]
     fn an_empty_view_stays_centred_when_resized_and_wrapped() {
-        for theme in crate::testing::variants() {
-            let ctx = theme.ctx();
+        for theme in crate::look::Theme::ALL {
+            let ctx = crate::testing::in_theme(theme);
             for size in [Vec2::new(800.0, 500.0), Vec2::new(1360.0, 860.0), Vec2::new(2560.0, 1440.0)] {
                 for create in [true, false] {
                     let input = egui::RawInput {

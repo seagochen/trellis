@@ -1,9 +1,10 @@
-//! Reading and drawing Markdown: the blocks read, both themes, links and their clicks, a
+//! Reading and drawing Markdown: the blocks read, every theme, links and their clicks, a
 //! disabled document, the host's hooks and the sizes taken from the look.
 
-use egui::{Event, Modifiers, PointerButton, Pos2, RawInput, Rect};
+use egui::Pos2;
 use pulldown_cmark::HeadingLevel;
-use trellis_egui::look::{BODY_SIZE, HEADLINE_SIZE, MARKDOWN_CODE_MARGIN, SECTION_SIZE, TITLE_SIZE};
+use trellis_egui::look::{BODY_SIZE, HEADLINE_SIZE, MARKDOWN_CODE_MARGIN, SECTION_SIZE, TITLE_SIZE, Theme};
+use trellis_egui::testing::{click, frame_ctx, in_theme, themed};
 
 use super::*;
 
@@ -36,27 +37,6 @@ impl Host for Recorder {
     }
 }
 
-/// A context with the look installed, in the dark theme when `dark`.
-fn themed(dark: bool) -> egui::Context {
-    let ctx = egui::Context::default();
-    trellis_egui::look::install(&ctx);
-    ctx.set_theme(if dark { egui::Theme::Dark } else { egui::Theme::Light });
-    ctx
-}
-
-/// One frame of `ctx` with `events`, `add` drawing it; its output.
-fn frame(ctx: &egui::Context, events: Vec<Event>, add: impl FnMut(&mut Ui)) -> egui::FullOutput {
-    let screen = Rect::from_min_size(Pos2::ZERO, egui::vec2(800.0, 2000.0));
-    let mut output = ctx.run_ui(RawInput { screen_rect: Some(screen), events, ..Default::default() }, add);
-    output.textures_delta.clear();
-    output
-}
-
-/// The primary button pressed or released at `pos`.
-fn pointer(pos: Pos2, pressed: bool) -> Event {
-    Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE }
-}
-
 /// `source` clicked at its first line's left end, the document `enabled` or not: the links
 /// the host was asked to open.
 fn clicked(source: &str, enabled: bool) -> Vec<String> {
@@ -70,10 +50,10 @@ fn clicked(source: &str, enabled: bool) -> Vec<String> {
         top_left.set(ui.cursor().min);
         Markdown::new(source).show(ui, host);
     };
-    frame(&ctx, Vec::new(), |ui| draw(ui, &mut host));
+    frame_ctx(&ctx, Vec::new(), |ui| draw(ui, &mut host));
     let at = top_left.get() + egui::vec2(4.0, 8.0);
-    for event in [Event::PointerMoved(at), pointer(at, true), pointer(at, false)] {
-        frame(&ctx, vec![event], |ui| draw(ui, &mut host));
+    for event in click(at) {
+        frame_ctx(&ctx, vec![event], |ui| draw(ui, &mut host));
     }
     host.opened
 }
@@ -176,17 +156,17 @@ fn only_web_and_mail_links_open() {
 }
 
 #[test]
-fn every_kind_of_block_is_drawn_in_either_theme() {
+fn every_kind_of_block_is_drawn_in_every_theme() {
     let source = "# 数据\n\n段落 **粗** *斜* ~~删~~ `code` [链接](https://example.com) $L = -\\sum_i y_i \\log p_i$\n\n\
                   - 一\n  1. 二\n  2. 三\n- [ ] 任务\n\n> 引用\n\n---\n\n| a | b | c |\n|:-:|--:|---|\n| 1 | $x^2$ |\n\n\
                   $$\\frac{1}{\\sqrt{2\\pi}}$$\n\n```mermaid\nflowchart LR\nA --> B\n```\n\n```mermaid\npie\n```\n\n\
                   ```python\nprint(1)\n```\n\n![图](x.png)\n\n<b>html</b>\n\nline  \nbreak\n";
-    for dark in [false, true] {
-        let ctx = themed(dark);
+    for theme in Theme::ALL {
+        let ctx = in_theme(theme);
         let mut host = Recorder::default();
         let mut height = 0.0;
-        frame(&ctx, Vec::new(), |ui| {
-            Markdown::new(source).id_salt(dark).show(ui, &mut host);
+        frame_ctx(&ctx, Vec::new(), |ui| {
+            Markdown::new(source).id_salt(theme.name()).show(ui, &mut host);
             Markdown::new("").show(ui, &mut host);
             Markdown::new("$$\\frac{$$ ``` \n> > >").show(ui, &mut host);
             height = ui.min_rect().height();
@@ -213,7 +193,7 @@ fn a_link_that_may_not_open_or_a_disabled_document_opens_nothing() {
 fn the_host_draws_diagrams_first_and_sees_whether_they_are_complete() {
     let ctx = themed(true);
     let mut host = Recorder { draws: true, ..Recorder::default() };
-    frame(&ctx, Vec::new(), |ui| {
+    frame_ctx(&ctx, Vec::new(), |ui| {
         Markdown::new("```mermaid\ngraph TD\nA --> B\n```").show(ui, &mut host);
         Markdown::new("```mermaid\ngraph TD\nA --> B").streaming(true).show(ui, &mut host);
         Markdown::new("```mermaid\ngraph TD\nA --> B").show(ui, &mut host);
@@ -223,7 +203,9 @@ fn the_host_draws_diagrams_first_and_sees_whether_they_are_complete() {
     assert!(host.highlighted.is_empty(), "the host drew them all");
 
     let mut host = Recorder::default();
-    frame(&ctx, Vec::new(), |ui| Markdown::new("```mermaid\ngraph TD\nA --> B").streaming(true).show(ui, &mut host));
+    frame_ctx(&ctx, Vec::new(), |ui| {
+        Markdown::new("```mermaid\ngraph TD\nA --> B").streaming(true).show(ui, &mut host)
+    });
     assert_eq!(host.highlighted[0], "mermaid", "still streaming: its source");
 }
 
@@ -236,15 +218,15 @@ fn the_copy_button_copies_the_code() {
         corner.set(Pos2::new(ui.max_rect().right(), ui.cursor().top()));
         Markdown::new("```sh\necho hi\n```").show(ui, &mut host);
     };
-    frame(&ctx, Vec::new(), &mut draw);
+    frame_ctx(&ctx, Vec::new(), &mut draw);
     let corner = corner.get();
     let at = Pos2::new(
         corner.x - f32::from(MARKDOWN_CODE_MARGIN.right) - 12.0,
         corner.y + f32::from(MARKDOWN_CODE_MARGIN.top) + 10.0,
     );
     let mut copied = false;
-    for event in [Event::PointerMoved(at), pointer(at, true), pointer(at, false)] {
-        let output = frame(&ctx, vec![event], &mut draw);
+    for event in click(at) {
+        let output = frame_ctx(&ctx, vec![event], &mut draw);
         copied |= output
             .platform_output
             .commands
@@ -258,9 +240,39 @@ fn the_copy_button_copies_the_code() {
 fn sizes_come_from_the_look() {
     assert_eq!([1, 2, 3, 4, 6].map(heading_size), [TITLE_SIZE, HEADLINE_SIZE, SECTION_SIZE, BODY_SIZE, BODY_SIZE]);
     let ctx = themed(false);
-    frame(&ctx, Vec::new(), |ui| {
+    frame_ctx(&ctx, Vec::new(), |ui| {
         let frame = code_frame(ui);
         assert_eq!(frame.inner_margin, MARKDOWN_CODE_MARGIN);
         assert_eq!(frame.fill, trellis_egui::look::Palette::of(ui).surface);
     });
+}
+
+/// A flowchart's links are drawn in the look's flow width in every theme, bolder than a line
+/// under high contrast.
+#[test]
+fn flowchart_links_take_the_look_s_width_and_thicken_under_high_contrast() {
+    use trellis_egui::look::{LINE_WIDTH_HIGH, MARKDOWN_FLOW_LINE, MARKDOWN_FLOW_LINE_HIGH};
+    for theme in Theme::ALL {
+        let palette = theme.palette();
+        let output = frame_ctx(&in_theme(theme), Vec::new(), |ui| {
+            mermaid::show(ui, "graph TD\nA --> B\nB -.-> C");
+        });
+        let ink = palette.text_muted;
+        let widths: Vec<f32> = trellis_egui::testing::shapes(&output.shapes)
+            .into_iter()
+            .filter_map(|shape| match shape {
+                egui::Shape::LineSegment { stroke, .. } if stroke.color == ink => Some(stroke.width),
+                egui::Shape::Path(path) if path.stroke.color == egui::epaint::ColorMode::Solid(ink) => {
+                    Some(path.stroke.width)
+                }
+                _ => None,
+            })
+            .collect();
+        assert!(!widths.is_empty(), "{theme:?}: links drawn");
+        let expected = if palette.is_high_contrast() { MARKDOWN_FLOW_LINE_HIGH } else { MARKDOWN_FLOW_LINE };
+        assert!(widths.iter().all(|width| *width == expected), "{theme:?}: {widths:?}");
+        if palette.is_high_contrast() {
+            assert!(expected >= LINE_WIDTH_HIGH);
+        }
+    }
 }

@@ -14,3 +14,7 @@ workspace = true
 egui.workspace = true
 pulldown-cmark.workspace = true
 trellis-egui.workspace = true
+
+[dev-dependencies]
+# The tests share Trellis's test helpers: a context in each theme, frames with events.
+trellis-egui = { workspace = true, features = ["testing"] }

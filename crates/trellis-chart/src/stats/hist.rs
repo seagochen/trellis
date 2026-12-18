@@ -216,24 +216,27 @@ mod tests {
             ),
             ("ties: IQR 0, half the square-root width", &ties[..], 8, 1.0, 10.0, 2.125, &[11, 1, 0, 0, 0, 0, 0, 1][..]),
         ] {
-            let h = histogram(data, Bins::Auto, HistStat::Count, None).unwrap();
+            let h = histogram(data, Bins::Auto, HistStat::Count, None).expect("the data has finite values");
             assert_eq!(h.edges.len(), bins + 1, "{name}");
             assert!(close(h.edges[0], first) && close(h.edges[bins], last) && close(h.edges[1], second), "{name}");
             assert_eq!(h.counts, counts, "{name}");
         }
         let a = sorted_finite(&A);
-        assert!(close(auto_width(&a).unwrap(), 1.9184374277093912), "Sturges");
-        assert!(close(auto_width(&sorted_finite(&B)).unwrap(), 1.1158448040038789), "Freedman-Diaconis");
+        assert!(close(auto_width(&a).expect("A has 30 values"), 1.9184374277093912), "Sturges");
+        assert!(
+            close(auto_width(&sorted_finite(&B)).expect("B has many values"), 1.1158448040038789),
+            "Freedman-Diaconis"
+        );
     }
 
     // Reference: numpy.histogram_bin_edges(A, 7, range=(0, 21)); seaborn 0.13.2
     // Histogram(stat="density", binwidth=1.5) and Histogram(stat="probability").
     #[test]
     fn counted_and_width_bins_and_the_stats_match_numpy_and_seaborn() {
-        let h = histogram(&A, Bins::Count(7), HistStat::Count, Some((0.0, 21.0))).unwrap();
+        let h = histogram(&A, Bins::Count(7), HistStat::Count, Some((0.0, 21.0))).expect("A in a valid range");
         assert_eq!(h.edges, vec![0.0, 3.0, 6.0, 9.0, 12.0, 15.0, 18.0, 21.0]);
         assert_eq!(h.counts, vec![0, 2, 10, 8, 8, 2, 0]);
-        let h = histogram(&A, Bins::Width(1.5), HistStat::Density, None).unwrap();
+        let h = histogram(&A, Bins::Width(1.5), HistStat::Density, None).expect("A and a positive width");
         let edges = [5.271, 6.771, 8.271, 9.771, 11.271, 12.771, 14.271, 15.771, 17.271];
         assert_eq!(h.edges.len(), edges.len());
         assert!(h.edges.iter().zip(edges).all(|(a, b)| close(*a, b)), "{:?}", h.edges);
@@ -242,7 +245,7 @@ mod tests {
             0.11111111111111112, 0.02222222222222222, 0.04444444444444444,
         ];
         assert!(h.heights.iter().zip(density).all(|(a, b)| (a - b).abs() < 1e-12), "{:?}", h.heights);
-        let h = histogram(&A, Bins::Auto, HistStat::Probability, None).unwrap();
+        let h = histogram(&A, Bins::Auto, HistStat::Probability, None).expect("A has 30 values");
         let p = [
             0.23333333333333334, 0.16666666666666666, 0.16666666666666666, 0.16666666666666666, 0.2,
             0.06666666666666667,
@@ -263,16 +266,17 @@ mod tests {
         assert_eq!(bin_edges(&A, Bins::Count(MAX_BINS + 1), None), Err(StatError::TooManyBins));
         assert_eq!(bin_edges(&A, Bins::Auto, Some((3.0, 1.0))), Err(StatError::InvalidParameter("range")));
         assert_eq!(bin_edges(&[1.0, 1e300, -1e300], Bins::Auto, None).map(|e| e.len()), Ok(4), "huge spread");
-        let empty_range = histogram(&A, Bins::Count(2), HistStat::Density, Some((100.0, 101.0))).unwrap();
+        let empty_range =
+            histogram(&A, Bins::Count(2), HistStat::Density, Some((100.0, 101.0))).expect("a valid range");
         assert_eq!(empty_range.heights, vec![0.0, 0.0]);
         assert_eq!(count_into(&[1.0], &[]), Vec::<usize>::new());
     }
 
     #[test]
     fn every_value_in_range_is_counted_once_and_the_last_edge_is_inside() {
-        let h = histogram(&[0.0, 1.0, 2.0, 3.0, 4.0], Bins::Count(4), HistStat::Count, None).unwrap();
+        let h = histogram(&[0.0, 1.0, 2.0, 3.0, 4.0], Bins::Count(4), HistStat::Count, None).expect("five values");
         assert_eq!(h.counts, vec![1, 1, 1, 2]);
-        let h = histogram(&B, Bins::Auto, HistStat::Density, None).unwrap();
+        let h = histogram(&B, Bins::Auto, HistStat::Density, None).expect("B has many values");
         assert_eq!(h.counts.iter().sum::<usize>(), B.len());
         let area: f64 = h.heights.iter().zip(h.edges.windows(2)).map(|(h, e)| h * (e[1] - e[0])).sum();
         assert!((area - 1.0).abs() < 1e-12);

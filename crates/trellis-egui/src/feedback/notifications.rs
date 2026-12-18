@@ -111,11 +111,7 @@ impl Notifications {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::{click, frame_ctx};
-
-    fn icon() -> ImageSource<'static> {
-        ImageSource::Texture(egui::load::SizedTexture::new(egui::TextureId::default(), [16.0; 2]))
-    }
+    use crate::testing::{click, frame_ctx, icon};
 
     fn icons() -> NotificationIcons<'static> {
         NotificationIcons { clear: icon(), error: icon(), info: icon() }
@@ -139,8 +135,8 @@ mod tests {
 
     #[test]
     fn opening_the_list_reads_them_in_both_themes() {
-        for theme in crate::testing::variants() {
-            let ctx = theme.ctx();
+        for theme in crate::look::Theme::ALL {
+            let ctx = crate::testing::in_theme(theme);
             let mut kept = Notifications::default();
             kept.push(Notice::error("disk full"));
             kept.push(Notice::info("saved"));

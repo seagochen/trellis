@@ -182,8 +182,18 @@ impl From<StatError> for ChartError {
     }
 }
 
-/// How a chart computes what it draws; each kind reads the options it uses.
+/// How a chart computes and shows what it draws; each kind reads the options it uses. Every
+/// option has a [`Chart`] method of the same name; [`Chart::options`] sets them all at once,
+/// from [`Options::default`] with fields changed:
+///
+/// ```
+/// let mut options = trellis_chart::Options::default();
+/// options.annotate = true;
+/// options.centre = Some(0.0);
+/// # let _ = options;
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct Options {
     /// A histogram's bins.
     pub bins: Bins,
@@ -200,9 +210,17 @@ pub struct Options {
     /// Whether a heatmap writes each cell's value in it (where it fits).
     pub annotate: bool,
     /// A heatmap's midpoint: its colours diverge from it, instead of running low to high.
-    pub center: Option<f64>,
+    pub centre: Option<f64>,
     /// A regression band's coverage, in percent.
     pub level: f64,
+    /// The colour map a heatmap takes instead of the look's ramps; `None`: the look's.
+    pub colormap: Option<Colormap>,
+    /// Whether a heatmap's colour map runs from its high end to its low end (grayscale when no
+    /// map is chosen).
+    pub reverse_colormap: bool,
+    /// The span of x a following chart shows, the newest data's; `None`: not following (nor
+    /// when the span is not finite and positive).
+    pub follow_x: Option<f64>,
 }
 
 impl Default for Options {
@@ -215,8 +233,11 @@ impl Default for Options {
             errorbar: ErrorBar::CI95,
             bw_adjust: 1.0,
             annotate: false,
-            center: None,
+            centre: None,
             level: 95.0,
+            colormap: None,
+            reverse_colormap: false,
+            follow_x: None,
         }
     }
 }
@@ -234,7 +255,25 @@ impl Hash for Options {
             ErrorBar::Ci { level, n_boot, seed } => (1u8, level.to_bits(), n_boot, seed).hash(state),
             ErrorBar::Sd { scale } => (2u8, scale.to_bits()).hash(state),
         }
-        (self.bw_adjust.to_bits(), self.center.map(f64::to_bits), self.level.to_bits()).hash(state);
+        (self.bw_adjust.to_bits(), self.centre.map(f64::to_bits), self.level.to_bits()).hash(state);
+        (self.colormap, self.reverse_colormap, self.follow_x.map(f64::to_bits)).hash(state);
+    }
+}
+
+impl Options {
+    /// How a heatmap shades its cells: the chosen map, reversed or not (grayscale reversed when
+    /// only reversed); `None`: the look's ramps.
+    pub(crate) fn shading(&self) -> Option<Shading> {
+        match (self.colormap, self.reverse_colormap) {
+            (Some(colormap), reverse) => Some(Shading::new(colormap).reversed(reverse)),
+            (None, true) => Some(Shading::default().reversed(true)),
+            (None, false) => None,
+        }
+    }
+
+    /// The span of x a following chart shows, when it follows.
+    pub(crate) fn follow_span(&self) -> Option<f64> {
+        self.follow_x.filter(|span| span.is_finite() && *span > 0.0)
     }
 }
 
@@ -245,19 +284,9 @@ pub(crate) struct Spec {
     pub kind: Kind,
     pub mapped: [Option<String>; 6],
     pub options: Options,
-    /// The span of x a following chart shows (its bits: a span is hashed with the spec), the
-    /// newest data's; `None`: not following.
-    pub follow: Option<u64>,
-    /// The colour map a heatmap takes instead of the look's ramps; `None`: the look's.
-    pub colormap: Option<Shading>,
 }
 
 impl Spec {
-    /// The span of x a following chart shows, when it follows.
-    pub fn follow_span(&self) -> Option<f64> {
-        self.follow.map(f64::from_bits)
-    }
-
     /// Whether what it computes is costly enough to compute at a slower pace while its data
     /// keeps changing: a bootstrap interval (lines and bars), kernel densities (densities and
     /// violins).
@@ -345,7 +374,7 @@ pub struct Chart<'a> {
 impl<'a> Chart<'a> {
     /// A chart of `kind` over `frame`, nothing mapped yet.
     pub fn new(kind: Kind, frame: &'a Frame) -> Chart<'a> {
-        let spec = Spec { kind, mapped: Default::default(), options: Options::default(), follow: None, colormap: None };
+        let spec = Spec { kind, mapped: Default::default(), options: Options::default() };
         Chart { frame, spec, title: None, height: None, revision: None }
     }
 
@@ -399,7 +428,7 @@ impl<'a> Chart<'a> {
         self
     }
 
-    /// Every option at once.
+    /// Every option at once ([`Options`]).
     pub fn options(mut self, options: Options) -> Chart<'a> {
         self.spec.options = options;
         self
@@ -412,14 +441,19 @@ impl<'a> Chart<'a> {
     }
 
     /// What a histogram's heights say.
-    pub fn hist_stat(mut self, stat: HistStat) -> Chart<'a> {
-        self.spec.options.hist_stat = stat;
+    pub fn hist_stat(mut self, hist_stat: HistStat) -> Chart<'a> {
+        self.spec.options.hist_stat = hist_stat;
         self
     }
 
-    /// What an ECDF's heights say, and whether it counts the values above each point.
-    pub fn ecdf_stat(mut self, stat: EcdfStat, complementary: bool) -> Chart<'a> {
-        self.spec.options.ecdf_stat = stat;
+    /// What an ECDF's heights say.
+    pub fn ecdf_stat(mut self, ecdf_stat: EcdfStat) -> Chart<'a> {
+        self.spec.options.ecdf_stat = ecdf_stat;
+        self
+    }
+
+    /// Whether an ECDF counts the values above each point instead.
+    pub fn complementary(mut self, complementary: bool) -> Chart<'a> {
         self.spec.options.complementary = complementary;
         self
     }
@@ -442,29 +476,34 @@ impl<'a> Chart<'a> {
         self
     }
 
-    /// Colour a heatmap from `center` outwards (the diverging colours), not low to high.
-    pub fn center(mut self, center: f64) -> Chart<'a> {
-        self.spec.options.center = Some(center);
+    /// Colour a heatmap from `centre` outwards (the diverging colours; seaborn's `center`), not
+    /// low to high.
+    pub fn centre(mut self, centre: f64) -> Chart<'a> {
+        self.spec.options.centre = Some(centre);
+        self
+    }
+
+    /// A regression band's coverage, in percent (95 unless set).
+    pub fn level(mut self, level: f64) -> Chart<'a> {
+        self.spec.options.level = level;
         self
     }
 
     /// Colour a heatmap's cells and colour bar with `colormap` instead of the look's sequential
-    /// (or, with [`center`](Chart::center), diverging) ramp. The look's ramps follow the theme
+    /// (or, with [`centre`](Chart::centre), diverging) ramp. The look's ramps follow the theme
     /// and suit ordered data; take a map for numeric images or to match another view of the
     /// same values (see [`crate::colormap`] on which map suits what: rainbows such as turbo
     /// and jet are not for ordinary charts). Other kinds ignore it.
     pub fn colormap(mut self, colormap: Colormap) -> Chart<'a> {
-        self.spec.colormap = Some(Shading::new(colormap).reversed(self.spec.colormap.is_some_and(|map| map.reverse)));
+        self.spec.options.colormap = Some(colormap);
         self
     }
 
     /// Run the heatmap's colour map ([`colormap`](Chart::colormap), grayscale when none was
     /// chosen) from its high end to its low end; `false` leaves the look's ramp when no map
     /// was chosen.
-    pub fn reverse_colormap(mut self, reverse: bool) -> Chart<'a> {
-        if reverse || self.spec.colormap.is_some() {
-            self.spec.colormap = Some(self.spec.colormap.unwrap_or_default().reversed(reverse));
-        }
+    pub fn reverse_colormap(mut self, reverse_colormap: bool) -> Chart<'a> {
+        self.spec.options.reverse_colormap = reverse_colormap;
         self
     }
 
@@ -480,8 +519,8 @@ impl<'a> Chart<'a> {
     /// comes; y fits the values in that span. A zoom or a pan stops following and shows a
     /// "Back to live" button over the plot, which (as does a double click) follows again. Only
     /// a numeric x follows; a span that is not finite and positive does nothing.
-    pub fn follow_x(mut self, span: f64) -> Chart<'a> {
-        self.spec.follow = (span.is_finite() && span > 0.0).then(|| span.to_bits());
+    pub fn follow_x(mut self, follow_x: f64) -> Chart<'a> {
+        self.spec.options.follow_x = Some(follow_x);
         self
     }
 

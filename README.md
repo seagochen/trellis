@@ -16,7 +16,7 @@ A program depends only on the entry crate `trellis`. Every feature is off by def
 | markdown | Markdown rendering: tables, code blocks, formulas, Mermaid flowcharts; the host supplies link opening and code colouring |
 | files | The system's file dialogs, opened without blocking the window |
 | chart | Statistical charts after seaborn's statistics and declarative mapping, drawn with egui's painter: a columnar `Frame`; eleven kinds (scatter, line, hist, kde, ecdf, bar, count, box, violin, heatmap, reg) with hue, size and style semantics, legend, hover tips, zoom and pan, a table view; live data (rows pushed into a rolling frame with `Frame::push_row` and `Frame::set_max_rows`, `Chart::revision`, `Chart::follow_x`); numeric images: `colormap` (grayscale, viridis, inferno, turbo, jet, ironbow, hot), `scale` (auto, percentile and manual display ranges) and the `RangePicker` control. One y axis |
-| annotate | Shapes and pixel layers edited over a canvas: polygons, quadrilaterals, upright and turned boxes, points, their hit tests and handles; tools that place and edit them; brush-painted layers, mask clean-up and outlines, pixel selections. The program keeps the data and the undo history |
+| annotate | Shapes edited over a canvas: polygons, quadrilaterals, upright and turned boxes, points, their hit tests and handles; tools that place and edit them. The program keeps the data and the undo history. Pixel editing (masks, brushes) is the program's own, built on `canvas` and `texture`: their module docs show where the canvas is, how to read the pointer, and how to draw and upload pixels |
 
 Components take their colours and sizes only from `look`; public parameters accept no colours or radii. Shared wording is in `crates/trellis-egui/locales/`, its message ids prefixed `trellis-`.
 
@@ -45,8 +45,6 @@ The macOS paths are compiled but not yet verified on a Mac.
 trellis = { git = "https://github.com/seagochen/trellis", rev = "<commit>", features = ["egui", "i18n"] }
 ```
 
-When a program also embeds a component built on Trellis (as AnnotaryCat embeds Crescent), both must use the same Git URL and the same commit. Check with `cargo tree -d` that Trellis is not duplicated, or the language state and the look's types split in two.
-
 ## Gallery
 
 `examples/gallery` (package `trellis-gallery`) shows every component, the shell and all 131 icons, page by page; its title bar switches between the light and dark themes, the material, the contrast and the eight languages:
@@ -58,7 +56,7 @@ cargo run -p trellis-gallery
 Without opening a window, write each page in both themes as a PNG (rendered through egui_kittest's wgpu renderer; a software adapter works too):
 
 ```sh
-cargo run -p trellis-gallery --all-features -- --shots <folder> [--only <page>] [--themes all|<theme>,…]
+cargo run -p trellis-gallery -- --shots <folder> [--only <page>] [--themes all|<theme>,…]
 ```
 
 By default it writes the light and dark themes; `--themes all` adds `glass-light`, `glass-dark`, `contrast-light` and `contrast-dark`.
@@ -84,7 +82,7 @@ The screenshots below were made this way and are kept in [`docs/screenshots/`](d
 | `icons`<br>131 icons at four sizes and three states | <a href="docs/screenshots/15-icons-light.png"><img src="docs/screenshots/15-icons-light.png" width="360" alt="icons, light"></a> | <a href="docs/screenshots/15-icons-dark.png"><img src="docs/screenshots/15-icons-dark.png" width="360" alt="icons, dark"></a> |
 | `chart`<br>Every chart kind, colour maps, the range picker, a live curve | <a href="docs/screenshots/16-chart-light.png"><img src="docs/screenshots/16-chart-light.png" width="360" alt="chart, light"></a> | <a href="docs/screenshots/16-chart-dark.png"><img src="docs/screenshots/16-chart-dark.png" width="360" alt="chart, dark"></a> |
 | `live`<br>CPU frames on a canvas, a wgpu scene, status and frame rate | <a href="docs/screenshots/17-live-light.png"><img src="docs/screenshots/17-live-light.png" width="360" alt="live, light"></a> | <a href="docs/screenshots/17-live-dark.png"><img src="docs/screenshots/17-live-dark.png" width="360" alt="live, dark"></a> |
-| `annotate`<br>Polygons, boxes, handles, masks and selections over a canvas | <a href="docs/screenshots/18-annotate-light.png"><img src="docs/screenshots/18-annotate-light.png" width="360" alt="annotate, light"></a> | <a href="docs/screenshots/18-annotate-dark.png"><img src="docs/screenshots/18-annotate-dark.png" width="360" alt="annotate, dark"></a> |
+| `annotate`<br>Polygons, boxes and handles over a canvas, a pixel brush on canvas and texture | <a href="docs/screenshots/18-annotate-light.png"><img src="docs/screenshots/18-annotate-light.png" width="360" alt="annotate, light"></a> | <a href="docs/screenshots/18-annotate-dark.png"><img src="docs/screenshots/18-annotate-dark.png" width="360" alt="annotate, dark"></a> |
 
 The `controls` page in all six themes:
 

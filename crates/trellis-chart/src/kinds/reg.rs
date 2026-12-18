@@ -8,7 +8,7 @@ use crate::scene::{Hover, Key, Mark, Scene, Tag, TipRow};
 use crate::semantic::Levels;
 use crate::spec::{ChartError, Spec};
 use crate::stats::regression::linear_fit;
-use crate::words::{number, word, word_with};
+use crate::words::{interval_titles, number, word, word_with};
 
 /// How many points a fitted line is drawn through.
 const LINE_POINTS: usize = 100;
@@ -21,11 +21,8 @@ pub(crate) fn build(frame: &Frame, spec: &Spec) -> Result<Scene, ChartError> {
     let level = spec.options.level;
     let band_word = word_with("trellis-chart-ci", &[("level", &number(level))]);
     let fitted_word = word("trellis-chart-fitted");
-    table.titles.extend([
-        fitted_word.clone(),
-        format!("{band_word} {}", word("trellis-chart-low")),
-        format!("{band_word} {}", word("trellis-chart-high")),
-    ]);
+    table.titles.push(fitted_word.clone());
+    table.titles.extend(interval_titles(&band_word));
     let mut lines = Vec::new();
     for hue in 0..hues.entries.len() {
         let tag = Tag::hue(hue);

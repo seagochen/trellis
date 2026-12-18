@@ -15,11 +15,11 @@ use crate::text::note;
 static SHEET: AtomicBool = AtomicBool::new(false);
 
 /// Open the shortcut sheet, or close it.
-pub fn show_sheet(open: bool) {
+pub fn set_sheet_open(open: bool) {
     SHEET.store(open, Ordering::Relaxed);
 }
 
-/// Whether the shortcut sheet is open ([`show_sheet`]).
+/// Whether the shortcut sheet is open ([`set_sheet_open`]).
 pub fn sheet_open() -> bool {
     SHEET.load(Ordering::Relaxed)
 }
@@ -81,6 +81,6 @@ pub fn sheet_ui(ctx: &egui::Context, groups: &[&Group], hint: &str, words: Words
             });
         });
     if !open || modal.cancelled {
-        show_sheet(false);
+        set_sheet_open(false);
     }
 }

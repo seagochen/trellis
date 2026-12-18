@@ -160,6 +160,7 @@ fn record(
 /// One shortcut's row: its keys (a button to change them when they can be)
 /// in a column of their own, what it does wrapped in the width left, so that no row widens
 /// the dialog, and a reset once changed. Whether the bindings changed.
+#[expect(clippy::disallowed_methods, reason = "a Trellis control: egui's Button made here and styled from the look")]
 fn row_ui(
     ui: &mut Ui,
     shortcut: &'static Shortcut,
@@ -171,7 +172,7 @@ fn row_ui(
     let trellis = crate::words();
     let mut changed = false;
     ui.horizontal_top(|ui| {
-        let text = RichText::new(keys_text(shortcut, words)).monospace().color(palette.accent);
+        let text = RichText::new(keys_text(shortcut, words)).monospace().color(palette.accent_ink);
         let layout = egui::Layout::left_to_right(egui::Align::Min).with_main_wrap(true);
         ui.allocate_ui_with_layout(egui::vec2(SHORTCUT_KEYS_WIDTH, 0.0), layout, |ui| {
             ui.set_width(SHORTCUT_KEYS_WIDTH);

@@ -1,5 +1,3 @@
-#![allow(clippy::unwrap_used, clippy::expect_used, reason = "tests")]
-
 use super::*;
 use crate::look::ROW_HEIGHT;
 use crate::testing::{click, frame_ctx, with_icons};
@@ -34,7 +32,7 @@ fn a_combo_box_too_wide_for_the_rest_of_a_wrapped_row_starts_the_next_line() {
         });
     });
     output.textures_delta.clear();
-    let (right, (first, fits, wide), unwrapped) = rows.unwrap();
+    let (right, (first, fits, wide), unwrapped) = rows.expect("the rows are drawn in the frame");
     assert!(fits.top() < first.bottom() && fits.right() <= right, "{fits:?} beside the label");
     assert!(wide.top() >= first.bottom(), "{wide:?} on the next line");
     assert!(wide.right() <= right);
@@ -45,10 +43,10 @@ fn a_combo_box_too_wide_for_the_rest_of_a_wrapped_row_starts_the_next_line() {
 /// disabled: never egui's filled triangle.
 #[test]
 fn a_combo_box_shows_the_chevron_not_egui_s_triangle() {
-    for theme in crate::testing::variants() {
+    for theme in crate::look::Theme::ALL {
         let dark = theme.dark;
         for enabled in [true, false] {
-            let ctx = theme.ctx();
+            let ctx = crate::testing::in_theme(theme);
             with_icons(&ctx);
             let mut shown = Rect::NOTHING;
             let draw = |ui: &mut Ui| {
@@ -95,9 +93,9 @@ fn option_frame(ctx: &egui::Context, chosen: &mut String, events: Vec<Event>) ->
 /// native selectable label would be.
 #[test]
 fn a_combo_box_lists_its_choices_as_menu_items_with_the_chosen_one_ticked() {
-    for theme in crate::testing::variants() {
+    for theme in crate::look::Theme::ALL {
         let dark = theme.dark;
-        let ctx = theme.ctx();
+        let ctx = crate::testing::in_theme(theme);
         with_icons(&ctx);
         let mut chosen = String::from("Medium");
         let (button, _, _) = option_frame(&ctx, &mut chosen, Vec::new());
@@ -134,7 +132,7 @@ fn a_combo_box_lists_its_choices_as_menu_items_with_the_chosen_one_ticked() {
 /// reads as selected; disabled, the button opens nothing.
 #[test]
 fn choose_picks_by_click_and_by_keyboard_and_a_disabled_one_opens_nothing() {
-    for theme in crate::testing::variants() {
+    for theme in crate::look::Theme::ALL {
         let dark = theme.dark;
         let mut harness = Harness::builder().build_ui_state(
             |ui, state: &mut (String, bool, bool)| {

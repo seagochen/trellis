@@ -1,6 +1,7 @@
 use super::*;
 use crate::testing::{frame_ctx, themed, with_icons};
 use egui::accesskit::Role;
+use egui::pos2;
 use egui_kittest::kittest::{NodeT, Queryable};
 
 /// The elements an icon may use: shapes and groups, nothing that reaches out or writes text.
@@ -70,8 +71,8 @@ fn problems(svg: &str) -> Vec<String> {
 fn the_names_and_the_files_match_one_to_one() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("icons");
     let mut files: Vec<String> = std::fs::read_dir(&dir)
-        .unwrap()
-        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .expect("the crate has its icons folder")
+        .map(|entry| entry.expect("the icons folder is readable").file_name().to_string_lossy().into_owned())
         .collect();
     files.sort();
     assert_eq!(FILES.len(), Icon::ALL.len());
@@ -94,14 +95,14 @@ fn the_names_and_the_files_match_one_to_one() {
 #[test]
 fn every_icon_keeps_the_rules() {
     for icon in Icon::ALL {
-        let svg = std::str::from_utf8(icon.svg()).unwrap();
+        let svg = std::str::from_utf8(icon.svg()).expect("every icon is UTF-8 SVG");
         assert_eq!(problems(svg), Vec::<String>::new(), "{}", icon.name());
     }
 }
 
 #[test]
 fn the_rules_catch_what_they_forbid() {
-    let good = std::str::from_utf8(Icon::Close.svg()).unwrap();
+    let good = std::str::from_utf8(Icon::Close.svg()).expect("every icon is UTF-8 SVG");
     assert!(problems(good).is_empty());
     for (bad, why) in [
         (good.replace("0 0 24 24", "0 0 16 16"), "grid"),
@@ -131,8 +132,8 @@ fn painted(ctx: &egui::Context, rect: Rect) -> Vec<(Rect, Color32)> {
 
 #[test]
 fn a_large_icon_has_its_lighter_copy_down_and_right_a_small_one_none() {
-    for theme in crate::testing::variants() {
-        let ctx = theme.ctx();
+    for theme in crate::look::Theme::ALL {
+        let ctx = crate::testing::in_theme(theme);
         with_icons(&ctx);
         let small = Rect::from_min_size(pos2(10.0, 10.0), Vec2::splat(crate::look::ICON_SIZE));
         let shapes = painted(&ctx, small);

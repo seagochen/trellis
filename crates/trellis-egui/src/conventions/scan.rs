@@ -220,3 +220,81 @@ fn is_zero(literal: &str) -> bool {
 pub fn line_of(text: &str, at: usize) -> usize {
     text.as_bytes()[..at].iter().filter(|byte| **byte == b'\n').count() + 1
 }
+
+/// The text of the brackets that open at or right after `from` (a call's arguments, or a
+/// struct's fields), up to their closing bracket; empty when none opens there.
+pub fn arguments(code: &str, from: usize) -> &str {
+    let bytes = code.as_bytes();
+    let is_open = |at: &usize| matches!(bytes[*at], b'(' | b'{');
+    let open = if from > 0 && is_open(&(from - 1)) {
+        Some(from - 1)
+    } else {
+        bytes[from..]
+            .iter()
+            .position(|byte| !(is_ident(*byte) || byte.is_ascii_whitespace()))
+            .map(|offset| from + offset)
+            .filter(is_open)
+    };
+    let Some(open) = open else { return "" };
+    let (left, right) = if bytes[open] == b'(' { (b'(', b')') } else { (b'{', b'}') };
+    &code[open..matching(bytes, open, left, right)]
+}
+
+/// What starts an allowance comment.
+const ALLOW: &str = "// conventions: allow ";
+
+/// A `// conventions: allow <rule>: <reason>` comment: its line, the line it covers (its own
+/// when it follows code, else the next line with code), its rule and reason, and whether a
+/// finding used it.
+#[derive(Debug)]
+pub struct Allowance {
+    pub line: usize,
+    pub covers: usize,
+    pub rule: String,
+    pub reason: String,
+    pub used: bool,
+}
+
+impl Allowance {
+    /// Whether it allows `rule` broken on `line`.
+    pub fn covers(&self, rule: &str, line: usize) -> bool {
+        self.covers == line && self.rule == rule
+    }
+}
+
+/// The allowance comments of `text`: line comments only, not doc comments, text quoting one
+/// after another comment, or a string holding one.
+pub fn allowances(text: &str) -> Vec<Allowance> {
+    let lines: Vec<&str> = text.lines().collect();
+    lines
+        .iter()
+        .enumerate()
+        .filter_map(|(index, line)| {
+            let at = line
+                .find(ALLOW)
+                .filter(|at| !line[..*at].contains("//") && line[..*at].matches('"').count() % 2 == 0)?;
+            let (rule, reason) = line[at + ALLOW.len()..].split_once(':').unwrap_or((&line[at + ALLOW.len()..], ""));
+            let own_line = line[..at].trim().is_empty();
+            let covers = if own_line { next_code_line(&lines, index + 1) } else { index + 1 };
+            Some(Allowance {
+                line: index + 1,
+                covers,
+                rule: rule.trim().to_owned(),
+                reason: reason.trim().to_owned(),
+                used: false,
+            })
+        })
+        .collect()
+}
+
+/// The line (from 1) of the first line from `from` (an index) that is neither blank nor only
+/// a comment or attribute.
+fn next_code_line(lines: &[&str], from: usize) -> usize {
+    lines[from.min(lines.len())..]
+        .iter()
+        .position(|line| {
+            let line = line.trim();
+            !(line.is_empty() || line.starts_with("//") || line.starts_with("#["))
+        })
+        .map_or(lines.len(), |offset| from + offset + 1)
+}

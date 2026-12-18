@@ -4,25 +4,24 @@
 //! [`super::parse_chord`] write and read each chord.
 
 use std::collections::BTreeMap;
-use std::sync::RwLock;
+use std::sync::{PoisonError, RwLock};
 
 use egui::Key;
 
 use super::{Chord, Group, Mods, Shortcut};
 
 /// The user's bindings, by action id: each replaces that shortcut's chords with one.
-static OVERRIDES: RwLock<BTreeMap<String, Chord>> = RwLock::new(BTreeMap::new());
+pub(super) static OVERRIDES: RwLock<BTreeMap<String, Chord>> = RwLock::new(BTreeMap::new());
 
-/// Use `overrides` from now on: what the settings hold, or what the table just changed.
+/// Use `overrides` from now on: what the settings hold, or what the table just changed. A
+/// thread that panicked while holding the bindings leaves them as they were, still in use.
 pub fn use_overrides(overrides: &BTreeMap<String, Chord>) {
-    if let Ok(mut live) = OVERRIDES.write() {
-        *live = overrides.clone();
-    }
+    *OVERRIDES.write().unwrap_or_else(PoisonError::into_inner) = overrides.clone();
 }
 
 /// The user's bindings in use.
 pub fn overrides() -> BTreeMap<String, Chord> {
-    OVERRIDES.read().map(|overrides| overrides.clone()).unwrap_or_default()
+    OVERRIDES.read().unwrap_or_else(PoisonError::into_inner).clone()
 }
 
 /// Whether people may bind other keys to it: one with keys of its own (not 1–9, not a mouse

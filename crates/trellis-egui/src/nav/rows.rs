@@ -7,12 +7,11 @@ use egui::{Color32, FontId, ImageSource, Rect, Response, Sense, Ui, UiBuilder, V
 
 use super::{hover_fill, line, paint_line};
 use crate::icons;
-use crate::icons::Icon;
 use crate::look::{
-    BODY_SIZE, ICON_SIZE, ICON_SMALL, LABEL_SIZE, NAV_ROW_HEIGHT, Palette, RADIUS, ROW_HEIGHT, SMALL_SIZE, SPACE_M,
-    SPACE_S, SPACE_XS, SPACE_XXS, TAG_MARGIN, TITLE_BAR_HEIGHT, TREE_INDENT, Tone,
+    BODY_SIZE, ICON_SIZE, LABEL_SIZE, NAV_ROW_HEIGHT, Palette, RADIUS, ROW_HEIGHT, SEPARATOR_ROOM, SMALL_SIZE, SPACE_M,
+    SPACE_S, SPACE_XS, SPACE_XXS, TAG_MARGIN, TITLE_BAR_HEIGHT, TREE_INDENT, Tone, focus_ring_for,
 };
-use crate::text::{paint_elided, paint_name, paint_whole};
+use crate::text::{elided_job, paint_elided, paint_name, paint_whole};
 
 /// Where a tree row's arrow starts, past its level's indent.
 pub const TREE_TWISTIE_LEFT: f32 = SPACE_S;
@@ -50,18 +49,6 @@ pub fn row_fill(ui: &Ui, rect: Rect, selected: bool, focused: bool, hovered: boo
     }
 }
 
-/// The outline of the row with the keyboard.
-fn paint_focus(ui: &Ui, rect: Rect) {
-    let palette = Palette::of(ui);
-    crate::look::paint_focus_ring(ui.painter(), rect.shrink(0.5), &palette);
-}
-
-/// A folding arrow centred on `centre`: › folded, ⌄ open.
-fn paint_arrow(ui: &Ui, centre: egui::Pos2, folded: bool, ink: Color32) {
-    let arrow = if folded { Icon::ChevronRight } else { Icon::ChevronDown };
-    crate::icons::paint(ui.painter(), Rect::from_center_size(centre, Vec2::splat(ICON_SMALL)), arrow, ink);
-}
-
 /// A row of a side navigation, a tall row's height: `icon` and `label`, the current row
 /// tinted with the accent.
 pub fn nav_item<'a>(ui: &mut Ui, icon: impl Into<ImageSource<'a>>, label: &str, selected: bool) -> Response {
@@ -69,7 +56,8 @@ pub fn nav_item<'a>(ui: &mut Ui, icon: impl Into<ImageSource<'a>>, label: &str, 
     let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), NAV_ROW_HEIGHT), Sense::click());
     response.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, selected, label));
     row_background(ui, rect, selected, response.hovered() || response.has_focus());
-    let (ink, icon_ink) = if selected { (palette.accent, palette.accent) } else { (palette.text, palette.text_muted) };
+    let (ink, icon_ink) =
+        if selected { (palette.accent_ink, palette.accent_ink) } else { (palette.text, palette.text_muted) };
     let centre = rect.left_center() + Vec2::new(SPACE_M + ICON_SIZE / 2.0, 0.0);
     icons::paint(ui.painter(), Rect::from_center_size(centre, Vec2::splat(ICON_SIZE)), icon.into(), icon_ink);
     let galley = line(ui, label, BODY_SIZE, ink);
@@ -84,7 +72,12 @@ pub fn nav_group(ui: &mut Ui, title: &str, rows: usize, folded: bool) -> Respons
     let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), NAV_ROW_HEIGHT), Sense::click());
     response.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::CollapsingHeader, true, !folded, title));
     row_background(ui, rect, false, response.hovered() || response.has_focus());
-    paint_arrow(ui, rect.left_center() + Vec2::new(SPACE_M + ICON_SIZE / 2.0, 0.0), folded, palette.text_muted);
+    icons::paint_fold(
+        ui.painter(),
+        rect.left_center() + Vec2::new(SPACE_M + ICON_SIZE / 2.0, 0.0),
+        folded,
+        palette.text_muted,
+    );
     let text = if folded { format!("{title} ({rows})") } else { title.to_string() };
     let galley = line(ui, &text, BODY_SIZE, palette.text_muted);
     paint_line(ui, galley, rect.left() + NAV_TEXT_LEFT, rect, palette.text_muted);
@@ -138,10 +131,13 @@ pub fn section_header(ui: &mut Ui, title: &str, hint: Option<&str>, folded: &mut
     let palette = Palette::of(ui);
     let (rect, response) = ui.allocate_exact_size(egui::vec2(ui.available_width(), ROW_HEIGHT), Sense::click());
     response.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::CollapsingHeader, true, !*folded, title));
-    if response.has_focus() {
-        paint_focus(ui, rect);
-    }
-    paint_arrow(ui, egui::pos2(rect.left() + SPACE_XXS + ICON_SIZE / 2.0, rect.center().y), *folded, palette.text);
+    focus_ring_for(ui, &response, rect.shrink(0.5));
+    icons::paint_fold(
+        ui.painter(),
+        egui::pos2(rect.left() + SPACE_XXS + ICON_SIZE / 2.0, rect.center().y),
+        *folded,
+        palette.text,
+    );
     let over = ui.rect_contains_pointer(rect);
     let right = if over { trailing_ui(ui, rect, SPACE_S, actions) } else { rect.right() - SPACE_S };
     let text = text_rect(rect, rect.left() + HEADER_TEXT_LEFT, right);
@@ -237,7 +233,12 @@ pub fn tree_row_elided_with_trailing(ui: &mut Ui, row: &TreeRow<'_>, trailing: i
 fn paint_tree_lead(ui: &Ui, rect: Rect, indent: f32, row: &TreeRow<'_>) {
     let palette = Palette::of(ui);
     if let Some(open) = row.twistie {
-        paint_arrow(ui, egui::pos2(indent + TREE_TWISTIE_LEFT + ICON_SIZE / 2.0, rect.center().y), !open, palette.text);
+        icons::paint_fold(
+            ui.painter(),
+            egui::pos2(indent + TREE_TWISTIE_LEFT + ICON_SIZE / 2.0, rect.center().y),
+            !open,
+            palette.text,
+        );
     }
     let centre = egui::pos2(indent + TREE_ICON_LEFT + ICON_SIZE / 2.0, rect.center().y);
     icons::paint(ui.painter(), Rect::from_center_size(centre, Vec2::splat(ICON_SIZE)), row.icon.clone(), row.tint);
@@ -253,9 +254,7 @@ fn tree_row_shortened(
     let palette = Palette::of(ui);
     let (rect, response) = ui.allocate_exact_size(egui::vec2(ui.available_width(), ROW_HEIGHT), Sense::click());
     row_fill(ui, rect, row.selected, row.focused, response.hovered());
-    if response.has_focus() {
-        paint_focus(ui, rect);
-    }
+    focus_ring_for(ui, &response, rect.shrink(0.5));
     let over = ui.rect_contains_pointer(rect);
     let right = trailing_ui(ui, rect, SPACE_XS, |ui| trailing(ui, over));
     let indent = rect.left() + TREE_INDENT * row.depth as f32;
@@ -302,6 +301,10 @@ pub enum RowEdit {
 /// A [`tree_row`] whose name is a field being typed in (renaming in place): its arrow and
 /// icon as the row's, `text` in a framed field where the name was, the name without its
 /// suffix chosen. The field takes the keyboard when `focus`.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a Trellis surface: egui's Frame made here in the look's colours and margins"
+)]
 pub fn tree_row_editing(ui: &mut Ui, row: &TreeRow<'_>, text: &mut String, focus: bool) -> RowEdit {
     let palette = Palette::of(ui);
     let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), ROW_HEIGHT), Sense::hover());
@@ -313,7 +316,7 @@ pub fn tree_row_editing(ui: &mut Ui, row: &TreeRow<'_>, text: &mut String, focus
         egui::pos2((rect.right() - SPACE_XS).max(left), rect.bottom() - 1.0),
     );
     // A frame given to a TextEdit replaces its margin: the frame carries it.
-    let frame = egui::Frame::new().fill(palette.page).stroke(palette.line(palette.accent)).inner_margin(TAG_MARGIN);
+    let frame = egui::Frame::new().fill(palette.page).stroke(palette.line(palette.accent_ink)).inner_margin(TAG_MARGIN);
     let field = egui::TextEdit::singleline(text).font(FontId::proportional(BODY_SIZE)).frame(frame);
     let response = ui.put(field_rect, field);
     if focus {
@@ -366,8 +369,7 @@ pub fn quick_row(
     if !detail.is_empty() {
         job.append(detail, SPACE_S, egui::TextFormat::simple(FontId::proportional(SMALL_SIZE), palette.text_muted));
     }
-    job.wrap = egui::text::TextWrapping::truncate_at_width((rect.right() - x - keys_width - SPACE_S).max(0.0));
-    let galley = ui.painter().layout_job(job);
+    let galley = elided_job(ui.painter(), job, (rect.right() - x - keys_width - SPACE_S).max(0.0));
     paint_line(ui, galley, x, rect, palette.text);
     if let Some(galley) = keys_galley {
         let x = rect.right() - SPACE_S - galley.size().x;
@@ -380,6 +382,6 @@ pub fn quick_row(
 /// A thin upright line between groups of tool buttons.
 pub fn tool_separator(ui: &mut Ui) {
     let palette = Palette::of(ui);
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(SPACE_S + 1.0, ICON_SIZE), Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(SEPARATOR_ROOM, ICON_SIZE), Sense::hover());
     ui.painter().vline(rect.center().x, rect.y_range(), palette.line(palette.border_strong));
 }

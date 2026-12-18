@@ -8,6 +8,7 @@
 use std::collections::HashMap;
 
 use crate::scene::{Mark, Scene, Tag};
+use crate::stats::estimate::ErrorBar;
 
 /// Whether a scene computes its costly statistics or recalls the last ones.
 #[derive(Clone, Copy)]
@@ -16,6 +17,17 @@ pub(crate) enum Stats<'a> {
     Compute,
     /// Recall them.
     Recall(&'a Recall),
+}
+
+impl<'a> Stats<'a> {
+    /// What to recall an error bar from: only a bootstrap interval is recalled (the costly
+    /// one); any other is computed, it costs little.
+    pub fn recall_for(self, error: ErrorBar) -> Option<&'a Recall> {
+        match (self, error) {
+            (Stats::Recall(recall), ErrorBar::Ci { .. }) => Some(recall),
+            _ => None,
+        }
+    }
 }
 
 /// A violin's support and half-widths.
@@ -49,7 +61,8 @@ impl Recall {
                 Mark::Violin { centre, support, half, .. } => {
                     recall.violins.insert(centre.to_bits(), (support.clone(), half.clone()));
                 }
-                _ => {}
+                // Cheap, or no statistic at all: computed again.
+                Mark::Point { .. } | Mark::Path { .. } | Mark::Bar { .. } | Mark::Box { .. } | Mark::Cell { .. } => {}
             }
         }
         recall

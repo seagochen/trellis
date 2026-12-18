@@ -1,5 +1,3 @@
-#![allow(clippy::unwrap_used, clippy::expect_used, reason = "tests")]
-
 //! The navigation parts: menus driven as a program's File menu, narrow side bars whose text
 //! never runs under their controls, and every part in
 //! both themes, disabled, clicked and sized from the look.
@@ -113,15 +111,7 @@ fn clicking_a_section_action_does_not_fold_it_but_the_row_does() {
 
 /// The texts painted in `harness`'s last frame.
 fn painted<S>(harness: &egui_kittest::Harness<'_, S>) -> Vec<String> {
-    harness
-        .output()
-        .shapes
-        .iter()
-        .filter_map(|shape| match &shape.shape {
-            Shape::Text(text) => Some(text.galley.job.text.clone()),
-            _ => None,
-        })
-        .collect()
+    crate::testing::texts(&harness.output().shapes)
 }
 
 /// A row whose name is shortened says its full name on hover, alone or before a hint that
@@ -155,11 +145,11 @@ fn a_shortened_tree_row_says_its_full_name_on_hover() {
 /// muted fill; its tone colours its name unless chosen with the keyboard.
 #[test]
 fn a_tree_row_s_fill_and_ink_follow_its_list_s_focus_and_tone() {
-    for theme in crate::testing::variants() {
+    for theme in crate::look::Theme::ALL {
         let dark = theme.dark;
         let palette = theme.palette();
         for (focused, fill) in [(true, palette.accent_soft), (false, palette.muted)] {
-            let ctx = theme.ctx();
+            let ctx = crate::testing::in_theme(theme);
             let output = frame_ctx(&ctx, Vec::new(), |ui| {
                 let row =
                     TreeRow { selected: true, focused, tone: Some(Tone::Danger), ..file_row("a.rs", 1, None, None) };
@@ -199,9 +189,9 @@ fn a_row_being_renamed_answers_enter_and_esc() {
 /// The name being typed keeps the tag margin inside the field's accent border, in both themes.
 #[test]
 fn a_row_being_renamed_keeps_its_text_off_the_field_s_border() {
-    for theme in crate::testing::variants() {
+    for theme in crate::look::Theme::ALL {
         let dark = theme.dark;
-        let ctx = theme.ctx();
+        let ctx = crate::testing::in_theme(theme);
         let mut text = String::from("notes.txt");
         let output = frame_ctx(&ctx, Vec::new(), |ui| {
             tree_row_editing(ui, &file_row("notes.txt", 0, None, None), &mut text, false);
@@ -214,7 +204,7 @@ fn a_row_being_renamed_keeps_its_text_off_the_field_s_border() {
             Shape::Text(shape) if shape.galley.job.text == "notes.txt" => Some(shape.pos.x),
             _ => None,
         });
-        let (border, name) = (border.unwrap(), name.unwrap());
+        let (border, name) = (border.expect("the editing row has a border"), name.expect("the name is painted"));
         assert!(name - border.left() >= f32::from(crate::look::TAG_MARGIN.left) - 0.5, "{dark}: {name} in {border:?}");
     }
 }
@@ -223,10 +213,10 @@ fn a_row_being_renamed_keeps_its_text_off_the_field_s_border() {
 /// a group says how many rows it hides while folded.
 #[test]
 fn navigation_rows_are_tall_rows_that_answer_clicks() {
-    for theme in crate::testing::variants() {
+    for theme in crate::look::Theme::ALL {
         let dark = theme.dark;
         let palette = theme.palette();
-        let ctx = theme.ctx();
+        let ctx = crate::testing::in_theme(theme);
         let mut rects = (Rect::NOTHING, Rect::NOTHING);
         let output = frame_ctx(&ctx, Vec::new(), |ui| {
             rects.0 = nav_item(ui, icon(), "Projects", true).rect;
@@ -258,7 +248,7 @@ fn a_quick_row_is_filled_when_chosen() {
     });
     assert!(fills(&output.shapes).iter().any(|(_, fill)| *fill == DARK.accent_soft));
     let texts = painted_text(&output);
-    let keys = texts.iter().find(|(text, _)| text == "Ctrl+O").unwrap().1;
+    let keys = texts.iter().find(|(text, _)| text == "Ctrl+O").expect("the shortcut is painted").1;
     assert!(keys.right() <= 300.0);
 }
 
@@ -322,15 +312,15 @@ fn a_submenu_item_lines_up_with_menu_items_and_has_a_chevron() {
     for enabled in [true, false] {
         let mut harness = menu_harness(enabled);
         open_file_menu(&mut harness);
-        let (plain, _) = painted_at(&harness, "Preferences").unwrap();
-        let (submenu, _) = painted_at(&harness, "Open recent").unwrap();
+        let (plain, _) = painted_at(&harness, "Preferences").expect("the menu is open");
+        let (submenu, _) = painted_at(&harness, "Open recent").expect("the menu is open");
         assert_eq!(plain.left(), submenu.left(), "{enabled}: texts line up");
         let plain_row = harness.get_by_label("Preferences").rect();
         let submenu_row = harness.get_by_label("Open recent").rect();
         assert_eq!(plain.left() - plain_row.left(), MENU_TEXT_INSET, "{enabled}");
         assert_eq!((plain_row.left(), plain_row.width()), (submenu_row.left(), submenu_row.width()));
         assert_eq!((plain_row.height(), submenu_row.height()), (ROW_HEIGHT, ROW_HEIGHT));
-        let keys = painted_at(&harness, "Ctrl+,").unwrap().0;
+        let keys = painted_at(&harness, "Ctrl+,").expect("the menu is open").0;
         assert!((keys.right() - (plain_row.right() - MENU_TRAILING_INSET)).abs() < 0.5, "keys at the right end");
         let chevron = harness.output().shapes.iter().any(|shape| {
             let bounds = shape.shape.visual_bounding_rect();
@@ -341,7 +331,7 @@ fn a_submenu_item_lines_up_with_menu_items_and_has_a_chevron() {
         });
         assert!(chevron, "{enabled}: a chevron at the submenu item's right end");
         let palette = if harness.ctx.global_style().visuals.dark_mode { DARK } else { LIGHT };
-        assert_eq!(painted_at(&harness, "Remove").unwrap().1, palette.danger);
+        assert_eq!(painted_at(&harness, "Remove").expect("the menu is open").1, palette.danger);
     }
 }
 
@@ -408,10 +398,10 @@ fn a_menu_is_as_wide_as_its_items_need() {
 /// A disabled item is faint and is never chosen; a checked one is a choice with a tick.
 #[test]
 fn a_disabled_item_is_never_chosen_and_a_checked_one_is_ticked() {
-    for theme in crate::testing::variants() {
+    for theme in crate::look::Theme::ALL {
         let dark = theme.dark;
         let palette = theme.palette();
-        let ctx = theme.ctx();
+        let ctx = crate::testing::in_theme(theme);
         with_icons(&ctx);
         let mut rects = (Rect::NOTHING, Rect::NOTHING);
         let output = frame_ctx(&ctx, Vec::new(), |ui| {
@@ -447,9 +437,9 @@ fn segments_and_tabs_answer_clicks_on_other_options() {
         List,
     }
     let options = [(View::Grid, "Grid"), (View::List, "List")];
-    for theme in crate::testing::variants() {
+    for theme in crate::look::Theme::ALL {
         let dark = theme.dark;
-        let ctx = theme.ctx();
+        let ctx = crate::testing::in_theme(theme);
         let mut got = (None, None);
         let mut find = |ui: &mut Ui| {
             got.0 = segmented(ui, View::Grid, &options).or(got.0);
@@ -500,9 +490,9 @@ fn steps_fit_the_row() {
 /// its body does not.
 #[test]
 fn an_editor_tab_closes_by_its_button_only() {
-    for theme in crate::testing::variants() {
+    for theme in crate::look::Theme::ALL {
         let dark = theme.dark;
-        let ctx = theme.ctx();
+        let ctx = crate::testing::in_theme(theme);
         let tab = |selected| EditorTab {
             name: "main.rs",
             icon: icon(),
@@ -514,7 +504,7 @@ fn an_editor_tab_closes_by_its_button_only() {
         };
         let mut shown = None;
         frame_ctx(&ctx, Vec::new(), |ui| shown = Some(editor_tab(ui, &tab(true)).response.rect));
-        let rect = shown.unwrap();
+        let rect = shown.expect("the tab is drawn in the frame");
         assert_eq!(rect.height(), TAB_HEIGHT);
         assert!(rect.width() >= TAB_MIN_WIDTH);
         let mut closed = false;
@@ -537,10 +527,10 @@ fn an_editor_tab_closes_by_its_button_only() {
 /// width and shows its count.
 #[test]
 fn bar_items_take_their_colours_and_sizes_from_the_look() {
-    for theme in crate::testing::variants() {
+    for theme in crate::look::Theme::ALL {
         let dark = theme.dark;
         let palette = theme.palette();
-        let ctx = theme.ctx();
+        let ctx = crate::testing::in_theme(theme);
         let mut rects = Vec::new();
         let output = frame_ctx(&ctx, Vec::new(), |ui| {
             ui.horizontal(|ui| {
@@ -563,7 +553,7 @@ fn bar_items_take_their_colours_and_sizes_from_the_look() {
         assert_eq!(inks, [palette.on_accent]);
         assert_eq!(rects[2].size(), egui::Vec2::splat(ACTIVITY_SIZE));
         assert!(painted_text(&output).iter().any(|(text, _)| text == "99+"), "{dark}: the count is capped");
-        assert!(fills(&output.shapes).iter().any(|(_, fill)| *fill == palette.accent), "{dark}: the active bar");
+        assert!(fills(&output.shapes).iter().any(|(_, fill)| *fill == palette.accent_ink), "{dark}: the active bar");
         let mut clicked = false;
         for event in click(rects[3].center()) {
             frame_ctx(&ctx, vec![event], |ui| {
@@ -583,9 +573,9 @@ fn bar_items_take_their_colours_and_sizes_from_the_look() {
 /// pointer, nothing otherwise.
 #[test]
 fn a_row_background_marks_the_current_and_hovered_rows() {
-    for theme in crate::testing::variants() {
+    for theme in crate::look::Theme::ALL {
         let palette = theme.palette();
-        let ctx = theme.ctx();
+        let ctx = crate::testing::in_theme(theme);
         let rect = Rect::from_min_size(egui::pos2(10.0, 10.0), egui::vec2(100.0, ROW_HEIGHT));
         let output = frame_ctx(&ctx, Vec::new(), |ui| {
             row_background(ui, rect, true, false);
@@ -598,9 +588,25 @@ fn a_row_background_marks_the_current_and_hovered_rows() {
         assert_eq!(painted.len(), 2 + bar);
         assert_eq!(painted[0].1, palette.accent_soft);
         if bar == 1 {
-            assert_eq!(painted[1].1, palette.accent, "the current row's bar");
+            assert_eq!(painted[1].1, palette.accent_ink, "the current row's bar");
             assert!(painted[1].0.width() >= crate::look::FOCUS_WIDTH_HIGH - 0.01);
         }
         assert_eq!(painted[1 + bar].1, palette.veil(0x14));
+    }
+}
+
+/// Every focusable part here shows exactly one focus ring in every theme: a tree row, a
+/// chosen tab and a tool button; under high contrast the look's ring alone.
+#[test]
+fn focused_rows_tabs_and_tool_buttons_have_one_ring_in_every_theme() {
+    for theme in crate::look::Theme::ALL {
+        let rings = [
+            ("row", crate::testing::focus_rings(theme, |ui| tree_row(ui, &file_row("a.rs", 0, None, None)))),
+            ("tab", crate::testing::focus_rings(theme, |ui| tab(ui, "Problems", true, None))),
+            ("tool", crate::testing::focus_rings(theme, |ui| crate::controls::icon_action(ui, icon(), "Copy"))),
+        ];
+        for (part, count) in rings {
+            assert_eq!(count, 1, "{part} in {theme:?}");
+        }
     }
 }

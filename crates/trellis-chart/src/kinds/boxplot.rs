@@ -13,7 +13,7 @@ use crate::stats::StatError;
 use crate::stats::boxplot::{BoxStats, box_stats};
 use crate::stats::kde::KdeOptions;
 use crate::stats::violin::{area_scaled, violins};
-use crate::words::{number, word};
+use crate::words::{number, pair_words, word};
 
 /// The words of a box's numbers, in the order its tooltip and table list them.
 const NUMBERS: [&str; 7] = [
@@ -87,7 +87,7 @@ pub(crate) fn build(frame: &Frame, spec: &Spec, stats: Stats<'_>) -> Result<Scen
             }
             let title = match series_name(&hues, tag, "").as_str() {
                 "" => levels[level].clone(),
-                name => format!("{} · {name}", levels[level]),
+                name => pair_words(&levels[level], name),
             };
             let (low, high) = reach(&stats, shape.map(|(support, _)| support.as_slice()));
             hits.push(Hit {

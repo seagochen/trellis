@@ -20,7 +20,7 @@ use std::sync::Arc;
 
 use egui::{Color32, FontId, Galley, Rect, Ui};
 
-use crate::look::{BADGE_HEIGHT, LABEL_SIZE, Palette, SPACE_S, SPACE_XS, mix};
+use crate::look::{BADGE_HEIGHT, LABEL_SIZE, MIX_INAPPLICABLE, Palette, SPACE_S, SPACE_XS, VEIL_HOVER, mix};
 
 pub use bars::{StatusEmphasis, activity_item, activity_text_item, status_item};
 pub use menu::{MenuItem, danger_menu_item, menu_heading, menu_item, menu_separator, submenu_item};
@@ -45,12 +45,12 @@ pub(crate) fn paint_line(ui: &Ui, galley: Arc<Galley>, x: f32, rect: Rect, ink: 
 
 /// Text that does not apply (a disabled entry, a step not reached), over `ground`.
 fn faint(palette: &Palette, ground: Color32) -> Color32 {
-    mix(palette.text_muted, ground, 0.45)
+    mix(palette.text_muted, ground, MIX_INAPPLICABLE)
 }
 
 /// A row's hover fill: a veil over whatever the row is on.
 fn hover_fill(palette: &Palette) -> Color32 {
-    palette.veil(0x14)
+    palette.veil(VEIL_HOVER)
 }
 
 /// Under high contrast, the bar at the left of a chosen row: chosen shows by a shape, not
@@ -59,7 +59,7 @@ fn paint_chosen_bar(ui: &Ui, rect: Rect) {
     let palette = Palette::of(ui);
     if palette.is_high_contrast() {
         let bar = Rect::from_min_size(rect.left_top(), egui::vec2(palette.focus_width(), rect.height()));
-        ui.painter().rect_filled(bar.shrink2(egui::vec2(0.0, SPACE_XS)), 0.0, palette.accent);
+        ui.painter().rect_filled(bar.shrink2(egui::vec2(0.0, SPACE_XS)), 0.0, palette.accent_ink);
     }
 }
 
@@ -68,7 +68,7 @@ fn paint_chosen_underline(ui: &Ui, rect: Rect) {
     let palette = Palette::of(ui);
     if palette.is_high_contrast() {
         let bar = Rect::from_min_max(egui::pos2(rect.left(), rect.bottom() - palette.focus_width()), rect.max);
-        ui.painter().rect_filled(bar.shrink2(egui::vec2(SPACE_S, 0.0)), 0.0, palette.accent);
+        ui.painter().rect_filled(bar.shrink2(egui::vec2(SPACE_S, 0.0)), 0.0, palette.accent_ink);
     }
 }
 

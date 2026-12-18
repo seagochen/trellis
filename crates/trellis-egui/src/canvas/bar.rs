@@ -3,14 +3,17 @@
 //! at its left, a mask's opacity at its right), and the
 //! navigator: the content small with the part in view framed.
 
-use egui::{ImageSource, Pos2, Rect, RichText, Sense, TextureId, Ui, Vec2};
+use egui::{ImageSource, Key, Pos2, RichText, Sense, TextureId, Ui, Vec2};
 
-use super::Canvas;
+use super::{Canvas, View};
 use crate::controls;
+use crate::icons::Icon;
 use crate::look::{
     ACTION_SIZE, NAVIGATOR_MAX_HEIGHT, Palette, RADIUS, SECTION_SIZE, SPACE_M, SPACE_S, VIEW_BAR_HEIGHT,
     ZOOM_PERCENT_WIDTH,
 };
+use crate::shortcuts::{Mods, Shortcut, chord, keys, keys_text};
+use crate::texture::WHOLE;
 
 /// What a zoom button asked for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -21,11 +24,20 @@ pub enum ZoomAsk {
     In,
     /// Fit the content into the view.
     Fit,
-    /// Show the content at 100 %.
+    /// Show the content at 100 %, about the middle of the view: what is there stays there
+    /// ([`super::Viewport::apply`], [`Canvas::apply`]).
     Actual,
 }
 
-/// One zoom button's icon (the program's) and its keys, said after its name on hover.
+/// Zoom in a step: the keys a program binds for it, said on the standard bar's button.
+pub const ZOOM_IN: Shortcut = keys("trellis-view-zoom-in", &[chord(Key::Equals, Mods::Command)]);
+/// Zoom out a step: the keys a program binds for it, said on the standard bar's button.
+pub const ZOOM_OUT: Shortcut = keys("trellis-view-zoom-out", &[chord(Key::Minus, Mods::Command)]);
+/// Fit the content into the view: the keys a program binds for it, said on the standard
+/// bar's button.
+pub const ZOOM_FIT: Shortcut = keys("trellis-view-fit", &[chord(Key::Num0, Mods::Command)]);
+
+/// One zoom button's icon and its keys, said after its name on hover.
 #[derive(Clone)]
 pub struct ViewTool<'a> {
     /// The button's icon.
@@ -47,7 +59,7 @@ impl<'a> ViewTool<'a> {
     }
 }
 
-/// The zoom buttons' icons and keys, given by the program.
+/// The zoom buttons' icons and keys: [`ViewBar::standard`], or the program's own.
 #[derive(Clone)]
 pub struct ViewBar<'a> {
     /// Zoom out a step.
@@ -56,6 +68,21 @@ pub struct ViewBar<'a> {
     pub zoom_in: ViewTool<'a>,
     /// Fit the content into the view.
     pub fit: ViewTool<'a>,
+}
+
+impl ViewBar<'static> {
+    /// The icon set's zoom icons, each saying the keys of its standard shortcut
+    /// ([`ZOOM_OUT`], [`ZOOM_IN`], [`ZOOM_FIT`]) as the user bound them.
+    pub fn standard() -> Self {
+        let tool = |icon: Icon, shortcut: &Shortcut| {
+            ViewTool::new(icon).keys(keys_text(shortcut, |id| crate::words().text(id)))
+        };
+        ViewBar {
+            zoom_out: tool(Icon::ZoomOut, &ZOOM_OUT),
+            zoom_in: tool(Icon::ZoomIn, &ZOOM_IN),
+            fit: tool(Icon::FitView, &ZOOM_FIT),
+        }
+    }
 }
 
 /// A zoom button: its icon, its name (and keys) on hover; whether it was clicked.
@@ -70,6 +97,7 @@ fn tool(ui: &mut Ui, tool: &ViewTool<'_>, id: &str) -> bool {
 
 /// Zoom out, the zoom as a percentage when `zoom` is given (a click asks for 100 %), zoom in
 /// and fit, left to right; what was asked.
+#[expect(clippy::disallowed_methods, reason = "a Trellis control: egui's Button made here and styled from the look")]
 pub fn zoom_buttons(ui: &mut Ui, bar: &ViewBar<'_>, zoom: Option<f32>) -> Option<ZoomAsk> {
     let mut asked = None;
     if tool(ui, &bar.zoom_out, "trellis-view-zoom-out") {
@@ -121,6 +149,10 @@ pub fn view_bar(
 }
 
 /// The [`view_bar`] in its own panel under the canvas, `id` unique to the view.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a Trellis surface: egui's Frame made here in the look's colours and margins"
+)]
 pub fn view_bar_panel(
     ui: &mut Ui,
     id: &'static str,
@@ -150,27 +182,20 @@ pub fn navigator(ui: &mut Ui, canvas: &mut Canvas, texture: TextureId) {
         Vec2::new(width, (width * size.y / size.x).min(NAVIGATOR_MAX_HEIGHT)),
         Sense::click_and_drag(),
     );
-    let scale = (area.width() / size.x).min(area.height() / size.y);
-    let map = Rect::from_center_size(area.center(), size * scale);
+    let map = View::fitted(area, size);
     let painter = ui.painter_at(area);
     painter.rect_filled(area, RADIUS, palette.canvas);
-    painter.image(texture, map, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), crate::look::NO_TINT);
+    painter.image(texture, map.content_rect(), WHOLE, crate::look::NO_TINT);
     // What the canvas shows, within the content.
-    let shown = view.shown().intersect(Rect::from_min_size(Pos2::ZERO, size));
+    let shown = view.shown().intersect(egui::Rect::from_min_size(Pos2::ZERO, size));
     if shown.is_positive() {
-        let framed = Rect::from_min_max(map.min + shown.min.to_vec2() * scale, map.min + shown.max.to_vec2() * scale);
-        painter.rect_stroke(
-            framed,
-            0.0,
-            egui::Stroke::new(palette.line_width() * 1.5, palette.danger),
-            egui::StrokeKind::Inside,
-        );
+        let framed = map.rect_to_screen(shown);
+        painter.rect_stroke(framed, 0.0, palette.emphasis_line(palette.danger), egui::StrokeKind::Inside);
     }
     if (response.clicked() || response.dragged())
         && let Some(pointer) = response.interact_pointer_pos()
     {
-        let centre = ((pointer - map.min) / scale).to_pos2();
-        canvas.set_view(canvas.zoom(), Some(Pos2::new(centre.x.clamp(0.0, size.x), centre.y.clamp(0.0, size.y))));
+        canvas.set_view(canvas.zoom(), Some(map.to_content_clamped(pointer)));
     }
     let _ = response.on_hover_cursor(egui::CursorIcon::Grab);
 }

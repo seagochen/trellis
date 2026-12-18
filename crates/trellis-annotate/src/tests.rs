@@ -1,22 +1,24 @@
 //! The tools on a real canvas in a harness: clicks, drags and keys read from egui, and what is
 //! drawn in every theme, its sizes the look's.
 
-use egui::epaint::{ClippedShape, ColorMode};
+use egui::epaint::ColorMode;
 use egui::{Color32, Event, Key as EguiKey, Modifiers, PointerButton, Pos2, Rect, Shape, Vec2, pos2, vec2};
 use egui_kittest::Harness;
 use trellis_egui::canvas::{Canvas, View};
 use trellis_egui::look::annotate::{
-    ANNOTATE_CURSOR, ANNOTATE_EMPHASIS, ANNOTATE_HANDLE, ANNOTATE_VERTEX_PICKED, AnnotateColors,
+    ANNOTATE_EMPHASIS, ANNOTATE_HANDLE, ANNOTATE_RING, ANNOTATE_RING_WIDTH, ANNOTATE_VERTEX, ANNOTATE_VERTEX_PICKED,
+    AnnotateColours,
 };
-use trellis_egui::look::{self, Look};
+use trellis_egui::look::{Look, Theme};
+use trellis_egui::testing;
 
-use crate::colour::{ClassColour, ValueColours};
+use crate::colour::ClassColour;
 use crate::geometry::Geometry;
 use crate::hit::Handles;
-use crate::layer::PixelLayer;
-use crate::paint::{Emphasis, paint_brush_cursor, paint_handles, paint_placing, paint_shape};
-use crate::raster::Raster;
-use crate::tools::{Edit, PolygonTool, SelectTool, read_events};
+use crate::paint::{Emphasis, paint_drawing, paint_handles, paint_placing, paint_selection_marks, paint_shape};
+use crate::tools::{
+    Edit, Event as ToolEvent, Modifiers as ToolModifiers, PolygonTool, RectTool, SelectTool, read_events,
+};
 
 /// The picture's size, content units.
 const PICTURE: Vec2 = Vec2::new(200.0, 100.0);
@@ -30,12 +32,11 @@ enum Use {
     Select,
 }
 
-/// A program's canvas: its shapes, a mask layer, the tools, the last view.
+/// A program's canvas: its shapes, the tools, the last view.
 struct Board {
     canvas: Canvas,
     view: Option<View>,
     shapes: Vec<Geometry>,
-    layer: PixelLayer,
     polygon: PolygonTool,
     select: SelectTool,
     using: Use,
@@ -45,8 +46,6 @@ struct Board {
 
 impl Board {
     fn new(using: Use) -> Self {
-        let mut raster = Raster::new(PICTURE.x as usize, PICTURE.y as usize, 0);
-        raster.stamp(pos2(150.0, 50.0), 20.0, &mut |pixel| *pixel = 1);
         Board {
             canvas: Canvas::default(),
             view: None,
@@ -54,7 +53,6 @@ impl Board {
                 Geometry::Polygon(vec![pos2(20.0, 20.0), pos2(60.0, 20.0), pos2(60.0, 60.0), pos2(20.0, 60.0)]),
                 Geometry::Rect(Rect::from_min_max(pos2(100.0, 10.0), pos2(130.0, 40.0))),
             ],
-            layer: PixelLayer::new(raster, "mask"),
             polygon: PolygonTool::default(),
             select: SelectTool::default(),
             using,
@@ -84,7 +82,6 @@ impl Board {
             };
             self.shapes.extend(made);
         }
-        self.layer.paint(ui, &view, &ValueColours::binary(CLASS));
         let painter = ui.painter_at(view.rect);
         for (index, geometry) in self.shapes.iter().enumerate() {
             let selected = self.select.selected() == Some(index);
@@ -105,8 +102,7 @@ fn harness(using: Use, look: Look, dark: bool) -> Harness<'static, Board> {
         .with_size(Vec2::new(640.0, 400.0))
         .with_step_dt(1.0 / 60.0)
         .build_ui_state(|ui, board: &mut Board| board.show(ui), Board::new(using));
-    look::install_look(&harness.ctx, look);
-    harness.ctx.set_theme(if dark { egui::Theme::Dark } else { egui::Theme::Light });
+    Theme { look, dark }.install(&harness.ctx);
     harness.run_steps(3);
     harness
 }
@@ -144,21 +140,8 @@ fn key(harness: &mut Harness<'_, Board>, key: EguiKey) {
     harness.run_steps(2);
 }
 
-/// Every shape of `clipped`, nested ones included.
-fn shapes_of(clipped: &[ClippedShape]) -> Vec<Shape> {
-    fn walk(shape: &Shape, out: &mut Vec<Shape>) {
-        match shape {
-            Shape::Vec(list) => list.iter().for_each(|inner| walk(inner, out)),
-            other => out.push(other.clone()),
-        }
-    }
-    let mut out = Vec::new();
-    clipped.iter().for_each(|ClippedShape { shape, .. }| walk(shape, &mut out));
-    out
-}
-
 /// The widths of the paths stroked in `colour`.
-fn path_widths(shapes: &[Shape], colour: Color32) -> Vec<f32> {
+fn path_widths(shapes: &[&Shape], colour: Color32) -> Vec<f32> {
     shapes
         .iter()
         .filter_map(|shape| match shape {
@@ -169,7 +152,7 @@ fn path_widths(shapes: &[Shape], colour: Color32) -> Vec<f32> {
 }
 
 /// How many squares of side `side` are filled with `fill`.
-fn squares(shapes: &[Shape], side: f32, fill: Color32) -> usize {
+fn squares(shapes: &[&Shape], side: f32, fill: Color32) -> usize {
     shapes
         .iter()
         .filter(|shape| matches!(shape, Shape::Rect(rect) if rect.fill == fill && (rect.rect.width() - side).abs() < 1e-3 && (rect.rect.height() - side).abs() < 1e-3))
@@ -177,68 +160,97 @@ fn squares(shapes: &[Shape], side: f32, fill: Color32) -> usize {
 }
 
 /// How many circles of `radius` are filled with `fill`.
-fn dots(shapes: &[Shape], radius: f32, fill: Color32) -> usize {
+fn dots(shapes: &[&Shape], radius: f32, fill: Color32) -> usize {
     shapes.iter().filter(|shape| matches!(shape, Shape::Circle(circle) if circle.fill == fill && (circle.radius - radius).abs() < 1e-3)).count()
 }
 
 /// In every theme: a selected polygon's outline is the program's colour at the look's width
 /// (cased under high contrast), its vertices the look's marks (dots, or squares under high
-/// contrast); a box's eight handles are the look's squares; the brush's circle is the look's
-/// width; the mask layer is drawn as a texture.
+/// contrast); a box's eight handles are the look's squares.
 #[test]
 fn every_theme_draws_shapes_in_the_programs_colour_and_marks_from_the_look() {
-    for look in Look::ALL {
-        for dark in [false, true] {
-            let ctx = egui::Context::default();
-            look::install_look(&ctx, look);
-            ctx.set_theme(if dark { egui::Theme::Dark } else { egui::Theme::Light });
-            let marks: AnnotateColors = look.palette(dark).annotate();
-            let mut layer = PixelLayer::new(Raster::new(20, 10, 1), "mask");
-            let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
-                let view = View { rect: ui.max_rect(), zoom: 2.0, origin: pos2(10.0, 10.0), size: PICTURE };
-                let painter = ui.painter_at(view.rect);
-                let polygon =
-                    Geometry::Polygon(vec![pos2(10.0, 10.0), pos2(50.0, 10.0), pos2(50.0, 50.0), pos2(10.0, 50.0)]);
-                paint_shape(&painter, &view, &polygon, CLASS, Emphasis::Selected);
-                let rect = Geometry::Rect(Rect::from_min_max(pos2(100.0, 10.0), pos2(140.0, 40.0)));
-                paint_shape(&painter, &view, &rect, CLASS, Emphasis::Plain);
-                paint_handles(&painter, &view, &rect, Handles::Resize);
-                paint_brush_cursor(&painter, pos2(300.0, 200.0), 12.0 * view.zoom);
-                layer.paint(ui, &view, &ValueColours::binary(CLASS));
-            });
-            output.textures_delta.clear();
-            let shapes = shapes_of(&output.shapes);
-            let theme = format!("{look:?} dark={dark}");
-            let widths = path_widths(&shapes, CLASS.colour());
-            assert!(widths.contains(&(marks.line() + ANNOTATE_EMPHASIS)), "{theme}: selected outline {widths:?}");
-            assert!(widths.contains(&marks.line()), "{theme}: plain outline {widths:?}");
-            let casing = path_widths(&shapes, marks.casing);
-            assert_eq!(
-                casing.contains(&(marks.line() + 2.0 * marks.casing_width())),
-                marks.high,
-                "{theme}: casing {casing:?}"
-            );
-            assert_eq!(squares(&shapes, ANNOTATE_HANDLE, marks.mark), 8, "{theme}: handles");
-            let (vertex_squares, vertex_dots) = (
-                squares(&shapes, 2.0 * ANNOTATE_VERTEX_PICKED, marks.mark),
-                dots(&shapes, ANNOTATE_VERTEX_PICKED, marks.mark),
-            );
-            assert_eq!(
-                (vertex_squares, vertex_dots),
-                if marks.high { (4, 0) } else { (0, 4) },
-                "{theme}: vertex shapes"
-            );
-            let cursor = shapes.iter().any(|shape| {
-                matches!(shape, Shape::Circle(circle) if circle.radius == 24.0 && circle.stroke.width == ANNOTATE_CURSOR && circle.stroke.color == marks.mark)
-            });
-            assert!(cursor, "{theme}: the brush's circle at the zoomed radius");
-            assert!(
-                shapes
-                    .iter()
-                    .any(|shape| matches!(shape, Shape::Mesh(mesh) if mesh.texture_id != egui::TextureId::default())),
-                "{theme}: the layer"
-            );
-        }
+    for theme in Theme::ALL {
+        let ctx = testing::in_theme(theme);
+        let marks: AnnotateColours = theme.palette().annotate();
+        let output = testing::frame_ctx(&ctx, Vec::new(), |ui| {
+            let view = View { rect: ui.max_rect(), zoom: 2.0, origin: pos2(10.0, 10.0), size: PICTURE };
+            let painter = ui.painter_at(view.rect);
+            let polygon =
+                Geometry::Polygon(vec![pos2(10.0, 10.0), pos2(50.0, 10.0), pos2(50.0, 50.0), pos2(10.0, 50.0)]);
+            paint_shape(&painter, &view, &polygon, CLASS, Emphasis::Selected);
+            let rect = Geometry::Rect(Rect::from_min_max(pos2(100.0, 10.0), pos2(140.0, 40.0)));
+            paint_shape(&painter, &view, &rect, CLASS, Emphasis::Plain);
+            paint_handles(&painter, &view, &rect, Handles::Resize);
+        });
+        let shapes = testing::shapes(&output.shapes);
+        let theme = theme.name();
+        let widths = path_widths(&shapes, CLASS.colour());
+        assert!(widths.contains(&(marks.line() + ANNOTATE_EMPHASIS)), "{theme}: selected outline {widths:?}");
+        assert!(widths.contains(&marks.line()), "{theme}: plain outline {widths:?}");
+        let casing = path_widths(&shapes, marks.casing);
+        assert_eq!(
+            casing.contains(&(marks.line() + 2.0 * marks.casing_width())),
+            marks.high,
+            "{theme}: casing {casing:?}"
+        );
+        assert_eq!(squares(&shapes, ANNOTATE_HANDLE, marks.mark), 8, "{theme}: handles");
+        let (vertex_squares, vertex_dots) = (
+            squares(&shapes, 2.0 * ANNOTATE_VERTEX_PICKED, marks.mark),
+            dots(&shapes, ANNOTATE_VERTEX_PICKED, marks.mark),
+        );
+        assert_eq!((vertex_squares, vertex_dots), if marks.high { (4, 0) } else { (0, 4) }, "{theme}: vertex shapes");
+    }
+}
+
+/// In every theme, what the tools show: the outline being placed and the box being dragged
+/// out in the program's colour at the look's width, a turned box's corners ringed (diamonds
+/// under high contrast), and a point as a vertex mark in the program's colour.
+#[test]
+fn every_theme_draws_what_the_tools_show_from_the_look() {
+    for theme in Theme::ALL {
+        let ctx = testing::in_theme(theme);
+        let marks = theme.palette().annotate();
+        let output = testing::frame_ctx(&ctx, Vec::new(), |ui| {
+            let view = View { rect: ui.max_rect(), zoom: 2.0, origin: pos2(10.0, 10.0), size: PICTURE };
+            let painter = ui.painter_at(view.rect);
+            let modifiers = ToolModifiers::default();
+            let mut polygon = PolygonTool::default();
+            for (x, y) in [(10.0, 10.0), (50.0, 10.0)] {
+                let at = view.to_screen(pos2(x, y));
+                polygon.event(&view, &ToolEvent::Press { at, modifiers });
+                polygon.event(&view, &ToolEvent::Release { at, modifiers });
+            }
+            paint_placing(&painter, &view, &polygon, CLASS);
+            let mut rect = RectTool::default();
+            rect.event(&view, &ToolEvent::Press { at: view.to_screen(pos2(100.0, 60.0)), modifiers });
+            rect.event(&view, &ToolEvent::Move { at: view.to_screen(pos2(140.0, 90.0)), modifiers });
+            paint_drawing(&painter, &view, &rect, CLASS);
+            let turned =
+                Geometry::Rotated { rect: Rect::from_min_max(pos2(60.0, 40.0), pos2(90.0, 60.0)), angle: 20.0 };
+            let mut select = SelectTool::default();
+            select.select(Some(0));
+            select.set_handles(Handles::Turn);
+            paint_selection_marks(&painter, &view, &select, &[turned]);
+            paint_shape(&painter, &view, &Geometry::Point(pos2(180.0, 20.0)), CLASS, Emphasis::Plain);
+        });
+        let shapes = testing::shapes(&output.shapes);
+        let theme = theme.name();
+        let widths = path_widths(&shapes, CLASS.colour());
+        assert!(widths.contains(&marks.line()), "{theme}: the outline being placed {widths:?}");
+        let drawing = shapes.iter().any(|shape| {
+            matches!(shape, Shape::Rect(rect) if rect.stroke.color == CLASS.colour() && rect.stroke.width == marks.line())
+        });
+        assert!(drawing, "{theme}: the box being dragged out");
+        let rings = if marks.high {
+            path_widths(&shapes, marks.mark).iter().filter(|width| **width == ANNOTATE_RING_WIDTH).count()
+        } else {
+            shapes
+                .iter()
+                .filter(|shape| matches!(shape, Shape::Circle(circle) if circle.radius == ANNOTATE_RING && circle.stroke.color == marks.mark))
+                .count()
+        };
+        assert_eq!(rings, 4, "{theme}: a turned box's corner rings");
+        assert_eq!(dots(&shapes, ANNOTATE_VERTEX, CLASS.colour()), 1, "{theme}: the point");
     }
 }
 
@@ -271,6 +283,27 @@ fn keys_over_the_canvas_reach_the_tool() {
     key(&mut harness, EguiKey::Escape);
     assert!(!harness.state().polygon.is_placing(), "given up with Escape");
     assert_eq!(harness.state().shapes.len(), 3);
+}
+
+#[test]
+fn the_canvas_under_the_tools_zooms_with_a_pinch_and_the_wheel_about_the_pointer() {
+    let mut harness = harness(Use::Select, Look::STANDARD, false);
+    let fitted = harness.state().canvas.zoom();
+    let over = harness.state().screen(50.0, 50.0);
+    harness.hover_at(over);
+    harness.event(Event::Zoom(1.5));
+    harness.run_steps(2);
+    assert!((harness.state().canvas.zoom() - (fitted * 1.5).min(64.0)).abs() < 1e-3, "a pinch zooms");
+    assert!((harness.state().screen(50.0, 50.0) - over).length() < 0.01, "about the pointer");
+    harness.event(Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: vec2(0.0, -120.0),
+        phase: egui::TouchPhase::Move,
+        modifiers: Modifiers::NONE,
+    });
+    harness.run_steps(60);
+    assert!(harness.state().canvas.zoom() < fitted * 1.5, "the wheel down zooms out");
+    assert_eq!(harness.state().shapes[0], Board::new(Use::Select).shapes[0], "the tool edited nothing");
 }
 
 #[test]

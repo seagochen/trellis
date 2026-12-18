@@ -1,27 +1,12 @@
-#![allow(clippy::unwrap_used, clippy::expect_used, reason = "tests")]
-
 //! Data shown a row at a time: quick pick's matching and keys, the table's sort, selection
 //! and editing, long lists drawn only where in view; in both themes, sized from the look.
 
-use egui::{Event, Key, Modifiers, Pos2, Rect, Sense, Shape};
+use egui::{Event, Key, Modifiers, Pos2, Rect, Sense};
 
 use super::table::{next_sort, one_line, refresh_for_tests, sort_key};
 use super::*;
 use crate::look::{ROW_HEIGHT, TABLE_NUMBER_WIDTH};
-use crate::testing::fills;
-use crate::testing::{click, frame_ctx, key, screen, themed};
-
-/// Every text painted.
-fn texts(output: &egui::FullOutput) -> Vec<String> {
-    output
-        .shapes
-        .iter()
-        .filter_map(|shape| match &shape.shape {
-            Shape::Text(text) => Some(text.galley.job.text.clone()),
-            _ => None,
-        })
-        .collect()
-}
+use crate::testing::{click, fills, frame_ctx, key, screen, texts, themed};
 
 #[test]
 fn a_name_matches_its_chars_in_order_and_runs_count_more() {
@@ -156,9 +141,9 @@ fn table_frame(
 
 #[test]
 fn a_cell_clicked_is_selected_and_enter_edits_it_until_enter_keeps_it() {
-    for theme in crate::testing::variants() {
+    for theme in crate::look::Theme::ALL {
         let dark = theme.dark;
-        let ctx = theme.ctx();
+        let ctx = crate::testing::in_theme(theme);
         let model = Cells::of(&[&["alpha", "1"], &["beta", "2"]]);
         let mut state = TableState::default();
         let origin = table_origin(&ctx);
@@ -198,9 +183,9 @@ fn escape_drops_an_edit_and_a_table_that_cannot_be_edited_is_not() {
 
 #[test]
 fn rows_are_a_row_high_and_marked_in_the_theme_s_colours() {
-    for theme in crate::testing::variants() {
+    for theme in crate::look::Theme::ALL {
         let palette = theme.palette();
-        let ctx = theme.ctx();
+        let ctx = crate::testing::in_theme(theme);
         let model = Cells::of(&[&["a"], &["b"], &["c"]]);
         let mut state = TableState::default();
         let origin = table_origin(&ctx);
@@ -211,7 +196,7 @@ fn rows_are_a_row_high_and_marked_in_the_theme_s_colours() {
         assert_eq!(added.0.top(), origin.y + 2.0 * ROW_HEIGHT, "under the header and the first row");
         let header = fills(&output.shapes).into_iter().find(|(_, fill)| *fill == palette.surface).expect("header");
         assert_eq!(header.0.height(), ROW_HEIGHT);
-        assert!(texts(&output).iter().any(|text| text == "c0"));
+        assert!(texts(&output.shapes).iter().any(|text| text == "c0"));
     }
 }
 
@@ -234,9 +219,9 @@ fn a_long_list_lays_out_only_the_rows_in_view() {
 
 #[test]
 fn a_list_row_is_lit_with_the_keyboard_and_muted_without() {
-    for theme in crate::testing::variants() {
+    for theme in crate::look::Theme::ALL {
         let (dark, palette) = (theme.dark, theme.palette());
-        let ctx = theme.ctx();
+        let ctx = crate::testing::in_theme(theme);
         for (focused, fill) in [(true, palette.accent_soft), (false, palette.muted)] {
             let mut rect = Rect::NOTHING;
             let output =
@@ -271,8 +256,8 @@ fn quick_frame(ctx: &egui::Context, pick: &mut QuickPick, rows: &[Option<&str>],
 
 #[test]
 fn quick_pick_chooses_with_the_arrows_and_enter_and_closes_with_escape() {
-    for theme in crate::testing::variants() {
-        let ctx = theme.ctx();
+    for theme in crate::look::Theme::ALL {
+        let ctx = crate::testing::in_theme(theme);
         let rows = [Some("one"), None, Some("two"), Some("three")];
         let mut pick = QuickPick::with("");
         assert_eq!(quick_frame(&ctx, &mut pick, &rows, Vec::new()), QuickAnswer::Open);
@@ -312,21 +297,14 @@ fn quick_pick_takes_a_row_clicked_and_closes_on_a_click_elsewhere() {
 /// the other looks the number stands alone.
 #[test]
 fn an_added_row_is_signed_under_high_contrast() {
-    for theme in crate::testing::variants() {
-        let ctx = theme.ctx();
+    for theme in crate::look::Theme::ALL {
+        let ctx = crate::testing::in_theme(theme);
         let model = Cells::of(&[&["a"], &["b"]]);
         let mut state = TableState::default();
         table_frame(&ctx, &model, &mut state, Vec::new());
         let (_, output) = table_frame(&ctx, &model, &mut state, Vec::new());
-        let texts: Vec<String> = output
-            .shapes
-            .iter()
-            .filter_map(|shape| match &shape.shape {
-                egui::Shape::Text(text) => Some(text.galley.job.text.clone()),
-                _ => None,
-            })
-            .collect();
-        let signed = texts.iter().any(|text| text == "+ 2");
-        assert_eq!(signed, theme.palette().is_high_contrast(), "{texts:?}");
+        let said = texts(&output.shapes);
+        let signed = said.iter().any(|text| text == "+ 2");
+        assert_eq!(signed, theme.palette().is_high_contrast(), "{said:?}");
     }
 }

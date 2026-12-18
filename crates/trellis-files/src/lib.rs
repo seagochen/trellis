@@ -404,10 +404,11 @@ mod tests {
             let fake = self.clone();
             Box::pin(std::future::poll_fn(move |cx| {
                 fake.polls.fetch_add(1, Ordering::SeqCst);
-                match fake.answer.lock().unwrap().take() {
+                match fake.answer.lock().expect("the mutex is never poisoned in this test").take() {
                     Some(chosen) => Poll::Ready(chosen),
                     None => {
-                        *fake.waker.lock().unwrap() = Some(cx.waker().clone());
+                        *fake.waker.lock().expect("the mutex is never poisoned in this test") =
+                            Some(cx.waker().clone());
                         Poll::Pending
                     }
                 }
@@ -416,8 +417,8 @@ mod tests {
 
         /// Answer `chosen`, as the system does: the waker woken.
         fn give(&self, chosen: Chosen) {
-            *self.answer.lock().unwrap() = Some(chosen);
-            if let Some(waker) = self.waker.lock().unwrap().take() {
+            *self.answer.lock().expect("the mutex is never poisoned in this test") = Some(chosen);
+            if let Some(waker) = self.waker.lock().expect("the mutex is never poisoned in this test").take() {
                 waker.wake();
             }
         }

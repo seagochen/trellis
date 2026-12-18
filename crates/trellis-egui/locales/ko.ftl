@@ -43,7 +43,7 @@ trellis-view-zoom-in = 확대
 trellis-view-actual-size = 실제 픽셀 (100%)
 trellis-view-fit = 창에 맞추기
 trellis-view-navigator = 내비게이터
-# The live view's status and figures (#10).
+# The live view's status and figures.
 trellis-live-waiting = 프레임 대기 중
 trellis-live-connecting = 연결 중…
 trellis-live-playing = 재생 중
@@ -80,8 +80,10 @@ trellis-chart-probability = 확률
 trellis-chart-proportion = 비율
 trellis-chart-bin-start = 구간 시작
 trellis-chart-bin-end = 구간 끝
-trellis-chart-low = 하한
-trellis-chart-high = 상한
+trellis-chart-interval-low = { $interval } 하한
+trellis-chart-interval-high = { $interval } 상한
+trellis-chart-pair = { $first } · { $second }
+trellis-chart-at = { $axis } { $value }
 trellis-chart-n = 값 개수
 trellis-chart-ci = { $level }% 구간
 trellis-chart-sd = ± { $scale } 표준편차

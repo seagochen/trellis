@@ -11,7 +11,7 @@
 use egui::{Pos2, Vec2};
 use trellis_egui::canvas::View;
 
-use super::{Edit, Event, Key, content, slipped};
+use super::{Edit, Event, Key, slipped};
 use crate::geometry::{Edges, Geometry, TURN_SNAP, bearing, box_at_angle, centre_inside, resize, resized_edges};
 use crate::hit::{Grip, Handles, Hit, hit};
 
@@ -268,7 +268,7 @@ fn dragged(drag: Drag, base: &Geometry, origin: Pos2, view: &View, at: Pos2, shi
             }
             None => geometry.clone(),
         },
-        (Drag::Vertex(index), geometry) => geometry.with_vertex(index, content(view, at)),
+        (Drag::Vertex(index), geometry) => geometry.with_vertex(index, view.to_content_clamped(at)),
         (Drag::Resize(_), geometry) => geometry.clone(),
     }
 }

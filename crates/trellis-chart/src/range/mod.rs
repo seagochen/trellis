@@ -1,5 +1,5 @@
 //! A range picker: a display range set by eye over the values' histogram, for numeric images
-//! shown through a colour map. The histogram ([`Histogram`]) is drawn log-scaled, so a few
+//! shown through a colour map. The histogram ([`ValueHistogram`]) is drawn log-scaled, so a few
 //! hot pixels do not flatten the rest; the range is marked on it by two edges, the histogram
 //! outside it faded; the colour map's bar runs under it from the low edge to the high edge,
 //! its ends held past them; the range's two numbers are written under the bar.
@@ -20,14 +20,14 @@
 //! it), kept still while a drag lasts. For AccessKit the picker is a slider named
 //! "Display range" (or the label given), its value the range's two numbers, its description
 //! the interaction above. Colours and sizes are the look's: the plot's opaque ground
-//! (`ChartColors::plot`), muted text for the bars, the accent for the edges (the text's colour
+//! (`ChartColours::plot`), muted text for the bars, the accent for the edges (the text's colour
 //! while lit), the `CHART_RANGE_*` sizes.
 //!
 //! ```no_run
 //! # fn draw(ui: &mut egui::Ui, values: &[f64], range: &mut (f64, f64)) {
-//! use trellis_chart::scale::{Histogram, Range};
+//! use trellis_chart::scale::{ValueHistogram, Range};
 //! use trellis_chart::{Colormap, RangePicker};
-//! let histogram = Histogram::of(values);
+//! let histogram = ValueHistogram::of(values);
 //! let reset = Range::default_percentile().resolve(values);
 //! let picked = RangePicker::new(&histogram).colormap(Colormap::Viridis).reset_to(reset).show(ui, "depth", range);
 //! if picked.committed {
@@ -42,29 +42,29 @@ mod tests;
 
 use egui::{Align2, Event, FontId, Key, Modifiers, Painter, Pos2, Rect, Response, Sense, Ui, pos2, vec2};
 use trellis_egui::look::chart::{
-    CHART_COLOR_BAR, CHART_GAP, CHART_LINE, CHART_RANGE_EDGE_ACTIVE, CHART_RANGE_FADE, CHART_RANGE_GRAB,
-    CHART_RANGE_HANDLE, CHART_RANGE_HISTOGRAM, CHART_RANGE_MIN_WIDTH, data_colour,
+    CHART_BIN_MIN_WIDTH, CHART_COLOUR_BAR, CHART_GAP, CHART_LINE, CHART_RANGE_BAR_STEPS, CHART_RANGE_EDGE_ACTIVE,
+    CHART_RANGE_FADE, CHART_RANGE_GRAB, CHART_RANGE_HANDLE, CHART_RANGE_HISTOGRAM, CHART_RANGE_MIN_WIDTH, data_colour,
 };
 use trellis_egui::look::{self, LABEL_SIZE, Palette, RADIUS_SMALL, SPACE_XS};
 
 use self::drag::{Grab, Held, axis_of, dragged, grab_at, widened};
 use crate::colormap::{Colormap, Shading};
-use crate::scale::Histogram;
+use crate::paint::gradient;
+use crate::scale::ValueHistogram;
+use crate::view::Scale;
 use crate::words::{number, word, word_with};
 
 /// A key's step, of the axis' span; with Ctrl (Cmd) the larger one.
 const KEY_STEP: f64 = 0.01;
 const KEY_STEP_LARGE: f64 = 0.1;
-/// The colour bar's steps between the edges.
-const BAR_STEPS: usize = 64;
 
 /// A range picker over a histogram; [`show`](RangePicker::show) it with the range it sets.
 #[derive(Clone, Debug)]
 #[must_use = "a range picker does nothing until shown"]
 pub struct RangePicker<'a> {
-    histogram: &'a Histogram,
+    histogram: &'a ValueHistogram,
     colormap: Colormap,
-    reverse: bool,
+    reverse_colormap: bool,
     reset: Option<(f64, f64)>,
     label: Option<String>,
 }
@@ -88,8 +88,8 @@ pub struct RangeResponse {
 impl<'a> RangePicker<'a> {
     /// A picker over `histogram` (its bins drawn, its least to greatest value the axis), in
     /// grayscale, reset to the histogram's whole span.
-    pub fn new(histogram: &'a Histogram) -> RangePicker<'a> {
-        RangePicker { histogram, colormap: Colormap::Grayscale, reverse: false, reset: None, label: None }
+    pub fn new(histogram: &'a ValueHistogram) -> RangePicker<'a> {
+        RangePicker { histogram, colormap: Colormap::Grayscale, reverse_colormap: false, reset: None, label: None }
     }
 
     /// The colour map its bar shows.
@@ -99,14 +99,14 @@ impl<'a> RangePicker<'a> {
     }
 
     /// The bar's map run from its high end to its low end.
-    pub fn reverse(mut self, reverse: bool) -> RangePicker<'a> {
-        self.reverse = reverse;
+    pub fn reverse_colormap(mut self, reverse_colormap: bool) -> RangePicker<'a> {
+        self.reverse_colormap = reverse_colormap;
         self
     }
 
     /// The map and direction of `shading` (its under, over and invalid colours do not show).
     pub fn shading(self, shading: &Shading) -> RangePicker<'a> {
-        self.colormap(shading.colormap).reverse(shading.reverse)
+        self.colormap(shading.colormap).reverse_colormap(shading.reverse)
     }
 
     /// The range a double click or Home sets (by default the histogram's whole span), such as
@@ -131,7 +131,7 @@ impl<'a> RangePicker<'a> {
         let palette = Palette::of(ui);
         let font = FontId::proportional(LABEL_SIZE);
         let label_height = ui.fonts_mut(|fonts| fonts.row_height(&font));
-        let height = CHART_RANGE_HISTOGRAM + CHART_GAP + CHART_COLOR_BAR + SPACE_XS + label_height;
+        let height = CHART_RANGE_HISTOGRAM + CHART_GAP + CHART_COLOUR_BAR + SPACE_XS + label_height;
         let (rect, _) =
             ui.allocate_exact_size(vec2(ui.available_width().max(CHART_RANGE_MIN_WIDTH), height), Sense::hover());
         let response = ui.interact(rect, id, Sense::click_and_drag());
@@ -176,16 +176,14 @@ impl<'a> RangePicker<'a> {
             ui.ctx().set_cursor_icon(grab.cursor(held.is_some()));
         }
         let painter = ui.painter_at(rect);
-        let ramp = Ramp { colormap: self.colormap, reverse: self.reverse };
+        let ramp = Ramp { colormap: self.colormap, reverse: self.reverse_colormap };
         paint(&painter, &geometry, self.histogram, (edges, active), ramp, &palette);
         paint_numbers(&painter, rect, *range, font, &palette);
-        if response.has_focus() && !palette.is_high_contrast() {
-            look::paint_focus_ring(&painter, rect, &palette);
-        }
+        look::focus_ring_for(ui, &response, rect);
         describe(ui, &response, &name, Some(*range));
         let response = match response.hover_pos().filter(|_| held.is_none()) {
             Some(pointer) => {
-                let tip = format!("{}\n{}", number(geometry.value_of(pointer.x)), word("trellis-chart-range-hint"));
+                let tip = format!("{}\n{}", number(geometry.axis.value(pointer.x)), word("trellis-chart-range-hint"));
                 response.on_hover_text(tip)
             }
             None => response,
@@ -208,42 +206,38 @@ struct Ramp {
     reverse: bool,
 }
 
-/// Where the picker's parts are: the histogram's rectangle and the axis along it.
+/// Where the picker's parts are: the histogram's rectangle and the axis along it, mapped
+/// across the rectangle as a plot's axis is ([`Scale`]: a value's x past the rectangle for a
+/// value past the axis).
 #[derive(Clone, Copy, Debug)]
 struct Geometry {
     whole: Rect,
     bars: Rect,
-    axis: (f64, f64),
+    axis: Scale,
 }
 
 impl Geometry {
-    fn new(whole: Rect, axis: (f64, f64)) -> Geometry {
+    fn new(whole: Rect, (low, high): (f64, f64)) -> Geometry {
         let bars = Rect::from_min_size(whole.min, vec2(whole.width(), CHART_RANGE_HISTOGRAM));
-        Geometry { whole, bars, axis }
+        Geometry { whole, bars, axis: Scale { low, high, from: bars.left(), to: bars.right() } }
     }
 
-    /// The x of `value` (past the rectangle for a value past the axis).
-    fn x_of(&self, value: f64) -> f32 {
-        let span = self.axis.1 - self.axis.0;
-        self.bars.left() + (((value - self.axis.0) / span) as f32) * self.bars.width()
-    }
-
-    /// The value at `x`.
-    fn value_of(&self, x: f32) -> f64 {
-        self.axis.0 + f64::from((x - self.bars.left()) / self.bars.width()) * (self.axis.1 - self.axis.0)
+    /// The axis's ends.
+    fn ends(&self) -> (f64, f64) {
+        (self.axis.low, self.axis.high)
     }
 
     /// The edges of `range` on the screen, an edge past the values drawn (and taken) at the
     /// end of the axis.
     fn edges(&self, (low, high): (f64, f64)) -> (f32, f32) {
-        let on_axis = |value: f64| self.x_of(value).max(self.bars.left()).min(self.bars.right());
+        let on_axis = |value: f64| self.axis.place(value).max(self.bars.left()).min(self.bars.right());
         (on_axis(low), on_axis(high))
     }
 
     /// The colour bar's rectangle, under the histogram.
     fn bar(&self) -> Rect {
         let top = self.bars.bottom() + CHART_GAP;
-        Rect::from_x_y_ranges(self.whole.x_range(), top..=top + CHART_COLOR_BAR)
+        Rect::from_x_y_ranges(self.whole.x_range(), top..=top + CHART_COLOUR_BAR)
     }
 }
 
@@ -269,11 +263,11 @@ fn pointer(
     {
         // Where the button went down: not where the pointer is once the drag is told apart.
         let grab = grab_at(at.x, geometry.edges(*range), CHART_RANGE_GRAB);
-        *held = Some(Held { start: *range, grab, moved: 0.0, axis: geometry.axis });
+        *held = Some(Held { start: *range, grab, moved: 0.0, axis: geometry.ends() });
     }
     if let Some(drag) = held.as_mut() {
         if response.dragged() {
-            drag.moved += geometry.value_of(geometry.bars.left() + response.drag_delta().x) - geometry.axis.0;
+            drag.moved += geometry.axis.value(geometry.bars.left() + response.drag_delta().x) - geometry.axis.low;
         }
         *range = drag.range();
     }
@@ -322,7 +316,7 @@ fn keys(ui: &Ui, response: &Response, axis: (f64, f64), range: &mut (f64, f64), 
 fn paint(
     painter: &Painter,
     geometry: &Geometry,
-    histogram: &Histogram,
+    histogram: &ValueHistogram,
     ((left, right), active): ((f32, f32), Option<Grab>),
     ramp: Ramp,
     palette: &Palette,
@@ -334,11 +328,11 @@ fn paint(
     let width = (histogram.max - histogram.min) / histogram.counts.len() as f64;
     for (index, count) in histogram.counts.iter().enumerate().filter(|(_, count)| **count > 0) {
         let (x0, x1) = if width > 0.0 {
-            let x0 = geometry.x_of(histogram.min + width * index as f64);
-            (x0, geometry.x_of(histogram.min + width * (index + 1) as f64).max(x0 + 1.0))
+            let x0 = geometry.axis.place(histogram.min + width * index as f64);
+            (x0, geometry.axis.place(histogram.min + width * (index + 1) as f64).max(x0 + CHART_BIN_MIN_WIDTH))
         } else {
             // One value: a bar a grab wide at it.
-            let at = geometry.x_of(histogram.min);
+            let at = geometry.axis.place(histogram.min);
             (at - CHART_RANGE_GRAB / 2.0, at + CHART_RANGE_GRAB / 2.0)
         };
         let height = ((*count as f64).ln_1p() / peak) as f32 * bars.height();
@@ -361,7 +355,8 @@ fn paint(
     painter.rect_stroke(bars, RADIUS_SMALL, palette.line(colours.axis), egui::StrokeKind::Inside);
     for (x, grab) in [(left, Grab::Low), (right, Grab::High)] {
         let lit = active == Some(grab) || active == Some(Grab::Both);
-        let (stroke, colour) = if lit { (CHART_RANGE_EDGE_ACTIVE, palette.text) } else { (CHART_LINE, palette.accent) };
+        let (stroke, colour) =
+            if lit { (CHART_RANGE_EDGE_ACTIVE, palette.text) } else { (CHART_LINE, palette.accent_ink) };
         painter.line_segment([pos2(x, bars.top()), pos2(x, bars.bottom())], egui::Stroke::new(stroke, colour));
         let [w, h] = CHART_RANGE_HANDLE;
         painter.rect_filled(Rect::from_center_size(pos2(x, bars.top() + h / 2.0), vec2(w, h)), RADIUS_SMALL, colour);
@@ -371,23 +366,19 @@ fn paint(
 
 /// The colour bar: the map from the low edge to the high edge, its ends held past them.
 fn paint_bar(painter: &Painter, bar: Rect, (left, right): (f32, f32), ramp: Ramp) {
-    let colours = ramp.colormap.colorbar(BAR_STEPS, ramp.reverse);
+    let colours = ramp.colormap.colour_bar(CHART_RANGE_BAR_STEPS, ramp.reverse);
     let (Some(first), Some(last)) = (colours.first(), colours.last()) else {
         return;
     };
+    let colour = |[r, g, b]: [u8; 3]| data_colour([r, g, b, 255]);
     let strip = |x0: f32, x1: f32, rgb: [u8; 3]| {
-        let [r, g, b] = rgb;
-        let rect = Rect::from_x_y_ranges(x0..=x1, bar.y_range());
-        painter.rect_filled(rect, 0, data_colour([r, g, b, 255]));
+        painter.rect_filled(Rect::from_x_y_ranges(x0..=x1, bar.y_range()), 0, colour(rgb));
     };
     strip(bar.left(), left, *first);
     strip(right, bar.right(), *last);
-    let step = (right - left) / BAR_STEPS as f32;
-    for (index, rgb) in colours.iter().enumerate() {
-        let x0 = left + step * index as f32;
-        // Half a point of overlap, so no seam shows between steps.
-        strip(x0, (x0 + step + 0.5).min(right), *rgb);
-    }
+    let between = Rect::from_x_y_ranges(left..=right, bar.y_range());
+    let colours: Vec<_> = colours.into_iter().map(colour).collect();
+    gradient(painter, between, egui::Direction::LeftToRight, &colours);
 }
 
 /// The range's two numbers under the bar, at its two sides.

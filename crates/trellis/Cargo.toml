@@ -18,6 +18,8 @@ i18n-test-isolation = ["i18n", "trellis-i18n/test-isolation"]
 fonts = ["dep:trellis-fonts"]
 winframe = ["dep:trellis-winframe"]
 egui = ["dep:trellis-egui"]
+# For a program's test binaries (a dev-dependency): egui's `testing`, the helpers its tests share.
+egui-testing = ["egui", "trellis-egui/testing"]
 markdown = ["dep:trellis-markdown"]
 files = ["dep:trellis-files"]
 chart = ["dep:trellis-chart"]

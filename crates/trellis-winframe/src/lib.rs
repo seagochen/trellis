@@ -26,6 +26,10 @@
 //! The only crate here allowed `unsafe` code, in its `ffi` module alone: a
 //! window's messages and the system's settings are had only through Win32.
 
+// The answers to the system's questions about a point and a press: only the Win32 window
+// procedure asks them, but they are plain arithmetic the tests check on every system.
+#[cfg(any(windows, test))]
+mod hit;
 mod material;
 mod preferences;
 
@@ -54,11 +58,6 @@ impl Area {
     pub fn from_points(min: [f32; 2], max: [f32; 2], pixels_per_point: f32) -> Self {
         let pixel = |value: f32| (value * pixels_per_point).round() as i32;
         Self { left: pixel(min[0]), top: pixel(min[1]), right: pixel(max[0]), bottom: pixel(max[1]) }
-    }
-
-    /// Whether the point `(x, y)` is inside (right and bottom edges excluded).
-    fn contains(&self, x: i32, y: i32) -> bool {
-        x >= self.left && x < self.right && y >= self.top && y < self.bottom
     }
 }
 
@@ -153,7 +152,7 @@ pub fn maximize_hovered() -> bool {
 
 /// Note whether the pointer is over the maximize button, and have the UI
 /// draw again when that changed.
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg(windows)]
 fn hover(over: bool) {
     if HOVERED.swap(over, Ordering::SeqCst) != over
         && let Some(repaint) = REPAINT.get()
@@ -167,69 +166,10 @@ fn regions() -> Regions {
     REGIONS.lock().map(|regions| *regions).unwrap_or_default()
 }
 
-/// What a point of the client area is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(not(windows), allow(dead_code))]
-enum Hit {
-    Client,
-    Top,
-    TopLeft,
-    TopRight,
-    Caption,
-    Maximize,
-}
-
-/// What the point `(x, y)` of a client area `width` wide is, with the
-/// system's resize border `border` thick. The left, right and bottom edges
-/// are the system's frame; the top one is in the client area, and resizes
-/// unless the window is maximized.
-#[cfg_attr(not(windows), allow(dead_code))]
-fn hit(regions: &Regions, x: i32, y: i32, width: i32, border: i32, maximized: bool) -> Hit {
-    if !maximized && y < border {
-        return if x < border {
-            Hit::TopLeft
-        } else if x >= width - border {
-            Hit::TopRight
-        } else {
-            Hit::Top
-        };
-    }
-    if regions.maximize.is_some_and(|area| area.contains(x, y)) {
-        Hit::Maximize
-    } else if regions.caption.is_some_and(|area| area.contains(x, y))
-        && !regions.holes.iter().flatten().any(|hole| hole.contains(x, y))
-    {
-        Hit::Caption
-    } else {
-        Hit::Client
-    }
-}
-
-/// A press on the caption.
-#[derive(Clone, Copy, Debug)]
-#[cfg_attr(not(windows), allow(dead_code))]
-struct Press {
-    /// The message time, in milliseconds (it wraps).
-    time: u32,
-    x: i32,
-    y: i32,
-}
-
-/// Whether `press` is the second of a double click after `previous`: soon
-/// enough (`limit` ms) and near enough (`reach` pixels each way).
-#[cfg_attr(not(windows), allow(dead_code))]
-fn double_click(previous: Option<Press>, press: Press, limit: u32, reach: (i32, i32)) -> bool {
-    previous.is_some_and(|first| {
-        press.time.wrapping_sub(first.time) <= limit
-            && (press.x - first.x).abs() <= reach.0 / 2
-            && (press.y - first.y).abs() <= reach.1 / 2
-    })
-}
-
 /// The window's messages, through Win32: the only code here that is
 /// `unsafe`.
 #[cfg(windows)]
-#[allow(unsafe_code)]
+#[allow(unsafe_code, reason = "the Win32 calls; the only unsafe code Trellis allows")]
 mod ffi {
     use std::cell::Cell;
 
@@ -255,7 +195,7 @@ mod ffi {
     use windows_sys::Win32::UI::Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW};
     use windows_sys::Win32::UI::WindowsAndMessaging::{SPI_GETHIGHCONTRAST, SystemParametersInfoW};
 
-    use super::{Hit, Press};
+    use super::hit::{Hit, Press};
 
     thread_local! {
         /// The last press on the caption, for double clicks.
@@ -379,7 +319,7 @@ mod ffi {
             )
         };
         let press = Press { time, x: at.x, y: at.y };
-        let double = super::double_click(PRESSED.get(), press, limit, reach);
+        let double = super::hit::double_click(PRESSED.get(), press, limit, reach);
         PRESSED.set(if double { None } else { Some(press) });
         double
     }
@@ -458,7 +398,7 @@ mod ffi {
             ScreenToClient(hwnd, &mut at);
             GetClientRect(hwnd, &mut client);
         }
-        let code = match super::hit(&super::regions(), at.x, at.y, client.right, border(hwnd), maximized(hwnd)) {
+        let code = match super::hit::hit(&super::regions(), at.x, at.y, client.right, border(hwnd), maximized(hwnd)) {
             Hit::Client => HTCLIENT,
             Hit::Top => HTTOP,
             Hit::TopLeft => HTTOPLEFT,
@@ -554,43 +494,5 @@ mod tests {
     fn points_become_rounded_physical_pixels() {
         let area = Area::from_points([10.2, 0.0], [100.5, 35.0], 1.5);
         assert_eq!(area, Area { left: 15, top: 0, right: 151, bottom: 53 });
-    }
-
-    #[test]
-    fn the_top_edge_resizes_the_caption_moves_and_the_rest_is_the_app_s() {
-        let regions = Regions {
-            caption: Some(Area { left: 300, top: 0, right: 1500, bottom: 40 }),
-            maximize: Some(Area { left: 1600, top: 0, right: 1655, bottom: 40 }),
-            holes: [Some(Area { left: 700, top: 5, right: 1000, bottom: 35 }), None, None, None],
-        };
-        let at = |x, y, maximized| hit(&regions, x, y, 1710, 8, maximized);
-        assert_eq!(at(800, 3, false), Hit::Top);
-        assert_eq!(at(2, 3, false), Hit::TopLeft);
-        assert_eq!(at(1708, 3, false), Hit::TopRight);
-        assert_eq!(at(800, 3, true), Hit::Caption, "a maximized window does not resize");
-        assert_eq!(at(500, 20, false), Hit::Caption);
-        assert_eq!(at(800, 20, false), Hit::Client, "the command centre");
-        assert_eq!(at(1620, 20, false), Hit::Maximize);
-        assert_eq!(at(100, 20, false), Hit::Client, "the menus");
-        assert_eq!(at(800, 300, false), Hit::Client);
-        assert_eq!(
-            hit(&Regions::default(), 800, 20, 1710, 8, false),
-            Hit::Client,
-            "before the UI says where the caption is"
-        );
-    }
-
-    #[test]
-    fn a_double_click_is_two_presses_soon_and_near() {
-        let press = |time, x, y| Press { time, x, y };
-        let first = Some(press(1000, 500, 20));
-        assert!(double_click(first, press(1300, 502, 21), 500, (4, 4)));
-        assert!(!double_click(first, press(1600, 500, 20), 500, (4, 4)), "too late");
-        assert!(!double_click(first, press(1300, 520, 20), 500, (4, 4)), "too far");
-        assert!(!double_click(None, press(1300, 500, 20), 500, (4, 4)));
-        assert!(
-            double_click(Some(press(u32::MAX - 100, 500, 20)), press(100, 500, 20), 500, (4, 4)),
-            "the message time wraps"
-        );
     }
 }

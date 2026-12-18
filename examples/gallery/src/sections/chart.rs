@@ -335,7 +335,7 @@ pub fn show(ui: &mut Ui, state: &mut State) {
                     .x("day")
                     .y("site")
                     .value("change vs target")
-                    .center(0.0)
+                    .centre(0.0)
                     .title("Heatmap: diverging around 0")
                     .show(ui, "heatmap-diverging");
             },

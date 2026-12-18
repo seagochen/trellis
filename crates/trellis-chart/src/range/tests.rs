@@ -7,11 +7,11 @@ use egui::{Event, Modifiers, PointerButton, Pos2, Shape, Vec2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use trellis_egui::look::chart::{CHART_LINE, CHART_RANGE_EDGE_ACTIVE, CHART_RANGE_HANDLE, CHART_RANGE_HISTOGRAM};
-use trellis_egui::look::{self, Look};
+use trellis_egui::look::{Look, Theme};
+use trellis_egui::testing;
 
 use super::RangePicker;
-use crate::scale::Histogram;
-use crate::tests::shapes_of;
+use crate::scale::ValueHistogram;
 
 /// What the harness keeps: the range, what the picker said last, and whether it is enabled.
 struct Picked {
@@ -30,7 +30,7 @@ fn values() -> Vec<f64> {
     values
 }
 
-fn harness(histogram: &Histogram, look: Look, dark: bool, enabled: bool) -> Harness<'_, Picked> {
+fn harness(histogram: &ValueHistogram, look: Look, dark: bool, enabled: bool) -> Harness<'_, Picked> {
     let start = Picked {
         range: (200.0, 600.0),
         changed: false,
@@ -54,8 +54,7 @@ fn harness(histogram: &Histogram, look: Look, dark: bool, enabled: bool) -> Harn
         },
         start,
     );
-    look::install_look(&harness.ctx, look);
-    harness.ctx.set_theme(if dark { egui::Theme::Dark } else { egui::Theme::Light });
+    Theme { look, dark }.install(&harness.ctx);
     harness.run_steps(3);
     harness
 }
@@ -103,38 +102,39 @@ fn close(found: (f64, f64), wanted: (f64, f64), within: f64) -> bool {
 /// edges are the accent, the look's width, with tabs of the look's size.
 #[test]
 fn every_theme_draws_the_histogram_edges_and_bar() {
-    let histogram = Histogram::of(&values());
-    for look in Look::ALL {
-        for dark in [false, true] {
-            let harness = harness(&histogram, look, dark, true);
-            let palette = look.palette(dark);
-            let plot = palette.chart().plot;
-            assert_eq!(plot.a(), 255, "{look:?} {dark}");
-            let shapes = shapes_of(&harness.output().shapes);
-            let ground = shapes.iter().any(|shape| {
-                matches!(shape, Shape::Rect(rect) if rect.fill == plot && rect.rect.height() == CHART_RANGE_HISTOGRAM)
-            });
-            assert!(ground, "{look:?} {dark}");
-            let edges = shapes
-                .iter()
-                .filter(|shape| matches!(shape, Shape::LineSegment { stroke, .. } if stroke.color == palette.accent && stroke.width == CHART_LINE))
-                .count();
-            assert_eq!(edges, 2, "{look:?} {dark}");
-            let tab = Vec2::new(CHART_RANGE_HANDLE[0], CHART_RANGE_HANDLE[1]);
-            let tabs = shapes
-                .iter()
-                .filter(|shape| matches!(shape, Shape::Rect(rect) if rect.fill == palette.accent && rect.rect.size() == tab))
-                .count();
-            assert_eq!(tabs, 2, "{look:?} {dark}");
-            assert!(harness.query_by_label("200").is_none(), "numbers are painted, not widgets");
-        }
+    let histogram = ValueHistogram::of(&values());
+    for theme in Theme::ALL {
+        let Theme { look, dark } = theme;
+        let harness = harness(&histogram, look, dark, true);
+        let palette = theme.palette();
+        let plot = palette.chart().plot;
+        assert_eq!(plot.a(), 255, "{look:?} {dark}");
+        let shapes = testing::shapes(&harness.output().shapes);
+        let ground = shapes.iter().any(|shape| {
+            matches!(shape, Shape::Rect(rect) if rect.fill == plot && rect.rect.height() == CHART_RANGE_HISTOGRAM)
+        });
+        assert!(ground, "{look:?} {dark}");
+        let edges = shapes
+            .iter()
+            .filter(|shape| matches!(shape, Shape::LineSegment { stroke, .. } if stroke.color == palette.accent_ink && stroke.width == CHART_LINE))
+            .count();
+        assert_eq!(edges, 2, "{look:?} {dark}");
+        let tab = Vec2::new(CHART_RANGE_HANDLE[0], CHART_RANGE_HANDLE[1]);
+        let tabs = shapes
+            .iter()
+            .filter(
+                |shape| matches!(shape, Shape::Rect(rect) if rect.fill == palette.accent_ink && rect.rect.size() == tab),
+            )
+            .count();
+        assert_eq!(tabs, 2, "{look:?} {dark}");
+        assert!(harness.query_by_label("200").is_none(), "numbers are painted, not widgets");
     }
 }
 
 /// Dragging the low edge moves the low end only, committed when let go.
 #[test]
 fn dragging_an_edge_moves_that_end() {
-    let histogram = Histogram::of(&values());
+    let histogram = ValueHistogram::of(&values());
     let mut harness = harness(&histogram, Look::STANDARD, false, true);
     let (from, to) = (at(&harness, 200.0), at(&harness, 300.0));
     drag(&mut harness, from, to);
@@ -146,7 +146,7 @@ fn dragging_an_edge_moves_that_end() {
 /// Dragging the band moves both ends with the width kept; pushed past the end, it stops there.
 #[test]
 fn dragging_the_band_moves_both_and_stays_inside() {
-    let histogram = Histogram::of(&values());
+    let histogram = ValueHistogram::of(&values());
     let mut harness = harness(&histogram, Look::GLASS, true, true);
     let (from, to) = (at(&harness, 400.0), at(&harness, 500.0));
     drag(&mut harness, from, to);
@@ -164,7 +164,7 @@ fn dragging_the_band_moves_both_and_stays_inside() {
 /// A double click resets the range to the one given.
 #[test]
 fn a_double_click_resets() {
-    let histogram = Histogram::of(&values());
+    let histogram = ValueHistogram::of(&values());
     let mut harness = harness(&histogram, Look::HIGH_CONTRAST, false, true);
     let pos = at(&harness, 400.0);
     for pressed in [true, false, true, false] {
@@ -180,7 +180,7 @@ fn a_double_click_resets() {
 /// Ctrl takes larger steps, Home resets; Tab is not kept.
 #[test]
 fn keys_move_widen_and_reset() {
-    let histogram = Histogram::of(&values());
+    let histogram = ValueHistogram::of(&values());
     let mut harness = harness(&histogram, Look::STANDARD, true, true);
     harness.get_by_label("Display range").focus();
     harness.run_steps(1);
@@ -203,13 +203,13 @@ fn keys_move_widen_and_reset() {
 /// Hovering the band lights it (the accent's soft fill) and both edges.
 #[test]
 fn hovering_lights_the_part_a_drag_takes() {
-    let histogram = Histogram::of(&values());
+    let histogram = ValueHistogram::of(&values());
     let mut harness = harness(&histogram, Look::STANDARD, false, true);
     let palette = Look::STANDARD.palette(false);
     let pos = at(&harness, 400.0);
     harness.hover_at(pos);
     harness.run_steps(2);
-    let shapes = shapes_of(&harness.output().shapes);
+    let shapes = testing::shapes(&harness.output().shapes);
     assert!(shapes.iter().any(|shape| matches!(shape, Shape::Rect(rect) if rect.fill == palette.accent_soft)));
     let lit = shapes
         .iter()
@@ -219,14 +219,14 @@ fn hovering_lights_the_part_a_drag_takes() {
     let pos = at(&harness, 600.0);
     harness.hover_at(pos);
     harness.run_steps(2);
-    let shapes = shapes_of(&harness.output().shapes);
+    let shapes = testing::shapes(&harness.output().shapes);
     assert!(!shapes.iter().any(|shape| matches!(shape, Shape::Rect(rect) if rect.fill == palette.accent_soft)));
 }
 
 /// Disabled, a drag changes nothing.
 #[test]
 fn disabled_it_does_not_move() {
-    let histogram = Histogram::of(&values());
+    let histogram = ValueHistogram::of(&values());
     let mut harness = harness(&histogram, Look::STANDARD, false, false);
     let (from, to) = (at(&harness, 400.0), at(&harness, 500.0));
     drag(&mut harness, from, to);
@@ -238,10 +238,10 @@ fn disabled_it_does_not_move() {
 /// With no value it says so and changes nothing.
 #[test]
 fn no_values_are_said() {
-    let histogram = Histogram::of(&[f64::NAN]);
+    let histogram = ValueHistogram::of(&[f64::NAN]);
     let harness = harness(&histogram, Look::STANDARD, false, true);
     assert_eq!(harness.state().range, (200.0, 600.0));
-    let found = shapes_of(&harness.output().shapes).iter().any(|shape| match shape {
+    let found = testing::shapes(&harness.output().shapes).iter().any(|shape| match shape {
         Shape::Text(text) => text.galley.text().contains("No values"),
         _ => false,
     });
@@ -251,7 +251,7 @@ fn no_values_are_said() {
 /// One value still has an axis around it and a range that can be moved.
 #[test]
 fn one_value_still_has_a_range() {
-    let histogram = Histogram::of(&[7.0, 7.0, 7.0]);
+    let histogram = ValueHistogram::of(&[7.0, 7.0, 7.0]);
     let mut harness = harness(&histogram, Look::STANDARD, false, true);
     harness.state_mut().range = (7.0, 7.0);
     harness.get_by_label("Display range").focus();
@@ -265,11 +265,29 @@ fn one_value_still_has_a_range() {
 /// to use it.
 #[test]
 fn it_is_a_named_slider() {
-    let histogram = Histogram::of(&values());
+    let histogram = ValueHistogram::of(&values());
     let harness = harness(&histogram, Look::STANDARD, false, true);
     let node = harness.get_by_label("Display range");
     assert_eq!(node.accesskit_node().role(), Role::Slider);
     assert_eq!(node.accesskit_node().value().as_deref(), Some("200 to 600"));
     let description = node.accesskit_node().description().unwrap_or_default().to_owned();
     assert!(description.contains("double-click"), "{description}");
+}
+
+/// Focused, the picker shows exactly one focus ring in every theme (the look's own under high
+/// contrast).
+#[test]
+fn a_focused_picker_has_one_ring_in_every_theme() {
+    let histogram = ValueHistogram::of(&values());
+    for theme in Theme::ALL {
+        let mut harness = harness(&histogram, theme.look, theme.dark, true);
+        harness.get_by_label("Display range").focus();
+        harness.run_steps(2);
+        let ring = theme.palette().focus_ring();
+        let rings = testing::shapes(&harness.output().shapes)
+            .into_iter()
+            .filter(|shape| matches!(shape, Shape::Rect(rect) if rect.stroke == ring))
+            .count();
+        assert_eq!(rings, 1, "{theme:?}");
+    }
 }

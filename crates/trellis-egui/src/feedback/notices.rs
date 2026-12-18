@@ -98,8 +98,6 @@ impl NoticeSlot {
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::unwrap_used, reason = "tests")]
-
     use super::*;
 
     fn text(slot: &Option<Notice>) -> Option<&str> {
@@ -164,7 +162,9 @@ mod tests {
         shown.expire(&mut slot, None);
         shown.expire(&mut slot, Some("a"));
         assert!(slot.is_none());
-        let old = Instant::now().checked_sub(ERROR_FOR + Duration::from_secs(1)).unwrap();
+        let old = Instant::now()
+            .checked_sub(ERROR_FOR + Duration::from_secs(1))
+            .expect("the clock is far past a few seconds");
         slot = Some(Notice { at: old, ..Notice::error("host unreachable") });
         shown.expire(&mut slot, Some("a"));
         assert!(slot.is_none());
@@ -172,8 +172,8 @@ mod tests {
 
     #[test]
     fn an_error_and_the_spinner_float_over_the_bottom_edge_in_both_themes() {
-        for theme in crate::testing::variants() {
-            let ctx = theme.ctx();
+        for theme in crate::look::Theme::ALL {
+            let ctx = crate::testing::in_theme(theme);
             let mut shown = NoticeSlot::default();
             let mut slot = Some(Notice::error("disk full"));
             let mut drawn = egui::Rect::NOTHING;

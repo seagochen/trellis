@@ -136,6 +136,10 @@ impl Workbench {
 
     /// Draw the parts shown in what `ui` has left, in this order: the status bar, the activity
     /// bar, the side bar, the auxiliary bar, the panel and the editing area; `part` fills each.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a Trellis surface: egui's Frame made here in the look's colours and margins"
+    )]
     pub fn show(self, ui: &mut Ui, mut part: impl FnMut(&mut Ui, Part)) {
         let palette = Palette::of(ui);
         if let Some(tone) = self.status {
@@ -180,6 +184,10 @@ impl Workbench {
     }
 
     /// The status bar: its colour, the line along its top, a centred row.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a Trellis surface: egui's Frame made here in the look's colours and margins"
+    )]
     fn status_ui(&self, ui: &mut Ui, tone: StatusTone, palette: &Palette, part: &mut impl FnMut(&mut Ui, Part)) {
         let fill = match tone {
             StatusTone::Plain => palette.surface,
@@ -201,6 +209,10 @@ impl Workbench {
     }
 
     /// The side bar, dragged or fixed, on the surface; what it draws kept inside it.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a Trellis surface: egui's Frame made here in the look's colours and margins"
+    )]
     fn side_ui(&self, ui: &mut Ui, width: SideWidth, palette: &Palette, part: &mut impl FnMut(&mut Ui, Part)) {
         let frame = Frame::new().fill(palette.surface);
         let contents = |ui: &mut Ui| {
@@ -228,6 +240,10 @@ impl Workbench {
     }
 
     /// The panel under the editing area, folded, open or maximized.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a Trellis surface: egui's Frame made here in the look's colours and margins"
+    )]
     fn panel_ui(&self, ui: &mut Ui, shape: PanelShape, palette: &Palette, part: &mut impl FnMut(&mut Ui, Part)) {
         let frame = Frame::new().fill(palette.surface).inner_margin(PANEL_MARGIN);
         let name = self.name(Part::Panel);

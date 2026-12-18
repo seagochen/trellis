@@ -21,6 +21,10 @@ pub struct Column<T> {
 /// (`card`, one per item) scroll on their own; `salt` keeps the columns' scroll positions.
 /// What was dropped this frame (a card's payload, see [`kanban_card`]) and the column it was
 /// dropped on.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a Trellis surface: egui's Frame made here in the look's colours and margins"
+)]
 pub fn kanban<T: Clone + Send + Sync + 'static>(
     ui: &mut Ui,
     salt: &str,

@@ -1,20 +1,16 @@
 //! The tools that draw and edit over a canvas, each a state machine: [`Event`]s in (a press,
 //! a move, a release of the primary button on the screen, a key), an [`Edit`] out (started,
-//! going on, done with its result, given up). The program holds the shapes, the layers and
-//! their undo history: a tool reads them, says what an edit made, and the program stores it
-//! as one undo step when it is [`Edit::Done`].
+//! going on, done with its result, given up). The program holds the shapes and their undo
+//! history: a tool reads them, says what an edit made, and the program stores it as one undo
+//! step when it is [`Edit::Done`].
 //!
 //! - [`PolygonTool`]: places a polygon (or a quadrilateral) one click at a time;
 //! - [`RectTool`]: drags out a box;
-//! - [`SelectTool`]: selects, moves and resizes shapes, inserts and deletes vertices;
-//! - [`BrushTool`]: paints a pixel layer, or erases it;
-//! - [`MarqueeTool`]: selects pixels with a rect, a lasso or a brush.
+//! - [`SelectTool`]: selects, moves and resizes shapes, inserts and deletes vertices.
 //!
 //! [`read_events`] turns what egui saw over a canvas into events; a test (or a program with
 //! input of its own) can make them directly.
 
-mod brush;
-mod marquee;
 mod polygon;
 mod rect;
 mod select;
@@ -22,11 +18,9 @@ mod select;
 mod tests;
 
 use egui::{Pos2, Response, Ui};
-use trellis_egui::canvas::{Canvas, View};
+use trellis_egui::canvas::Canvas;
 use trellis_egui::look::annotate::ANNOTATE_DRAG_SLOP;
 
-pub use brush::BrushTool;
-pub use marquee::{MarqueeMode, MarqueeTool};
 pub use polygon::{PathKind, PolygonTool};
 pub use rect::RectTool;
 pub use select::{SelectTool, ShapeEdit};
@@ -34,10 +28,8 @@ pub use select::{SelectTool, ShapeEdit};
 /// The modifier keys held with a pointer event.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Modifiers {
-    /// Shift: an edge snaps to 45°, a turn to [`crate::geometry::TURN_SNAP`], a selection adds.
+    /// Shift: an edge snaps to 45°, a turn to [`crate::geometry::TURN_SNAP`].
     pub shift: bool,
-    /// Alt (Option): a selection takes away.
-    pub alt: bool,
 }
 
 /// A key a tool answers.
@@ -118,14 +110,9 @@ pub(crate) fn slipped(origin: Pos2, at: Pos2) -> bool {
     origin.distance(at) > ANNOTATE_DRAG_SLOP
 }
 
-/// A screen point in content units, held inside the content.
-pub(crate) fn content(view: &View, at: Pos2) -> Pos2 {
-    view.clamp(view.to_content(at))
-}
-
 /// The modifiers of egui's.
 fn modifiers_of(modifiers: egui::Modifiers) -> Modifiers {
-    Modifiers { shift: modifiers.shift, alt: modifiers.alt }
+    Modifiers { shift: modifiers.shift }
 }
 
 /// The key a tool answers for egui's `key`.

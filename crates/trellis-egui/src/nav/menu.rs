@@ -9,8 +9,8 @@ use egui::{Color32, Rect, Response, Sense, Ui, Vec2};
 use super::{faint, line, paint_line};
 use crate::icons::Icon;
 use crate::look::{
-    BODY_SIZE, ICON_SIZE, ICON_SMALL, LABEL_SIZE, MENU_TEXT_INSET, Palette, RADIUS, ROW_HEIGHT, SPACE_M, SPACE_S,
-    SPACE_XL, SPACE_XS,
+    BODY_SIZE, ICON_SIZE, ICON_SMALL, LABEL_SIZE, MENU_TEXT_INSET, Palette, RADIUS, ROW_HEIGHT, SEPARATOR_ROOM,
+    SPACE_M, SPACE_XL, SPACE_XS,
 };
 
 /// The room between a menu item's right end and what is drawn there (its shortcut or a
@@ -169,6 +169,6 @@ pub fn menu_separator(ui: &mut Ui) {
     let palette = Palette::of(ui);
     // As wide as the menu, but no wider while egui sizes it up.
     let width = if ui.is_sizing_pass() { 0.0 } else { ui.available_width() };
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(width, SPACE_S + 1.0), Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(width, SEPARATOR_ROOM), Sense::hover());
     ui.painter().hline(rect.x_range().shrink(SPACE_XS), rect.center().y, palette.line(palette.border));
 }

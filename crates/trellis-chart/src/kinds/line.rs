@@ -11,7 +11,7 @@ use crate::scene::{Hover, Key, Mark, Scene, Tag, Track};
 use crate::semantic::{Levels, tag};
 use crate::spec::{ChartError, Mapping, Spec};
 use crate::stats::estimate::{ErrorBar, mean_estimate};
-use crate::words::{interval_word, number, word};
+use crate::words::{interval_titles, interval_word, number, word};
 
 /// The line chart of `spec` over `frame`.
 pub(crate) fn build(frame: &Frame, spec: &Spec, stats: Stats<'_>) -> Result<Scene, ChartError> {
@@ -27,20 +27,11 @@ pub(crate) fn build(frame: &Frame, spec: &Spec, stats: Stats<'_>) -> Result<Scen
     }
     let mut scene = empty(spec, &hues, Key::Stroke);
     let error = spec.options.errorbar;
-    let recall = match (stats, error) {
-        (Stats::Recall(recall), ErrorBar::Ci { .. }) => Some(recall),
-        _ => None,
-    };
-    let interval = interval_word(error);
+    let recall = stats.recall_for(error);
     let mut titles = series_titles(spec);
     titles.extend(spec.column(Mapping::Style).map(str::to_owned));
     titles.extend([scene.x_title.clone(), scene.y_title.clone()]);
-    if error != ErrorBar::None {
-        titles.extend([
-            format!("{interval} {}", word("trellis-chart-low")),
-            format!("{interval} {}", word("trellis-chart-high")),
-        ]);
-    }
+    titles.extend(interval_titles(&interval_word(error)));
     titles.push(word("trellis-chart-n"));
     scene.table.titles = titles;
     let mut tracks = Vec::new();

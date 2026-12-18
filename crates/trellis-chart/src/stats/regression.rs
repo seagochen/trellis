@@ -8,7 +8,7 @@
 //! the bootstrap band's half-width is 0.89 to 1.03 times this one's. With heavy tails or
 //! unequal noise the bootstrap's would be wider.
 
-use super::{StatError, linspace, mean, student_t_quantile};
+use super::{StatError, extent, linspace, mean, student_t_quantile};
 
 /// A least-squares line and what its band needs.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -62,7 +62,7 @@ pub fn linear_fit(x: &[f64], y: &[f64]) -> Result<LinearFit, StatError> {
     let intercept = y_mean - slope * x_mean;
     let sse: f64 = xs.iter().zip(&ys).map(|(a, b)| (b - intercept - slope * a).powi(2)).sum();
     let residual_sd = if n > 2 { (sse / (n - 2) as f64).sqrt() } else { f64::NAN };
-    let x_range = xs.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), a| (lo.min(*a), hi.max(*a)));
+    let x_range = extent(&xs).unwrap_or((x_mean, x_mean));
     Ok(LinearFit { intercept, slope, n, x_mean, sxx, residual_sd, x_range })
 }
 
@@ -121,10 +121,10 @@ mod tests {
     // seaborn 0.13.2 regplot's grid (100 points over X's range), points 0, 25, 50, 75, 99.
     #[test]
     fn the_line_and_band_match_scipy() {
-        let fit = linear_fit(&X, &Y).unwrap();
+        let fit = linear_fit(&X, &Y).expect("X and Y vary");
         assert!((fit.slope - 0.8371730257473247).abs() < 1e-12);
         assert!((fit.intercept - 1.6362671426915796).abs() < 1e-12);
-        let curve = fit.curve(100, 95.0).unwrap();
+        let curve = fit.curve(100, 95.0).expect("40 points and a valid level");
         let idx = [0, 25, 50, 75, 99];
         let grid = [-0.038, 2.6614949494949496, 5.3609898989898985, 8.060484848484847, 10.652];
         let low = [0.8117689561321282, 3.3483333654059284, 5.715018548551815, 7.8080761242956624, 9.695009870225983];
@@ -141,8 +141,8 @@ mod tests {
     // times the t band's over the 100 points; held here to within 15% at these five.
     #[test]
     fn the_t_band_is_close_to_seaborn_s_bootstrap_band() {
-        let fit = linear_fit(&X, &Y).unwrap();
-        let curve = fit.curve(100, 95.0).unwrap();
+        let fit = linear_fit(&X, &Y).expect("X and Y vary");
+        let curve = fit.curve(100, 95.0).expect("40 points and a valid level");
         let boot_low =
             [0.8452742326834456, 3.3723667802012853, 5.687061557619543, 7.765541698824673, 9.595168624832443];
         let boot_high =
@@ -161,13 +161,13 @@ mod tests {
         assert_eq!(linear_fit(&[1.0], &[2.0]), Err(StatError::TooFew { needed: 2, found: 1 }));
         assert_eq!(linear_fit(&[1.0, f64::NAN], &[2.0, 3.0]), Err(StatError::TooFew { needed: 2, found: 1 }));
         assert_eq!(linear_fit(&[2.0, 2.0, 2.0], &[1.0, 2.0, 3.0]), Err(StatError::ZeroVariance));
-        let two = linear_fit(&[0.0, 1.0], &[1.0, 3.0]).unwrap();
+        let two = linear_fit(&[0.0, 1.0], &[1.0, 3.0]).expect("two distinct x");
         assert_eq!((two.slope, two.intercept, two.predict(2.0)), (2.0, 1.0, 5.0));
         assert_eq!(two.curve(10, 95.0), Err(StatError::TooFew { needed: 3, found: 2 }));
-        let fit = linear_fit(&X, &Y).unwrap();
+        let fit = linear_fit(&X, &Y).expect("X and Y vary");
         assert_eq!(fit.curve(0, 95.0), Err(StatError::InvalidParameter("points")));
         assert_eq!(fit.half_width(1.0, 100.0), Err(StatError::InvalidParameter("level")));
-        let exact = linear_fit(&[0.0, 1.0, 2.0], &[1.0, 2.0, 3.0]).unwrap();
+        let exact = linear_fit(&[0.0, 1.0, 2.0], &[1.0, 2.0, 3.0]).expect("three distinct x");
         assert_eq!(exact.half_width(1.0, 95.0), Ok(0.0), "points on a line: no band");
     }
 }

@@ -73,7 +73,7 @@ pub fn edge_at(points: &[Pos2], closed: bool, view: &View, pointer: Pos2) -> Opt
     let screen: Vec<Pos2> = points.iter().map(|point| view.to_screen(*point)).collect();
     nearest_edge(&screen, closed, pointer)
         .filter(|(_, _, distance)| *distance <= ANNOTATE_GRAB)
-        .map(|(edge, point, _)| (edge, view.clamp(view.to_content(point))))
+        .map(|(edge, point, _)| (edge, view.to_content_clamped(point)))
 }
 
 /// The vertices of `geometry` (shape `shape`) on the screen, each with what it stands for;

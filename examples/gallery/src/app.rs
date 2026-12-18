@@ -6,7 +6,7 @@ use egui::{ScrollArea, Ui};
 use trellis::egui::data::{self, QuickAnswer, QuickPick, QuickPopup};
 use trellis::egui::icons::{self, Icon};
 use trellis::egui::layout;
-use trellis::egui::look::{self as tokens, Contrast, Look, Material, Palette};
+use trellis::egui::look::{self as tokens, Contrast, Look, Material, Palette, Theme};
 use trellis::egui::nav::{self, MenuItem, StatusEmphasis};
 use trellis::egui::shell::{self, Part, SideWidth, Slot, StatusTone, TitleBar, Workbench, title_bar};
 use trellis::i18n;
@@ -27,8 +27,6 @@ pub struct Gallery {
     shot: bool,
     /// Where the page's content ended in the last frame: a PNG's height.
     pub bottom: f32,
-    /// The language whose fonts are installed.
-    fonts: Option<&'static str>,
     /// Whether the image loaders are installed.
     installed: bool,
     /// The look chosen (material and contrast), and the one installed.
@@ -52,7 +50,6 @@ impl Gallery {
             section: Section::Look,
             shot: false,
             bottom: 0.0,
-            fonts: None,
             installed: false,
             look: Look::STANDARD,
             installed_look: None,
@@ -77,7 +74,7 @@ impl Gallery {
     }
 
     /// Install the SVG loader once, the look whenever another is chosen, and the fonts of the
-    /// language in effect whenever it changes.
+    /// language in effect (installed again only when it changes).
     fn install(&mut self, ctx: &egui::Context) {
         if !self.installed {
             egui_extras::install_image_loaders(ctx);
@@ -87,18 +84,14 @@ impl Gallery {
             tokens::install_look(ctx, self.look);
             self.installed_look = Some(self.look);
         }
-        let language = i18n::language();
-        if self.fonts != Some(language) {
-            let choice = trellis::fonts::Choice {
-                language,
-                named: None,
-                general: trellis::fonts::GENERAL,
-                system_text: true,
-                files: &trellis::fonts::LocalFiles,
-            };
-            trellis::egui::fonts::install(ctx, &choice);
-            self.fonts = Some(language);
-        }
+        let choice = trellis::fonts::Choice {
+            language: i18n::language(),
+            named: None,
+            general: trellis::fonts::GENERAL,
+            system_text: true,
+            files: &trellis::fonts::LocalFiles,
+        };
+        trellis::egui::fonts::install(ctx, &choice);
     }
 
     /// Draw a frame of the gallery in `ui`, the whole window's.
@@ -144,7 +137,7 @@ impl Gallery {
         let ctx = ui.ctx().clone();
         TitleBar::new("gallery-title").centre().show(ui, |ui, slot| match slot {
             Slot::Leading => {
-                ui.add(icons::image(Icon::Dashboard, tokens::ICON_SIZE, Palette::of(ui).accent));
+                ui.add(icons::image(Icon::Dashboard, tokens::ICON_SIZE, Palette::of(ui).accent_ink));
                 ui.add_space(tokens::SPACE_S);
                 self.menus(ui);
             }
@@ -264,22 +257,10 @@ impl Gallery {
     }
 }
 
-/// What the status bar calls the theme `palette` is: its look, then light or dark.
-pub fn theme_name(palette: &Palette) -> String {
-    let shade = if palette.is_dark() { "Dark" } else { "Light" };
-    if palette.is_high_contrast() {
-        format!("High contrast · {shade}")
-    } else if palette.is_glass() {
-        format!("Glass · {shade}")
-    } else {
-        shade.to_string()
-    }
-}
-
 /// The status bar: the theme, the language and the page.
 fn status(ui: &mut Ui, section: Section) {
-    let theme = theme_name(&Palette::of(ui));
-    nav::status_item(ui, Some(Icon::Brush.into()), &theme, StatusEmphasis::Plain);
+    let theme = Theme::of(ui).label();
+    nav::status_item(ui, Some(Icon::Brush.into()), theme, StatusEmphasis::Plain);
     nav::status_item(ui, None, i18n::language_name(i18n::language()), StatusEmphasis::Plain);
     nav::status_item(ui, Some(section.icon().into()), section.name(), StatusEmphasis::Plain);
 }

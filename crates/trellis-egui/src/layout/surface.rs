@@ -1,16 +1,20 @@
-//! Full-width surfaces in the look: cards and outlined boxes (banners, callouts and wells are
+//! Full-width surfaces in the look: cards, outlined boxes and wells (banners and callouts are
 //! [`crate::feedback`]'s), a narrowed column, cards and sections that fold away, stat tiles, copyable text,
 //! the fade over a scroll area with more below, and cards chosen by a click.
 
-use egui::{Color32, Frame, ImageSource, Response, RichText, Stroke, Ui};
+use egui::{Color32, Frame, ImageSource, Response, RichText, Ui};
 
 use crate::icons::Icon;
 use crate::look::{
-    BANNER_MARGIN, CARD_MARGIN, CARD_RADIUS, FADE_HEIGHT, ICON_SIZE, ICON_SMALL, LINE_WIDTH, NAV_ROW_HEIGHT, Palette,
-    RADIUS, SMALL_SIZE, SPACE_M, SPACE_S, SPACE_XS, STAT_TILE_MIN_WIDTH, TITLE_SIZE,
+    BANNER_MARGIN, CARD_MARGIN, CARD_RADIUS, FADE_HEIGHT, ICON_SIZE, ICON_SMALL, NAV_ROW_HEIGHT, Palette, RADIUS,
+    SMALL_SIZE, SPACE_M, SPACE_S, SPACE_XS, STAT_TILE_MIN_WIDTH, TITLE_SIZE,
 };
 
 /// The frame of a card: a surface with a soft border.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a Trellis surface: egui's Frame made here in the look's colours and margins"
+)]
 pub fn card_frame(ui: &Ui) -> Frame {
     let palette = Palette::of(ui);
     Frame::new()
@@ -21,14 +25,34 @@ pub fn card_frame(ui: &Ui) -> Frame {
 }
 
 /// A rounded box in a program's own `fill` and `border` (made from the palette): a
-/// question an agent waits on, a highlighted note.
-pub fn outlined_frame(fill: Color32, border: Color32) -> Frame {
-    Frame::new().fill(fill).stroke(Stroke::new(LINE_WIDTH, border)).corner_radius(RADIUS).inner_margin(BANNER_MARGIN)
+/// question an agent waits on, a highlighted note. Its border is the look's line in `ui`'s
+/// theme, wider under high contrast like every other border.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a Trellis surface: egui's Frame made here in the look's colours and margins"
+)]
+pub fn outlined_frame(ui: &Ui, fill: Color32, border: Color32) -> Frame {
+    Frame::new().fill(fill).stroke(Palette::of(ui).line(border)).corner_radius(RADIUS).inner_margin(BANNER_MARGIN)
+}
+
+/// A full-width sunken box for text people read or copy as is: JSON, a command, a fingerprint.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a Trellis surface: egui's Frame made here in the look's colours and margins"
+)]
+pub fn well<R>(ui: &mut Ui, add_contents: impl FnOnce(&mut Ui) -> R) -> R {
+    let palette = Palette::of(ui);
+    let frame = Frame::new().fill(palette.muted).corner_radius(RADIUS).inner_margin(BANNER_MARGIN);
+    framed(ui, frame, add_contents)
 }
 
 /// A frame that only gives room around its contents: no fill, no border, `margin` from the
 /// look ([`COMPACT_MARGIN`](crate::look::COMPACT_MARGIN), [`STRIP_MARGIN`](crate::look::STRIP_MARGIN),
 /// a `SPACE_*` step). Give it a palette fill when the room is painted (an editor's page).
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a Trellis surface: egui's Frame made here in the look's colours and margins"
+)]
 pub fn inset(margin: egui::Margin) -> Frame {
     Frame::new().inner_margin(margin)
 }
@@ -61,6 +85,7 @@ pub fn narrow<R>(ui: &mut Ui, width: f32, contents: impl FnOnce(&mut Ui) -> R) -
 /// A card that folds away under its title, a + or − at its right end, closed at first (a
 /// preferences group, a run's parameters), `summary` in muted text beside the title saying
 /// what is folded away. `id` keeps whether it is open.
+#[expect(clippy::disallowed_methods, reason = "a Trellis control: egui's Button made here and styled from the look")]
 pub fn collapsible_card(ui: &mut Ui, id: &str, title: &str, summary: &str, content: impl FnOnce(&mut Ui)) {
     let palette = Palette::of(ui);
     let mut state =
@@ -100,22 +125,28 @@ pub fn collapsible_card(ui: &mut Ui, id: &str, title: &str, summary: &str, conte
 /// A section that folds away under `title` (a form's group, a log, extra options), made as
 /// egui's collapsing header and built on as one (`id_salt`, `default_open`, `show`), its mark
 /// the look's chevron (› folded, ⌄ open) instead of egui's filled triangle. Products make every
-/// collapsing header here (the conventions' `RawCollapsingHeader` rule).
+/// collapsing header here (clippy's `disallowed-methods` refuses egui's own).
+#[expect(
+    clippy::disallowed_methods,
+    reason = "layout::collapsing itself: egui's CollapsingHeader given the look's chevron"
+)]
 pub fn collapsing(title: impl Into<egui::WidgetText>) -> egui::CollapsingHeader {
     egui::CollapsingHeader::new(title).icon(paint_fold_mark)
 }
 
-/// A [`collapsing`] header's mark over its icon's room: the chevron right while folded and down
-/// once more than half open, in the header's ink.
+/// A [`collapsing`] header's mark over its icon's room: folded until more than half open, in
+/// the header's ink.
 fn paint_fold_mark(ui: &mut Ui, openness: f32, response: &Response) {
     let ink = ui.style().interact(response).fg_stroke.color;
-    let mark = if openness > 0.5 { Icon::ChevronDown } else { Icon::ChevronRight };
-    let at = egui::Rect::from_center_size(response.rect.center(), egui::Vec2::splat(ICON_SMALL));
-    crate::icons::paint(ui.painter(), at, mark, ink);
+    crate::icons::paint_fold(ui.painter(), response.rect.center(), openness <= 0.5, ink);
 }
 
 /// A number people compare at a glance (a run's standard metrics): `value` large in a
 /// bordered box, `label` small and muted above it.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a Trellis surface: egui's Frame made here in the look's colours and margins"
+)]
 pub fn stat_tile(ui: &mut Ui, label: &str, value: &str) -> Response {
     let palette = Palette::of(ui);
     Frame::new()
@@ -132,7 +163,7 @@ pub fn stat_tile(ui: &mut Ui, label: &str, value: &str) -> Response {
         .response
 }
 
-/// `text` to copy as is (a command, a configuration) in a [`crate::feedback::well`], under
+/// `text` to copy as is (a command, a configuration) in a [`well`], under
 /// its `title` with a Copy button.
 pub fn copy_block(ui: &mut Ui, title: &str, text: &str) {
     ui.horizontal(|ui| {
@@ -144,7 +175,7 @@ pub fn copy_block(ui: &mut Ui, title: &str, text: &str) {
             }
         });
     });
-    crate::feedback::well(ui, |ui| {
+    well(ui, |ui| {
         ui.add(egui::Label::new(RichText::new(text).monospace()).wrap());
     });
     ui.add_space(SPACE_M);
@@ -188,7 +219,7 @@ pub fn choice_card(ui: &mut Ui, choosable: bool, selected: bool, contents: impl 
         let hovered = choosable && ui.response().hovered();
         let mut frame = card_frame(ui);
         if selected {
-            frame = frame.fill(palette.accent_soft).stroke(Stroke::new(palette.line_width() * 1.5, palette.accent));
+            frame = frame.fill(palette.accent_soft).stroke(palette.emphasis_line(palette.accent_ink));
         } else if hovered {
             frame = frame.stroke(palette.line(palette.border_strong));
         }
@@ -215,7 +246,7 @@ pub fn option_card<'a>(
     let icon = icon.into();
     choice_card(ui, enabled, false, |ui| {
         ui.horizontal(|ui| {
-            let ink = if enabled { palette.accent } else { palette.text_muted };
+            let ink = if enabled { palette.accent_ink } else { palette.text_muted };
             ui.add(crate::icons::image(icon, ICON_SIZE, ink));
             ui.add_space(SPACE_XS);
             ui.vertical(|ui| {

@@ -1,5 +1,3 @@
-#![allow(clippy::unwrap_used, reason = "tests")]
-
 use super::*;
 use crate::testing::{click, frame_ctx, key, pointer, themed};
 use egui::{Event, Rect, pos2, vec2};
@@ -35,9 +33,9 @@ fn invalid_forms_still_offer_cancel_and_ignore_enter() {
 
 #[test]
 fn width_tiers_are_bounded_and_tall_bodies_leave_the_footer_visible() {
-    for theme in crate::testing::variants() {
+    for theme in crate::look::Theme::ALL {
         for width in [DialogWidth::Narrow, DialogWidth::Medium, DialogWidth::Wide] {
-            let ctx = theme.ctx();
+            let ctx = crate::testing::in_theme(theme);
             for _ in 0..2 {
                 frame_ctx(&ctx, Vec::new(), |ui| {
                     let response = Dialog::new(Id::new("tall"), "Title").width(width).show(ui.ctx(), |dialog| {
@@ -108,8 +106,8 @@ fn a_multiline_enter_adds_a_line_without_requesting_the_primary_action() {
 fn a_new_dialog_is_a_form_and_only_forms_ignore_the_backdrop() {
     let policy = DialogKind::ALL.map(|kind| (kind, kind.backdrop_closes()));
     assert_eq!(policy, [(DialogKind::Form, false), (DialogKind::Explanation, true), (DialogKind::Media, true)]);
-    assert_eq!(Dialog::new(Id::new("form"), "Title").dialog_kind(), DialogKind::Form);
-    assert_eq!(Dialog::custom(Id::new("wizard")).dialog_kind(), DialogKind::Form);
+    assert_eq!(Dialog::new(Id::new("form"), "Title").kind, DialogKind::Form);
+    assert_eq!(Dialog::custom(Id::new("wizard")).kind, DialogKind::Form);
 }
 
 /// Only the release completes a click beside it; a form stays.
@@ -144,7 +142,7 @@ fn a_click_on_the_title_bar_does_not_close_a_dialog() {
     let mut cancelled = false;
     let mut run = |events| {
         frame_ctx(&ctx, events, |ui| {
-            crate::shell::title_bar::set_bar(ui.ctx(), Rect::from_min_size(pos2(0.0, 0.0), vec2(1000.0, 30.0)));
+            crate::window::set_bar(ui.ctx(), Rect::from_min_size(pos2(0.0, 0.0), vec2(1000.0, 30.0)));
             let response = Dialog::new(Id::new("about"), "About").kind(DialogKind::Explanation).show(ui.ctx(), |d| {
                 d.body(|ui| {
                     ui.label("Version");
@@ -213,6 +211,10 @@ fn a_nested_dialog_remains_above_its_parent_when_both_reopen() {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "checks egui's own ComboBox and its native entries in a dialog, below Trellis's wrapper"
+)]
 fn a_combo_box_in_a_dialog_opens_above_it_and_takes_the_click() {
     let ctx = Context::default();
     let mut chosen = String::from("a");

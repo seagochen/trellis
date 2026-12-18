@@ -12,8 +12,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use egui::{Ui, Vec2};
-use trellis::egui::canvas::{self, ViewBar, ViewTool};
-use trellis::egui::icons::Icon;
+use trellis::egui::canvas::{self, ViewBar};
 use trellis::egui::live::gpu::egui_wgpu::{RenderState, wgpu};
 use trellis::egui::live::{FrameSlot, Live, Mode, Status};
 use trellis::egui::look::{self as tokens, Look, Palette};
@@ -132,15 +131,6 @@ fn scene_view(figures: bool) -> Live {
     live
 }
 
-/// The zoom buttons' icons and keys.
-fn bar() -> ViewBar<'static> {
-    ViewBar {
-        zoom_out: ViewTool::new(Icon::ZoomOut).keys("Ctrl+−"),
-        zoom_in: ViewTool::new(Icon::ZoomIn).keys("Ctrl+="),
-        fit: ViewTool::new(Icon::FitView).keys("Ctrl+0"),
-    }
-}
-
 /// Draw the page.
 pub fn show(ui: &mut Ui, state: &mut State) {
     group(ui, "CPU frames in a canvas: FrameSlot, Mode::Canvas", |ui| video(ui, state));
@@ -175,7 +165,7 @@ fn video(ui: &mut Ui, state: &mut State) {
     feed(state);
     boxed(ui, 340.0, |ui| {
         ui.allocate_ui(Vec2::new(ui.available_width(), tokens::VIEW_BAR_HEIGHT), |ui| {
-            canvas::view_bar(ui, state.video.canvas_mut(), &bar(), |_| {}, |_| {});
+            canvas::view_bar(ui, state.video.canvas_mut(), &ViewBar::standard(), |_| {}, |_| {});
         });
         if state.shot {
             let now = state.start + SHOT_STEP * state.shown;

@@ -12,7 +12,7 @@ use egui::Pos2;
 use trellis_egui::canvas::View;
 use trellis_egui::look::annotate::ANNOTATE_GRAB;
 
-use super::{Edit, Event, Key, content, slipped};
+use super::{Edit, Event, Key, slipped};
 use crate::geometry::{Geometry, snap_45};
 use crate::hit::{edge_at, nearest_point};
 
@@ -137,7 +137,7 @@ impl PolygonTool {
         self.picked = Some(index);
         match self.points.get_mut(index) {
             Some(point) => {
-                *point = content(view, at);
+                *point = view.to_content_clamped(at);
                 Edit::Going
             }
             None => Edit::Nothing,
@@ -210,7 +210,7 @@ impl PolygonTool {
     /// Where a click at `pointer` (screen) puts the next point: snapped from the last one with
     /// Shift, inside the content.
     fn next_point(&self, view: &View, pointer: Pos2, shift: bool) -> Pos2 {
-        let at = content(view, pointer);
+        let at = view.to_content_clamped(pointer);
         match self.points.last() {
             Some(last) if shift => view.clamp(snap_45(*last, at)),
             _ => at,

@@ -7,7 +7,7 @@
 //! plus `cut` bandwidths. Fewer than two values, or values that do not vary, have no density:
 //! seaborn skips them with a warning, here they are a [`StatError`].
 
-use super::{StatError, finite, linspace, variance};
+use super::{StatError, extent, finite, linspace, variance};
 
 /// How to estimate a density.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -57,7 +57,7 @@ pub fn kde(values: &[f64], options: KdeOptions) -> Result<Density, StatError> {
     }
     let data = finite(values);
     let bandwidth = scott_bandwidth(&data)? * options.bw_adjust;
-    let (low, high) = data.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), v| (lo.min(*v), hi.max(*v)));
+    let (low, high) = extent(&data).ok_or(StatError::TooFew { needed: 2, found: 0 })?;
     let support = linspace(low - bandwidth * options.cut, high + bandwidth * options.cut, options.gridsize);
     let density = support.iter().map(|x| gaussian_density(&data, bandwidth, *x)).collect();
     Ok(Density { bandwidth, support, density })
@@ -117,7 +117,7 @@ mod tests {
                 ],
             ),
         ] {
-            let d = kde(&A, KdeOptions { bw_adjust: adjust, ..KdeOptions::KDEPLOT }).unwrap();
+            let d = kde(&A, KdeOptions { bw_adjust: adjust, ..KdeOptions::KDEPLOT }).expect("A has spread");
             assert!(close(d.bandwidth, bandwidth, 1e-12));
             assert_eq!(d.support.len(), 200);
             assert!(close(d.support[0], first, 1e-12) && close(d.support[199], last, 1e-12));
@@ -129,7 +129,7 @@ mod tests {
 
     #[test]
     fn the_curve_integrates_to_about_one_and_degenerate_data_is_an_error() {
-        let d = kde(&A, KdeOptions::KDEPLOT).unwrap();
+        let d = kde(&A, KdeOptions::KDEPLOT).expect("A has spread");
         let step = d.support[1] - d.support[0];
         let area: f64 = d.density.iter().sum::<f64>() * step;
         assert!((area - 1.0).abs() < 0.01, "{area}");

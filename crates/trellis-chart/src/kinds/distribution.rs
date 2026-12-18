@@ -6,7 +6,7 @@
 //! with hue are each scaled by their series' share of the rows (seaborn's `common_norm`), so
 //! their areas add up to one.
 
-use super::{empty, numbers, series_name, series_row, series_titles, stat_title};
+use super::{empty, grouped, numbers, series_name, series_row, series_titles};
 use crate::frame::Frame;
 use crate::scene::{Hit, HitArea, Hover, Key, Mark, Scene, Span, Tag, Tip, TipRow, Track};
 use crate::semantic::Levels;
@@ -15,24 +15,15 @@ use crate::stats::StatError;
 use crate::stats::ecdf::{EcdfStat, ecdf as ecdf_of};
 use crate::stats::hist::{Bins, HistStat, bin_edges, histogram};
 use crate::stats::kde::{KdeOptions, kde as kde_of};
-use crate::words::{number, word};
+use crate::words::{number, range_words, word};
 
-/// The finite values of `xs` of each hue series, in the hues' order.
-fn by_hue(xs: &[f64], hues: &Levels) -> Vec<Vec<f64>> {
-    let mut groups = vec![Vec::new(); hues.entries.len()];
-    for (row, x) in xs.iter().enumerate() {
-        if let (Some(hue), true) = (hues.at(row), x.is_finite())
-            && let Some(group) = groups.get_mut(hue)
-        {
-            group.push(*x);
-        }
-    }
-    groups
-}
-
-/// The series and their values, those with none left out.
+/// The finite values of each hue series, in the hues' order, those with none left out: the
+/// rows grouped as one category.
 fn present(xs: &[f64], hues: &Levels) -> Result<Vec<(Tag, Vec<f64>)>, ChartError> {
-    let groups: Vec<(Tag, Vec<f64>)> = by_hue(xs, hues)
+    let one = vec![Some(0); xs.len()];
+    let groups: Vec<(Tag, Vec<f64>)> = grouped(&one, 1, hues, Some(xs))
+        .pop()
+        .unwrap_or_default()
         .into_iter()
         .enumerate()
         .filter(|(_, values)| !values.is_empty())
@@ -63,7 +54,7 @@ pub(crate) fn hist(frame: &Frame, spec: &Spec) -> Result<Scene, ChartError> {
     let bins = Bins::Count(edges.len() - 1);
     let stat = spec.options.hist_stat;
     let mut scene = empty(spec, &hues, Key::Swatch);
-    scene.y_title = stat_title(hist_word(stat));
+    scene.y_title = word(hist_word(stat));
     let mut titles = series_titles(spec);
     titles.extend([word("trellis-chart-bin-start"), word("trellis-chart-bin-end"), word("trellis-chart-count-label")]);
     if stat != HistStat::Count {
@@ -71,10 +62,8 @@ pub(crate) fn hist(frame: &Frame, spec: &Spec) -> Result<Scene, ChartError> {
     }
     scene.table.titles = titles;
     let layered = groups.len() > 1 || spec.column(Mapping::Hue).is_some();
-    let mut tips: Vec<Tip> = edges
-        .windows(2)
-        .map(|edge| Tip { title: format!("{} – {}", number(edge[0]), number(edge[1])), rows: Vec::new() })
-        .collect();
+    let mut tips: Vec<Tip> =
+        edges.windows(2).map(|edge| Tip { title: range_words(edge[0], edge[1]), rows: Vec::new() }).collect();
     for (tag, values) in &groups {
         let histogram = histogram(values, bins, stat, Some((first, last)))?;
         for (bin, edge) in histogram.edges.windows(2).enumerate() {
@@ -146,7 +135,7 @@ pub(crate) fn kde(frame: &Frame, spec: &Spec) -> Result<Scene, ChartError> {
     let total: usize = groups.iter().map(|(_, values)| values.len()).sum();
     let options = KdeOptions { bw_adjust: spec.options.bw_adjust, ..KdeOptions::KDEPLOT };
     let mut scene = empty(spec, &hues, Key::Stroke);
-    scene.y_title = stat_title("trellis-chart-density");
+    scene.y_title = word("trellis-chart-density");
     let mut titles = series_titles(spec);
     titles.extend([scene.x_title.clone(), scene.y_title.clone()]);
     scene.table.titles = titles;
@@ -189,7 +178,7 @@ pub(crate) fn ecdf(frame: &Frame, spec: &Spec) -> Result<Scene, ChartError> {
     let groups = present(xs, &hues)?;
     let stat = spec.options.ecdf_stat;
     let mut scene = empty(spec, &hues, Key::Stroke);
-    scene.y_title = stat_title(match stat {
+    scene.y_title = word(match stat {
         EcdfStat::Proportion => "trellis-chart-proportion",
         EcdfStat::Count => "trellis-chart-count-label",
     });

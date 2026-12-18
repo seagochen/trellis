@@ -1,5 +1,3 @@
-#![allow(clippy::unwrap_used, clippy::expect_used, reason = "tests")]
-
 //! The live view: frames handed across threads, the newest kept and the rest counted, waking
 //! only when a frame comes, sizes changing, bytes that do not fit refused; the 3D input
 //! handed on; the two paces; the status in words in every theme, on an opaque ground, named
@@ -10,17 +8,19 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use egui::accesskit::Role;
-use egui::{Event, Key, Modifiers, MouseWheelUnit, PointerButton, Pos2, Shape, Vec2};
+use egui::{Event, Key, Modifiers, MouseWheelUnit, PointerButton, Pos2, Vec2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 
 use super::*;
-use crate::testing::{fills, frame_ctx, variants};
+use crate::look::Theme;
+use crate::testing::{fills, frame_ctx, texts};
+use crate::texture::PixelError;
 
 /// A frame of `size` whose every pixel is `value` grey, opaque.
 fn frame(size: [usize; 2], value: u8) -> Frame {
     let rgba: Vec<u8> = [value, value, value, 255].repeat(size[0] * size[1]);
-    Frame::from_rgba(size[0], size[1], &rgba).unwrap()
+    Frame::from_rgba(size[0], size[1], &rgba).expect("the pixels fill the size")
 }
 
 /// How many times `ctx` asks to be drawn again, counted from now.
@@ -33,21 +33,8 @@ fn repaints(ctx: &egui::Context) -> Arc<AtomicUsize> {
     count
 }
 
-/// Every text painted in `output`.
-fn texts(output: &egui::FullOutput) -> Vec<String> {
-    fn walk(shape: &Shape, out: &mut Vec<String>) {
-        match shape {
-            Shape::Text(text) => out.push(text.galley.text().to_string()),
-            Shape::Vec(list) => list.iter().for_each(|inner| walk(inner, out)),
-            _ => {}
-        }
-    }
-    let mut out = Vec::new();
-    output.shapes.iter().for_each(|clipped| walk(&clipped.shape, &mut out));
-    out
-}
-
 #[test]
+#[expect(clippy::disallowed_methods, reason = "the frame's grey, made from the number the test wrote")]
 fn the_slot_is_shared_across_threads_and_keeps_only_the_newest_frame() {
     fn shared<T: Send + Sync + Clone>() {}
     shared::<FrameSlot>();
@@ -59,8 +46,8 @@ fn the_slot_is_shared_across_threads_and_keeps_only_the_newest_frame() {
         }
     })
     .join()
-    .unwrap();
-    let taken = slot.take().unwrap();
+    .expect("the producer thread does not panic");
+    let taken = slot.take().expect("a frame was put");
     assert_eq!(taken.size(), [2, 2]);
     assert_eq!(taken.into_image().pixels[0], egui::Color32::from_gray(5), "the newest frame");
     assert!(slot.take().is_none(), "taken once");
@@ -70,8 +57,8 @@ fn the_slot_is_shared_across_threads_and_keeps_only_the_newest_frame() {
 #[test]
 fn bytes_that_do_not_fit_the_size_are_refused_and_nothing_is_put() {
     let slot = FrameSlot::new();
-    assert_eq!(slot.put_rgba(2, 2, &[0; 15]), Err(FrameError::Length { width: 2, height: 2, expected: 16, found: 15 }));
-    assert_eq!(slot.put_rgba(0, 2, &[]), Err(FrameError::Empty { width: 0, height: 2 }));
+    assert_eq!(slot.put_rgba(2, 2, &[0; 15]), Err(PixelError::Length { width: 2, height: 2, expected: 16, found: 15 }));
+    assert_eq!(slot.put_rgba(0, 2, &[]), Err(PixelError::Empty { width: 0, height: 2 }));
     assert!(Frame::from_image(egui::ColorImage::new([0, 0], Vec::new())).is_err());
     assert_eq!(slot.stats(), SlotStats::default());
     assert_eq!(slot.put_rgba(2, 2, &[9; 16]), Ok(()));
@@ -95,7 +82,7 @@ fn the_view_wakes_when_a_frame_is_put_and_not_otherwise() {
     }
     assert_eq!(count.load(Ordering::SeqCst), 0, "no frame, no repaint");
     let producer = slot.clone();
-    std::thread::spawn(move || producer.put(frame([4, 3], 7))).join().unwrap();
+    std::thread::spawn(move || producer.put(frame([4, 3], 7))).join().expect("the producer thread does not panic");
     assert_eq!(count.load(Ordering::SeqCst), 1, "a frame put wakes the view");
     frame_ctx(&ctx, vec![], |ui| shown.push(live.show_frames(ui, &slot).new_frame));
     assert_eq!(shown, [false, false, false, true]);
@@ -127,11 +114,11 @@ fn a_new_frame_size_keeps_the_texture_and_fits_the_canvas_again() {
     slot.put(frame([40, 30], 1));
     let mut view = None;
     frame_ctx(&ctx, vec![], |ui| view = live.show_frames(ui, &slot).view);
-    let (id, first) = (live.texture_id(), view.unwrap());
+    let (id, first) = (live.texture_id(), view.expect("a frame is shown"));
     assert_eq!(first.size, Vec2::new(40.0, 30.0));
     slot.put(frame([80, 20], 2));
     frame_ctx(&ctx, vec![], |ui| view = live.show_frames(ui, &slot).view);
-    let second = view.unwrap();
+    let second = view.expect("a frame is shown");
     assert_eq!((live.texture_id(), live.frame_size()), (id, Some([80, 20])));
     assert_eq!(second.size, Vec2::new(80.0, 20.0));
     // Fitted again to the new shape: the wider picture fills the width.
@@ -155,7 +142,7 @@ fn the_figures_show_the_rate_and_the_dropped_frames() {
             live.show_frames_at(ui, &slot, now);
         }));
     }
-    let said = texts(&output.unwrap());
+    let said = texts(&output.expect("31 frames were run").shapes);
     assert!(said.iter().any(|text| text == "30 fps · 1 dropped"), "{said:?}");
 }
 
@@ -176,7 +163,7 @@ fn after(harness: &mut Harness<'static, Option<SceneInput>>, events: Vec<Event>)
         harness.event(event);
     }
     harness.step();
-    harness.state().clone().unwrap()
+    harness.state().clone().expect("a scene view always hands on input")
 }
 
 /// `button` pressed or released at `pos`.
@@ -191,9 +178,11 @@ fn a_scene_hands_on_drags_by_each_button_the_wheel_and_the_pixel_under_the_point
     slot.put(frame([800, 600], 9));
     let mut harness = scene(slot);
     harness.step();
-    let first = after(&mut harness, vec![Event::PointerMoved(Pos2::new(100.0, 50.0))]).hover.unwrap();
+    let first = after(&mut harness, vec![Event::PointerMoved(Pos2::new(100.0, 50.0))])
+        .hover
+        .expect("the pointer is over the picture");
     let input = after(&mut harness, vec![Event::PointerMoved(Pos2::new(110.0, 55.0))]);
-    let moved = input.hover.map(|second| second - first).unwrap();
+    let moved = input.hover.map(|second| second - first).expect("the pointer is over the picture");
     assert!((moved - Vec2::new(20.0, 10.0)).length() <= 1.5, "about two pixels a point: {moved:?}");
     assert!(!input.moves());
     assert_eq!(after(&mut harness, vec![Event::PointerMoved(Pos2::new(1.0, 1.0))]).hover, None, "off the picture");
@@ -224,13 +213,49 @@ fn a_scene_hands_on_drags_by_each_button_the_wheel_and_the_pixel_under_the_point
 }
 
 #[test]
+fn a_canvas_zooms_with_a_pinch_and_the_wheel_and_a_double_click_fits_it_again() {
+    let slot = FrameSlot::new();
+    slot.put(frame([80, 60], 5));
+    let mut harness = Harness::builder().with_size(Vec2::new(400.0, 300.0)).with_step_dt(1.0 / 60.0).build_ui_state(
+        move |ui, live: &mut Live| {
+            live.show_frames(ui, &slot);
+        },
+        Live::new("video"),
+    );
+    harness.run_steps(2);
+    let fitted = harness.state_mut().canvas_mut().zoom();
+    let over = Pos2::new(200.0, 150.0);
+    harness.hover_at(over);
+    harness.event(Event::Zoom(2.0));
+    harness.run_steps(2);
+    assert!((harness.state_mut().canvas_mut().zoom() - fitted * 2.0).abs() < 1e-4, "a pinch zooms");
+    harness.event(Event::MouseWheel {
+        unit: MouseWheelUnit::Point,
+        delta: Vec2::new(0.0, 120.0),
+        phase: egui::TouchPhase::Move,
+        modifiers: Modifiers::NONE,
+    });
+    harness.run_steps(60);
+    assert!(harness.state_mut().canvas_mut().zoom() > fitted * 2.0, "the wheel up zooms in");
+    for pressed in [true, false, true, false] {
+        harness.event(button(over, PointerButton::Primary, pressed));
+        harness.step();
+    }
+    harness.run_steps(2);
+    assert_eq!(harness.state_mut().canvas_mut().zoom(), fitted, "a double click fits again");
+}
+
+#[test]
 fn the_pixel_under_the_pointer_is_counted_from_the_picture_s_top_left() {
-    let content = egui::Rect::from_min_size(Pos2::new(10.0, 20.0), Vec2::new(100.0, 50.0));
-    let pixels = Vec2::new(200.0, 100.0);
-    assert_eq!(input::pixel_at(content, pixels, Pos2::new(60.0, 45.0)), Some(Pos2::new(100.0, 50.0)));
-    assert_eq!(input::pixel_at(content, pixels, Pos2::new(10.0, 20.0)), Some(Pos2::ZERO));
-    assert_eq!(input::pixel_at(content, pixels, Pos2::new(110.0, 70.0)), Some(Pos2::new(199.0, 99.0)), "its last");
-    assert_eq!(input::pixel_at(content, pixels, Pos2::new(9.0, 45.0)), None);
+    // A picture of 200 × 100 pixels letterboxed into a view 100 × 80 at (10, 5): shown at
+    // (10, 20), 100 × 50.
+    let view =
+        View::fitted(egui::Rect::from_min_size(Pos2::new(10.0, 5.0), Vec2::new(100.0, 80.0)), Vec2::new(200.0, 100.0));
+    assert_eq!(view.content_rect(), egui::Rect::from_min_size(Pos2::new(10.0, 20.0), Vec2::new(100.0, 50.0)));
+    assert_eq!(input::pixel_at(&view, Pos2::new(60.0, 45.0)), Some(Pos2::new(100.0, 50.0)));
+    assert_eq!(input::pixel_at(&view, Pos2::new(10.0, 20.0)), Some(Pos2::ZERO));
+    assert_eq!(input::pixel_at(&view, Pos2::new(110.0, 70.0)), Some(Pos2::new(199.0, 99.0)), "its last");
+    assert_eq!(input::pixel_at(&view, Pos2::new(9.0, 45.0)), None);
 }
 
 #[test]
@@ -270,10 +295,10 @@ fn every_status_is_said_in_words_on_an_opaque_ground_in_every_theme() {
         Status::NoSignal,
         Status::Error("the camera closed the connection".to_string()),
     ];
-    for variant in variants() {
-        let ctx = variant.ctx();
-        let palette = variant.palette();
-        assert_eq!(palette.canvas.a(), 255, "{variant:?}");
+    for theme in Theme::ALL {
+        let ctx = crate::testing::in_theme(theme);
+        let palette = theme.palette();
+        assert_eq!(palette.canvas.a(), 255, "{theme:?}");
         for status in &statuses {
             for mode in [Mode::Canvas, Mode::Scene] {
                 let mut live = Live::new("view").mode(mode);
@@ -282,15 +307,15 @@ fn every_status_is_said_in_words_on_an_opaque_ground_in_every_theme() {
                 let output = frame_ctx(&ctx, vec![], |ui| {
                     live.show_frames(ui, &slot);
                 });
-                let said = texts(&output);
-                assert!(said.contains(&status.word()), "{variant:?} {status:?}: {said:?}");
+                let said = texts(&output.shapes);
+                assert!(said.contains(&status.word()), "{theme:?} {status:?}: {said:?}");
                 assert!(said.contains(&status.detail()), "the message in the middle: {said:?}");
                 let ground = fills(&output.shapes).into_iter().any(|(rect, fill)| {
                     fill == palette.canvas && rect.width() >= crate::testing::screen().width() - 1.0
                 });
-                assert!(ground, "{variant:?} {mode:?}: the picture's ground");
+                assert!(ground, "{theme:?} {mode:?}: the picture's ground");
                 let (badge, ink) = status.tone().solid(&palette);
-                assert!(fills(&output.shapes).iter().any(|(_, fill)| *fill == badge), "{variant:?} {status:?}");
+                assert!(fills(&output.shapes).iter().any(|(_, fill)| *fill == badge), "{theme:?} {status:?}");
                 assert_ne!(badge, ink);
             }
         }
@@ -314,7 +339,7 @@ fn the_view_is_an_image_named_with_its_status_described() {
 #[cfg(feature = "wgpu")]
 mod gpu {
     //! The GPU target on a headless device: when wgpu finds no adapter (a machine without a
-    //! GPU or a software rasteriser), these say so and pass.
+    //! GPU or a software rasteriser), these pass without trying it; every other failure fails.
 
     use std::future::Future;
     use std::task::{Poll, Waker};
@@ -338,15 +363,22 @@ mod gpu {
         None
     }
 
-    /// A render state on any adapter wgpu finds, or `None` (said) when it finds none.
+    /// A render state on any adapter wgpu finds, or `None` when it finds no adapter at all:
+    /// the one case in which these tests pass without trying the target. Any other failure
+    /// (a future that never ends, an adapter whose device cannot be had) fails the test.
     fn render_state() -> Option<RenderState> {
         let setup = egui_wgpu::WgpuSetup::without_display_handle();
-        let instance = block_on(setup.new_instance())?;
+        let instance = block_on(setup.new_instance()).expect("wgpu's native instance is ready at once");
         let config = egui_wgpu::WgpuConfiguration { wgpu_setup: setup, ..Default::default() };
-        match block_on(RenderState::create(&config, &instance, None, egui_wgpu::RendererOptions::default()))? {
+        let created = block_on(RenderState::create(&config, &instance, None, egui_wgpu::RendererOptions::default()))
+            .expect("wgpu's native adapter and device requests are ready at once");
+        match created {
             Ok(state) => Some(state),
             Err(error) => {
-                eprintln!("no wgpu device here, the GPU target is not tried: {error}");
+                assert!(
+                    matches!(error, egui_wgpu::WgpuError::RequestAdapterError(_)),
+                    "an adapter was found but could not be used: {error}"
+                );
                 None
             }
         }
@@ -366,7 +398,10 @@ mod gpu {
         assert_eq!(target.prepare(&state, [64, 32]), Ok(Prepared::Created));
         let id = target.id();
         assert!(id.is_some() && target.view().is_some());
-        assert!(state.renderer.read().texture(&id.unwrap()).is_some(), "registered with egui's renderer");
+        assert!(
+            state.renderer.read().texture(&id.expect("the target was created")).is_some(),
+            "registered with egui's renderer"
+        );
         assert_eq!(target.prepare(&state, [64, 32]), Ok(Prepared::Kept));
         assert_eq!(target.prepare(&state, [128, 48]), Ok(Prepared::Rebuilt));
         assert_eq!((target.id(), target.size()), (id, Some([128, 48])));
@@ -376,7 +411,7 @@ mod gpu {
         assert_eq!(target.prepare(&state, [most + 1, 1]), Err(TargetError::TooLarge { size: [most + 1, 1], most }));
         assert_eq!(target.size(), Some([128, 48]), "kept through a refused size");
         target.release(&state);
-        assert!(state.renderer.read().texture(&id.unwrap()).is_none());
+        assert!(state.renderer.read().texture(&id.expect("the target was created")).is_none());
     }
 
     /// One frame of `live` in `ctx` showing the GPU target: what preparing it did, its size,
@@ -393,7 +428,7 @@ mod gpu {
             if ask {
                 pass.request_frame();
             }
-            let prepared = pass.target();
+            let prepared = pass.prepared();
             let rendered = pass.frame().map(|frame| frame.size);
             result = (prepared, rendered);
         });
@@ -409,7 +444,7 @@ mod gpu {
         frame_ctx(&ctx, vec![], |_| {});
         let mut live = Live::new("scene").mode(Mode::Scene);
         let (prepared, rendered) = gpu_frame(&ctx, &mut live, &state, false);
-        let size = live.target().size().unwrap();
+        let size = live.target().size().expect("the target was created");
         assert_eq!(prepared, Ok(Prepared::Created));
         assert_eq!(rendered, Some(size), "a new target is rendered into");
         let available = crate::testing::screen().size() * 2.0;

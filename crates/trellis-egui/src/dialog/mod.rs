@@ -2,7 +2,7 @@
 //! a body that scrolls in the height the window leaves, a footer that stays in view), the
 //! question before a step ([`confirm`]), and the keyboard and backdrop rules they share. What
 //! a dialog is for ([`DialogKind`]) decides whether a click beside it closes it; a click on the
-//! window's title bar never does ([`crate::shell::title_bar::clicked_on_bar`]).
+//! window's title bar never does ([`crate::window::clicked_on_bar`]).
 
 mod confirm;
 
@@ -257,11 +257,6 @@ impl Dialog {
         self
     }
 
-    /// Its kind.
-    pub fn dialog_kind(&self) -> DialogKind {
-        self.kind
-    }
-
     /// With `frame` instead of the look's.
     pub fn frame(mut self, frame: egui::Frame) -> Self {
         self.frame = Some(frame);
@@ -330,9 +325,8 @@ impl Dialog {
             contents(ui)
         });
         let keyboard_close = self.keyboard && dismissed(&response);
-        let outside_close = self.kind.backdrop_closes()
-            && response.backdrop_response.clicked()
-            && !crate::shell::title_bar::clicked_on_bar(ctx);
+        let outside_close =
+            self.kind.backdrop_closes() && response.backdrop_response.clicked() && !crate::window::clicked_on_bar(ctx);
         DialogResponse {
             inner: response.inner,
             cancelled: close || keyboard_close || outside_close || response.response.should_close(),

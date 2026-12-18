@@ -5,9 +5,10 @@ use egui::Ui;
 use trellis::egui::controls::{self, ButtonVariant};
 use trellis::egui::feedback::notices::NoticeSlot;
 use trellis::egui::feedback::notifications::{NotificationIcons, Notifications};
-use trellis::egui::feedback::{self, Floor, Notice, Tone};
+use trellis::egui::feedback::{self, Floor, Notice};
 use trellis::egui::icons::Icon;
-use trellis::egui::look as tokens;
+use trellis::egui::layout;
+use trellis::egui::look::{self as tokens, Tone};
 use trellis::egui::words;
 
 use super::{caption, group};
@@ -71,7 +72,7 @@ pub fn show(ui: &mut Ui, state: &mut State) {
         ui.add_space(tokens::SPACE_S);
         feedback::callout(ui, Tone::Info, |ui| ui.label("Another, in the info tone."));
         ui.add_space(tokens::SPACE_S);
-        feedback::well(ui, |ui| ui.label("A well: text set into the page."));
+        layout::well(ui, |ui| ui.label("A well: text set into the page."));
     });
     group(ui, "Toasts", |ui| {
         ui.horizontal_top(|ui| {

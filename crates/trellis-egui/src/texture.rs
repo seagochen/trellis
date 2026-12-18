@@ -1,11 +1,103 @@
 //! Pixels into an egui texture: RGBA bytes checked against their size before they become an
 //! image, and one texture kept between frames that a whole image replaces (its id kept, even
 //! when the size changes) or a region of one updates in place. The live view uploads its
-//! frames through it; an editable pixel layer updates the part a brush touched.
+//! frames through it, and a program that edits pixels of its own (a mask, a paint layer)
+//! builds its layer on it.
+//!
+//! # A program's own pixel layer
+//!
+//! The canvas's guide ([`crate::canvas`]) says where the content is and how to read the
+//! pointer over it; the pixels are the program's:
+//!
+//! - it holds them (RGBA, four bytes a pixel row by row, alpha not multiplied in) and its undo
+//!   history, and notes the region each edit changed;
+//! - the first time, [`Texture::set`] uploads them whole (through [`rgba_image`], which checks
+//!   the bytes against the size); after an edit, [`Texture::set_region`] uploads only the
+//!   region changed, at its place, so a stroke on a large picture costs what it touched;
+//! - the painter shows the texture over the content: `painter.image(id, view.content_rect(),
+//!   WHOLE, NO_TINT)`, [`WHOLE`] the texture's whole extent. A layer meant to be seen
+//!   as pixels when zoomed in is sampled with `TextureOptions::NEAREST`.
+//!
+//! ```
+//! use egui::{Painter, TextureOptions};
+//! use trellis_egui::canvas::View;
+//! use trellis_egui::look::NO_TINT;
+//! use trellis_egui::texture::{PixelError, Texture, WHOLE, rgba_image};
+//!
+//! /// A program's layer of `WIDTH` × `HEIGHT` pixels.
+//! const WIDTH: usize = 8;
+//! const HEIGHT: usize = 4;
+//!
+//! struct Layer {
+//!     /// RGBA, row by row.
+//!     pixels: Vec<u8>,
+//!     /// The pixels changed since the last upload: columns `left..right`, rows `top..bottom`.
+//!     changed: Option<(usize, usize, usize, usize)>,
+//!     texture: Texture,
+//! }
+//!
+//! impl Layer {
+//!     /// Set one pixel and note the region changed (an undo step would keep its old bytes).
+//!     fn set(&mut self, x: usize, y: usize, rgba: [u8; 4]) {
+//!         let at = (y * WIDTH + x) * 4;
+//!         if let Some(pixel) = self.pixels.get_mut(at..at + 4) {
+//!             pixel.copy_from_slice(&rgba);
+//!             let (left, top, right, bottom) = self.changed.unwrap_or((x, y, x + 1, y + 1));
+//!             self.changed = Some((left.min(x), top.min(y), right.max(x + 1), bottom.max(y + 1)));
+//!         }
+//!     }
+//!
+//!     /// Upload what changed: everything the first time, the region changed after.
+//!     fn upload(&mut self, ctx: &egui::Context) -> Result<(), PixelError> {
+//!         if self.texture.id().is_none() {
+//!             self.texture.set(ctx, rgba_image([WIDTH, HEIGHT], &self.pixels)?);
+//!         } else if let Some((left, top, right, bottom)) = self.changed {
+//!             let rows = (top..bottom).filter_map(|row| self.pixels.get((row * WIDTH + left) * 4..(row * WIDTH + right) * 4));
+//!             let bytes: Vec<u8> = rows.flatten().copied().collect();
+//!             self.texture.set_region([left, top], rgba_image([right - left, bottom - top], &bytes)?)?;
+//!         }
+//!         self.changed = None;
+//!         Ok(())
+//!     }
+//!
+//!     /// Show it over the content of the canvas's `view`.
+//!     fn show(&self, painter: &Painter, view: &View) {
+//!         if let Some(id) = self.texture.id() {
+//!             painter.image(id, view.content_rect(), WHOLE, NO_TINT);
+//!         }
+//!     }
+//! }
+//!
+//! let ctx = egui::Context::default();
+//! let mut layer = Layer {
+//!     pixels: vec![0; WIDTH * HEIGHT * 4],
+//!     changed: None,
+//!     texture: Texture::new("layer", TextureOptions::NEAREST),
+//! };
+//! assert_eq!(layer.upload(&ctx), Ok(()));
+//! layer.set(5, 2, [255, 0, 0, 255]);
+//! layer.set(6, 3, [255, 0, 0, 255]);
+//! assert_eq!(layer.upload(&ctx), Ok(()));
+//! // egui was given the 2 × 2 region at (5, 2), not the whole layer again.
+//! let mut delta = ctx.tex_manager().write().take_delta();
+//! let last = layer.texture.id().and_then(|id| delta.set.get(&id)).and_then(|sets| sets.last());
+//! assert_eq!(last.map(|set| (set.pos, set.image.size())), Some((Some([5, 2]), [2, 2])));
+//! delta.clear();
+//! let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+//!     let view = View { rect: ui.max_rect(), zoom: 4.0, origin: ui.max_rect().min, size: egui::vec2(8.0, 4.0) };
+//!     layer.show(&ui.painter_at(view.rect), &view);
+//! });
+//! // A program's integration hands the textures to the renderer; here there is none.
+//! output.textures_delta.clear();
+//! ```
 
 use std::fmt;
 
-use egui::{ColorImage, TextureHandle, TextureId, TextureOptions};
+use egui::{ColorImage, Pos2, Rect, TextureHandle, TextureId, TextureOptions};
+
+/// A texture's whole extent in texture coordinates, `(0, 0)` to `(1, 1)`: the `uv` that
+/// draws all of it (`painter.image(id, rect, WHOLE, tint)`).
+pub const WHOLE: Rect = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
 
 /// Why pixels could not become an image, or a region could not be uploaded.
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -2,3 +2,48 @@
 allow-unwrap-in-tests = true
 allow-expect-in-tests = true
 allow-panic-in-tests = true
+
+# The look's conventions that a path can say (trellis_egui::conventions has the rest): egui's
+# raw constructors are wrapped in Trellis's components, colours come from the look. A place
+# that needs one says why there: #[expect(clippy::disallowed_methods, reason = "…")].
+disallowed-methods = [
+    { path = "egui::Button::new", reason = "use a trellis_egui::controls button" },
+    { path = "egui::Button::image", reason = "use controls::icon_button" },
+    { path = "egui::Button::image_and_text", reason = "use controls::icon_text_button" },
+    { path = "egui::Button::opt_image_and_text", reason = "use a trellis_egui::controls button" },
+    { path = "egui::Button::selectable", reason = "use a trellis_egui::nav row or tab" },
+    { path = "egui::Frame::new", reason = "use a trellis_egui::layout surface or card" },
+    { path = "egui::ComboBox::from_id_salt", reason = "use controls::combo_box, which gives it the look's chevron" },
+    { path = "egui::ComboBox::from_label", reason = "use controls::combo_box, which gives it the look's chevron" },
+    { path = "egui::ComboBox::new", reason = "use controls::combo_box, which gives it the look's chevron" },
+    { path = "egui::CollapsingHeader::new", reason = "use layout::collapsing, which gives it the look's chevron" },
+    { path = "egui::Ui::selectable_value", reason = "use ComboBox::choose, controls::combo_option or nav::MenuItem" },
+    { path = "egui::Ui::selectable_label", reason = "use ComboBox::choose, controls::combo_option or nav::MenuItem" },
+    { path = "egui::Color32::from_rgb", reason = "take colours from look::Palette or Tone" },
+    { path = "egui::Color32::from_rgb_additive", reason = "take colours from look::Palette or Tone" },
+    { path = "egui::Color32::from_rgba_premultiplied", reason = "take colours from look::Palette or Tone" },
+    { path = "egui::Color32::from_rgba_unmultiplied", reason = "take colours from look::Palette or Tone" },
+    { path = "egui::Color32::from_rgba_unmultiplied_const", reason = "take colours from look::Palette or Tone" },
+    { path = "egui::Color32::from_gray", reason = "take colours from look::Palette or Tone" },
+    { path = "egui::Color32::from_black_alpha", reason = "take colours from look::Palette or Tone" },
+    { path = "egui::Color32::from_white_alpha", reason = "take colours from look::Palette or Tone" },
+    { path = "egui::Color32::from_additive_luminance", reason = "take colours from look::Palette or Tone" },
+    { path = "egui::Rgba::from_rgba_premultiplied", reason = "take colours from look::Palette or Tone" },
+    { path = "egui::Rgba::from_rgba_unmultiplied", reason = "take colours from look::Palette or Tone" },
+    { path = "egui::Rgba::from_srgba_premultiplied", reason = "take colours from look::Palette or Tone" },
+    { path = "egui::Rgba::from_srgba_unmultiplied", reason = "take colours from look::Palette or Tone" },
+    { path = "egui::Rgba::from_rgb", reason = "take colours from look::Palette or Tone" },
+    { path = "egui::Rgba::from_gray", reason = "take colours from look::Palette or Tone" },
+    { path = "egui::Rgba::from_luminance_alpha", reason = "take colours from look::Palette or Tone" },
+    { path = "egui::Rgba::from_black_alpha", reason = "take colours from look::Palette or Tone" },
+    { path = "egui::Rgba::from_white_alpha", reason = "take colours from look::Palette or Tone" },
+    { path = "egui::ecolor::Hsva::new", reason = "take colours from look::Palette or Tone" },
+    { path = "egui::ecolor::Hsva::from_srgba_premultiplied", reason = "take colours from look::Palette or Tone" },
+    { path = "egui::ecolor::Hsva::from_srgba_unmultiplied", reason = "take colours from look::Palette or Tone" },
+    { path = "egui::ecolor::Hsva::from_rgba_premultiplied", reason = "take colours from look::Palette or Tone" },
+    { path = "egui::ecolor::Hsva::from_rgba_unmultiplied", reason = "take colours from look::Palette or Tone" },
+    { path = "egui::ecolor::Hsva::from_additive_rgb", reason = "take colours from look::Palette or Tone" },
+    { path = "egui::ecolor::Hsva::from_additive_srgb", reason = "take colours from look::Palette or Tone" },
+    { path = "egui::ecolor::Hsva::from_rgb", reason = "take colours from look::Palette or Tone" },
+    { path = "egui::ecolor::Hsva::from_srgb", reason = "take colours from look::Palette or Tone" },
+]

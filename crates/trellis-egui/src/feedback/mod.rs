@@ -1,7 +1,7 @@
 //! What a program says about what happened: the [`Notice`] a step leaves, floating notices
 //! (toasts) stacked at the window's bottom centre, strips across a page (banners), boxes in a
-//! tone (callouts), sunken boxes of text to copy (wells), a spinner and inline error, warning
-//! and busy text. [`notices`] keeps the window's one notice; [`notifications`] the list of all
+//! tone (callouts), a spinner and inline error, warning and busy text (a sunken box of text to
+//! copy is [`crate::layout::well`]). [`notices`] keeps the window's one notice; [`notifications`] the list of all
 //! said, under a bell.
 
 pub mod notices;
@@ -11,9 +11,8 @@ use std::time::Instant;
 
 use egui::{Frame, RichText, Ui};
 
-pub use crate::look::Tone;
 use crate::look::{
-    BANNER_MARGIN, CARD_RADIUS, FLOOR_BASE, FLOOR_GAP, ICON_SIZE, Palette, RADIUS, TOAST_DOT, TOAST_MAX_WIDTH,
+    BANNER_MARGIN, CARD_RADIUS, FLOOR_BASE, FLOOR_GAP, ICON_SIZE, Palette, RADIUS, TOAST_DOT, TOAST_MAX_WIDTH, Tone,
 };
 
 /// A message for the window to show: what was done, or what failed.
@@ -125,6 +124,10 @@ pub fn busy(ui: &mut Ui, text: impl Into<RichText>) {
 }
 
 /// The frame of a floating notice: a small card over the page.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a Trellis surface: egui's Frame made here in the look's colours and margins"
+)]
 pub fn toast_frame(ui: &Ui) -> Frame {
     let palette = Palette::of(ui);
     Frame::new()
@@ -182,6 +185,10 @@ pub fn toast_detailed(
 /// A strip across the page or dialog in `tone`'s soft fill: `text` in its ink (pass
 /// `RichText::new(..).strong()` for a strong one; empty for none), then `actions` in the same
 /// wrapped row and, when `dismissable`, a × at the right end. True when the × was clicked.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a Trellis surface: egui's Frame made here in the look's colours and margins"
+)]
 pub fn banner(
     ui: &mut Ui,
     tone: Tone,
@@ -220,16 +227,13 @@ pub fn banner(
 
 /// A full-width box in `tone`'s soft fill around `add_contents`: a warning before a step, a
 /// conflict to answer, a tip.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a Trellis surface: egui's Frame made here in the look's colours and margins"
+)]
 pub fn callout<R>(ui: &mut Ui, tone: Tone, add_contents: impl FnOnce(&mut Ui) -> R) -> R {
     let palette = Palette::of(ui);
     let frame = Frame::new().fill(tone.fill(&palette)).corner_radius(RADIUS).inner_margin(BANNER_MARGIN);
-    crate::layout::framed(ui, frame, add_contents)
-}
-
-/// A full-width sunken box for text people read or copy as is: JSON, a command, a fingerprint.
-pub fn well<R>(ui: &mut Ui, add_contents: impl FnOnce(&mut Ui) -> R) -> R {
-    let palette = Palette::of(ui);
-    let frame = Frame::new().fill(palette.muted).corner_radius(RADIUS).inner_margin(BANNER_MARGIN);
     crate::layout::framed(ui, frame, add_contents)
 }
 

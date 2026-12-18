@@ -6,9 +6,6 @@ use trellis_egui::canvas::View;
 use super::*;
 use crate::geometry::{Edges, Geometry, box_handles, rotated_corners};
 use crate::hit::Handles;
-use crate::layer::PixelLayer;
-use crate::raster::Raster;
-use crate::selection::Combine;
 
 /// Content 200 × 100 at zoom 2, its origin at the screen's (100, 50).
 fn view() -> View {
@@ -25,9 +22,8 @@ fn at(x: f32, y: f32) -> Pos2 {
     view().to_screen(pos2(x, y))
 }
 
-const PLAIN: Modifiers = Modifiers { shift: false, alt: false };
-const SHIFT: Modifiers = Modifiers { shift: true, alt: false };
-const ALT: Modifiers = Modifiers { shift: false, alt: true };
+const PLAIN: Modifiers = Modifiers { shift: false };
+const SHIFT: Modifiers = Modifiers { shift: true };
 
 fn press(at: Pos2) -> Event {
     Event::Press { at, modifiers: PLAIN }
@@ -286,75 +282,4 @@ fn vertices_are_inserted_on_an_edge_and_deleted_while_three_are_left() {
     tool.event(&view(), &shapes, &press(view().to_screen(shapes[0].points()[0])));
     tool.event(&view(), &shapes, &release(view().to_screen(shapes[0].points()[0])));
     assert_eq!(tool.event(&view(), &shapes, &Event::Key(Key::Delete)), Edit::Nothing, "three are kept");
-}
-
-#[test]
-fn a_brush_stroke_is_one_patch_and_the_eraser_writes_zero() {
-    let mut layer = PixelLayer::new(Raster::new(200, 100, 0), "brush");
-    let mut tool = BrushTool::default();
-    (tool.radius, tool.value) = (4.0, 3);
-    let said = drag(|event| tool.event(&view(), event, &mut layer), at(20.0, 20.0), at(60.0, 20.0));
-    assert_eq!(said[0], Edit::Started);
-    let Some(Edit::Done(mut patch)) = said.last().cloned() else { panic!("no patch") };
-    assert_eq!(layer.raster().get(40, 20), Some(3));
-    assert_eq!(layer.raster().get(40, 30), Some(0));
-    let painted = layer.raster().clone();
-    patch.swap(&mut layer);
-    assert_eq!(layer.raster().count_set(), 0, "undone");
-    patch.swap(&mut layer);
-    assert_eq!(layer.raster(), &painted, "redone");
-    tool.erase = true;
-    let said = drag(|event| tool.event(&view(), event, &mut layer), at(40.0, 20.0), at(41.0, 20.0));
-    assert!(matches!(said.last(), Some(Edit::Done(_))));
-    assert_eq!(layer.raster().get(40, 20), Some(0));
-    // Escape mid-stroke puts the pixels back.
-    tool.erase = false;
-    let before = layer.raster().clone();
-    tool.event(&view(), &press(at(100.0, 50.0)), &mut layer);
-    tool.event(&view(), &moved(at(120.0, 50.0)), &mut layer);
-    assert!(tool.is_stroking());
-    assert_eq!(tool.event(&view(), &Event::Key(Key::Cancel), &mut layer), Edit::Cancelled);
-    assert_eq!(layer.raster(), &before);
-}
-
-#[test]
-fn selections_replace_add_and_subtract() {
-    let mut selection = PixelLayer::new(Raster::new(200, 100, 0), "selection");
-    let mut tool = MarqueeTool::default();
-    let said = drag(|event| tool.event(&view(), event, &mut selection), at(10.0, 10.0), at(20.0, 20.0));
-    assert_eq!(said.last(), Some(&Edit::Done(Combine::Replace)));
-    assert_eq!(selection.raster().count_set(), 100);
-    // Shift adds a second rect.
-    tool.event(&view(), &Event::Press { at: at(30.0, 10.0), modifiers: SHIFT }, &mut selection);
-    assert_eq!(tool.combine(), Some(Combine::Add));
-    tool.event(&view(), &moved(at(40.0, 20.0)), &mut selection);
-    tool.event(&view(), &release(at(40.0, 20.0)), &mut selection);
-    assert_eq!(selection.raster().count_set(), 200);
-    // Alt takes the middle away.
-    tool.event(&view(), &Event::Press { at: at(15.0, 0.0), modifiers: ALT }, &mut selection);
-    tool.event(&view(), &moved(at(35.0, 30.0)), &mut selection);
-    assert_eq!(tool.event(&view(), &release(at(35.0, 30.0)), &mut selection), Edit::Done(Combine::Subtract));
-    assert_eq!(selection.raster().count_set(), 100);
-    // A lasso replaces it.
-    tool.mode = MarqueeMode::Lasso;
-    tool.event(&view(), &press(at(100.0, 10.0)), &mut selection);
-    for (x, y) in [(140.0, 10.0), (140.0, 50.0), (100.0, 50.0)] {
-        tool.event(&view(), &moved(at(x, y)), &mut selection);
-    }
-    assert_eq!(tool.outline().map(<[Pos2]>::len), Some(4));
-    tool.event(&view(), &release(at(100.0, 50.0)), &mut selection);
-    assert_eq!(selection.raster().count_set(), 1600);
-    assert_eq!(selection.raster().get(10, 10), Some(0));
-    // A brush adds.
-    tool.mode = MarqueeMode::Brush;
-    tool.radius = 2.0;
-    tool.event(&view(), &Event::Press { at: at(10.0, 80.0), modifiers: SHIFT }, &mut selection);
-    assert!(tool.painted().is_some_and(|painted| painted.count_set() > 0));
-    tool.event(&view(), &release(at(10.0, 80.0)), &mut selection);
-    assert!(selection.raster().count_set() > 1600 && selection.raster().get(10, 80) == Some(1));
-    // A plain click with the rect clears.
-    tool.mode = MarqueeMode::Rect;
-    tool.event(&view(), &press(at(150.0, 90.0)), &mut selection);
-    tool.event(&view(), &release(at(150.0, 90.0)), &mut selection);
-    assert_eq!(selection.raster().count_set(), 0);
 }

@@ -1,5 +1,3 @@
-#![allow(clippy::unwrap_used, reason = "tests")]
-
 use super::*;
 use crate::testing::{click, frame_ctx, themed};
 
@@ -42,10 +40,10 @@ fn a_notice_s_tone_follows_whether_it_failed() {
 /// The × of a toast and of a banner: clicked, they say so; a disabled one does not.
 #[test]
 fn toasts_and_banners_are_dismissed_by_their_cross_in_both_themes() {
-    for theme in crate::testing::variants() {
+    for theme in crate::look::Theme::ALL {
         let dark = theme.dark;
         for enabled in [true, false] {
-            let ctx = theme.ctx();
+            let ctx = crate::testing::in_theme(theme);
             let run = |events| {
                 let mut shown = ((egui::Rect::NOTHING, egui::Rect::NOTHING), (false, false));
                 frame_ctx(&ctx, events, |ui| {
@@ -75,14 +73,14 @@ fn toasts_and_banners_are_dismissed_by_their_cross_in_both_themes() {
 
 #[test]
 fn callouts_and_wells_take_the_width_and_their_tone_s_fill() {
-    for theme in crate::testing::variants() {
-        let ctx = theme.ctx();
+    for theme in crate::look::Theme::ALL {
+        let ctx = crate::testing::in_theme(theme);
         let palette = theme.palette();
         let output = frame_ctx(&ctx, Vec::new(), |ui| {
             let width = ui.available_width();
             let shown = ui.scope(|ui| callout(ui, Tone::Warning, |ui| ui.label("Conflict")));
             assert!((shown.response.rect.width() - width).abs() < 1.0);
-            let shown = ui.scope(|ui| well(ui, |ui| ui.label("ssh-ed25519 AAAA")));
+            let shown = ui.scope(|ui| crate::layout::well(ui, |ui| ui.label("ssh-ed25519 AAAA")));
             assert!((shown.response.rect.width() - width).abs() < 1.0);
             error_text(ui, "Wrong");
             warning_text(ui, "Careful");

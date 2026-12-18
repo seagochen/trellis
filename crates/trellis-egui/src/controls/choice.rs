@@ -2,8 +2,8 @@
 //! choices, and the suggestion list under text being typed.
 
 use crate::look::{
-    BODY_SIZE, CONTROL_HEIGHT, ICON_SIZE, ICON_SMALL, MENU_MAX_HEIGHT, MENU_MAX_WIDTH, MENU_MIN_WIDTH, Palette,
-    SLIDER_HEIGHT, SPACE_S, SPACE_XS, SUGGESTIONS_HEIGHT, SUGGESTIONS_WIDTH,
+    BODY_SIZE, CHOICE_ROOM, CONTROL_HEIGHT, ICON_SMALL, MENU_MAX_HEIGHT, MENU_MAX_WIDTH, MENU_MIN_WIDTH, MIX_HOVER,
+    Palette, SLIDER_HEIGHT, SPACE_S, SPACE_XS, SUGGESTIONS_HEIGHT, SUGGESTIONS_WIDTH, mix,
 };
 use egui::{ImageSource, Rect, Response, RichText, Sense, Ui, Vec2};
 
@@ -18,10 +18,12 @@ pub fn slider(ui: &mut Ui, slider: egui::Slider<'_>) -> Response {
         ui.spacing_mut().interact_size.y = SLIDER_HEIGHT;
         let visuals = ui.visuals_mut();
         visuals.slider_trailing_fill = true;
-        visuals.selection.bg_fill = palette.accent;
+        // The rail and handle are marks on the page: the accent's ink, lighter (dark) or darker
+        // (light) under the pointer.
+        visuals.selection.bg_fill = palette.accent_ink;
         visuals.widgets.inactive.bg_fill = palette.border_strong;
-        visuals.widgets.hovered.bg_fill = palette.accent_hover;
-        visuals.widgets.active.bg_fill = palette.accent;
+        visuals.widgets.hovered.bg_fill = mix(palette.accent_ink, palette.shade(), MIX_HOVER);
+        visuals.widgets.active.bg_fill = palette.accent_ink;
         ui.add(slider)
     })
     .inner
@@ -60,6 +62,7 @@ pub fn choice_menu(
 }
 
 /// A secondary button saying `label` with a chevron at its right end.
+#[expect(clippy::disallowed_methods, reason = "a Trellis control: egui's Button made here and styled from the look")]
 fn chevron_button(ui: &mut Ui, label: &str) -> Response {
     let id = ui.id().with("trellis-chevron");
     let atoms = (label, egui::Atom::grow(), egui::Atom::custom(id, Vec2::splat(ICON_SMALL)));
@@ -109,7 +112,7 @@ pub fn selection_popup(ui: &Ui, button: &Response, selected: &mut String, choice
         .iter()
         .map(|(_, name)| {
             let font = egui::FontId::proportional(BODY_SIZE);
-            ui.painter().layout_no_wrap(name.clone(), font, ui.visuals().text_color()).size().x + 3.0 * ICON_SIZE
+            ui.painter().layout_no_wrap(name.clone(), font, ui.visuals().text_color()).size().x + CHOICE_ROOM
         })
         .fold(MENU_MIN_WIDTH, f32::max)
         .min(MENU_MAX_WIDTH);
@@ -181,10 +184,8 @@ pub fn suggestions(
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::unwrap_used, reason = "tests")]
-
     use super::*;
-    use crate::testing::{click, frame_ctx, themed};
+    use crate::testing::{click, frame_ctx, icon, themed};
 
     fn choices() -> Vec<(String, String)> {
         vec![("a".into(), "Alpha".into()), ("b".into(), "Beta".into())]
@@ -192,8 +193,8 @@ mod tests {
 
     #[test]
     fn a_toggle_is_a_control_high_and_flips_on_a_click() {
-        for theme in crate::testing::variants() {
-            let ctx = theme.ctx();
+        for theme in crate::look::Theme::ALL {
+            let ctx = crate::testing::in_theme(theme);
             let mut value = false;
             let run = |events, value: &mut bool| {
                 let mut shown = (Rect::NOTHING, false);
@@ -229,8 +230,8 @@ mod tests {
 
     #[test]
     fn a_choice_menu_lists_the_choices_and_takes_one() {
-        for theme in crate::testing::variants() {
-            let ctx = theme.ctx();
+        for theme in crate::look::Theme::ALL {
+            let ctx = crate::testing::in_theme(theme);
             let mut selected = String::from("a");
             let run = |events, selected: &mut String| {
                 let mut shown = (Rect::NOTHING, false);
@@ -270,7 +271,6 @@ mod tests {
     #[test]
     fn suggestions_report_the_entry_clicked() {
         let ctx = themed(true);
-        let icon = || ImageSource::Texture(egui::load::SizedTexture::new(egui::TextureId::default(), [16.0; 2]));
         let anchor = Rect::from_min_size(egui::pos2(100.0, 100.0), egui::vec2(10.0, 16.0));
         let mut clicked = None;
         let mut run = |events| {
@@ -291,10 +291,9 @@ mod tests {
     /// themes: not framed buttons.
     #[test]
     fn suggestions_are_quick_rows_with_the_selected_one_lit() {
-        for theme in crate::testing::variants() {
+        for theme in crate::look::Theme::ALL {
             let dark = theme.dark;
-            let ctx = theme.ctx();
-            let icon = || ImageSource::Texture(egui::load::SizedTexture::new(egui::TextureId::default(), [16.0; 2]));
+            let ctx = crate::testing::in_theme(theme);
             let anchor = Rect::from_min_size(egui::pos2(100.0, 100.0), egui::vec2(10.0, 16.0));
             let draw = |ui: &mut Ui| {
                 let items =

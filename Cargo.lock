@@ -3286,6 +3286,7 @@ dependencies = [
 name = "trellis-fonts"
 version = "0.1.0"
 dependencies = [
+ "epaint_default_fonts",
  "skrifa",
  "trellis-i18n",
 ]

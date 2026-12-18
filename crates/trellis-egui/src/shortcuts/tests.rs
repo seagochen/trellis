@@ -1,5 +1,3 @@
-#![allow(clippy::unwrap_used, clippy::expect_used, reason = "tests")]
-
 //! Shortcuts: chords read and kept as text, matched against the modifiers of each press, the
 //! user's bindings and their conflicts, the table that records a key and the sheet; in both
 //! themes, sized from the look. The bindings and the recording flag are the process's, so the
@@ -98,7 +96,7 @@ fn modifiers_match_as_each_chord_needs() {
 
 #[test]
 fn a_shortcut_fires_on_its_chord_and_a_held_one_once_when_asked() {
-    let _turn = TURN.lock().unwrap();
+    let _turn = TURN.lock().expect("no test panics while holding the turn");
     let ctx = themed(false);
     assert!(fired(&ctx, vec![press(Key::Z, Modifiers::COMMAND, false)], |ui| hit(ui, &UNDO)));
     assert!(!fired(&ctx, vec![press(Key::Z, Modifiers::NONE, false)], |ui| hit(ui, &UNDO)));
@@ -121,7 +119,7 @@ fn a_shortcut_fires_on_its_chord_and_a_held_one_once_when_asked() {
 
 #[test]
 fn single_keys_pause_while_typing_and_every_key_while_one_is_recorded() {
-    let _turn = TURN.lock().unwrap();
+    let _turn = TURN.lock().expect("no test panics while holding the turn");
     let ctx = themed(true);
     let typing_frame = |events, check: fn(&egui::Ui) -> bool| {
         let mut fired = false;
@@ -180,7 +178,8 @@ fn a_binding_replaces_the_defaults_and_a_clash_is_refused() {
 fn a_key_pressed_on_its_own_is_not_the_key_and_the_modifiers_held_make_the_chord() {
     let ctrl = Modifiers::COMMAND;
     assert_eq!(pressed_key(&[press(Key::ControlLeft, ctrl, false)]), None, "still waiting");
-    let (key, modifiers) = pressed_key(&[press(Key::ControlLeft, ctrl, false), press(Key::N, ctrl, false)]).unwrap();
+    let (key, modifiers) = pressed_key(&[press(Key::ControlLeft, ctrl, false), press(Key::N, ctrl, false)])
+        .expect("N after Ctrl is a chord");
     assert_eq!(recorded(key, &modifiers), chord(Key::N, Mods::Command));
     assert_eq!(recorded(Key::F5, &Modifiers::SHIFT), chord(Key::F5, Mods::Shift));
     assert_eq!(recorded(Key::S, &(Modifiers::COMMAND | Modifiers::ALT)), chord(Key::S, Mods::CommandAlt));
@@ -189,7 +188,7 @@ fn a_key_pressed_on_its_own_is_not_the_key_and_the_modifiers_held_make_the_chord
 
 /// The table in a harness, its bindings as changed.
 fn table_harness(
-    theme: crate::testing::Variant,
+    theme: crate::look::Theme,
 ) -> egui_kittest::Harness<'static, (Rebinding, Option<BTreeMap<String, Chord>>)> {
     let mut harness = egui_kittest::Harness::builder().build_ui_state(
         |ui, (rebinding, saved): &mut (Rebinding, Option<BTreeMap<String, Chord>>)| {
@@ -206,9 +205,9 @@ fn table_harness(
 
 #[test]
 fn the_table_records_a_new_key_refuses_a_clash_and_stops_on_escape() {
-    let _turn = TURN.lock().unwrap();
+    let _turn = TURN.lock().expect("no test panics while holding the turn");
     use_overrides(&BTreeMap::new());
-    for theme in crate::testing::variants() {
+    for theme in crate::look::Theme::ALL {
         let mut harness = table_harness(theme);
         let r = chord_text(&plain(Key::R));
         let rect_button = harness.get_by_label(&r);
@@ -240,9 +239,9 @@ fn the_table_records_a_new_key_refuses_a_clash_and_stops_on_escape() {
 
 #[test]
 fn the_reset_all_is_disabled_until_a_key_is_changed_and_resets_them_all() {
-    let _turn = TURN.lock().unwrap();
+    let _turn = TURN.lock().expect("no test panics while holding the turn");
     use_overrides(&BTreeMap::new());
-    let mut harness = table_harness(crate::testing::Variant { look: crate::look::Look::STANDARD, dark: false });
+    let mut harness = table_harness(crate::look::Theme { look: crate::look::Look::STANDARD, dark: false });
     let reset = crate::words().text("trellis-shortcuts-reset-all");
     harness.get_by_label(&reset).click();
     harness.run();
@@ -259,9 +258,9 @@ fn the_reset_all_is_disabled_until_a_key_is_changed_and_resets_them_all() {
 
 #[test]
 fn the_sheet_lists_the_groups_given_and_closes_with_escape() {
-    let _turn = TURN.lock().unwrap();
-    for theme in crate::testing::variants() {
-        show_sheet(true);
+    let _turn = TURN.lock().expect("no test panics while holding the turn");
+    for theme in crate::look::Theme::ALL {
+        set_sheet_open(true);
         let mut harness = egui_kittest::Harness::builder().build_ui(|ui| {
             sheet_ui(ui.ctx(), &[&GROUPS[1], &GROUPS[0]], "Change keys in the preferences.", said);
         });
@@ -273,4 +272,21 @@ fn the_sheet_lists_the_groups_given_and_closes_with_escape() {
         harness.run();
         assert!(!sheet_open());
     }
+}
+
+#[test]
+fn the_bindings_outlive_a_thread_that_panicked_holding_them() {
+    let _turn = TURN.lock().expect("no test panics while holding the turn");
+    let poisoned = std::thread::spawn(|| {
+        let _held = super::bindings::OVERRIDES.write();
+        panic!("a thread dies holding the bindings");
+    })
+    .join();
+    assert!(poisoned.is_err() && super::bindings::OVERRIDES.is_poisoned());
+    let mut bound = BTreeMap::new();
+    bound.insert(RECT.action.to_string(), plain(Key::G));
+    use_overrides(&bound);
+    assert_eq!(overrides(), bound, "written and read back");
+    use_overrides(&BTreeMap::new());
+    assert!(overrides().is_empty());
 }

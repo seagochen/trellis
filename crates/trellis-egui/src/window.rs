@@ -1,13 +1,13 @@
 //! A window's edges, for a program that draws its frame: where
-//! the pointer resizes the window, and reading the pointer behind a dialog. Whether the
+//! the pointer resizes the window, reading the pointer behind a dialog, and where the
+//! program's title bar is, so a click on it does not dismiss a dialog in front. Whether the
 //! program draws its frame at all (not on macOS, say) is the program's to decide
 //! ([`crate::shell::title_bar`]); these only do the drawing frame's part.
 
 use egui::viewport::ResizeDirection;
 use egui::{CursorIcon, Pos2, Rect, Ui, ViewportCommand};
 
-/// How close to an edge the pointer resizes the window.
-pub const RESIZE_EDGE: f32 = 5.0;
+use crate::look::RESIZE_EDGE;
 
 /// Whether the window is maximized.
 pub fn maximized(ctx: &egui::Context) -> bool {
@@ -76,6 +76,47 @@ pub fn resize_from_edges(ctx: &egui::Context) {
     if ctx.input(|input| input.pointer.primary_pressed()) {
         ctx.send_viewport_cmd(ViewportCommand::BeginResize(direction));
     }
+}
+
+/// Where the program's title bar is this frame, kept for [`clicked_on_bar`].
+fn bar_id() -> egui::Id {
+    egui::Id::new("trellis-title-bar")
+}
+
+/// Where the bar's empty space is this frame, kept for [`clicked_on_bar`].
+fn space_id() -> egui::Id {
+    egui::Id::new("trellis-title-bar-space")
+}
+
+/// Say where the whole bar the program draws is this frame (its menus and buttons included): a
+/// click anywhere on it moves, minimizes, maximizes or closes the window, or opens a menu, so
+/// it does not dismiss a dialog in front ([`clicked_on_bar`]).
+pub fn set_bar(ctx: &egui::Context, rect: Rect) {
+    ctx.data_mut(|data| data.insert_temp(bar_id(), rect));
+}
+
+/// Say where the bar's empty space, which moves the window, is this frame
+/// ([`crate::shell::title_bar::drag_area`]).
+pub(crate) fn set_space(ctx: &egui::Context, rect: Rect) {
+    ctx.data_mut(|data| data.insert_temp(space_id(), rect));
+}
+
+/// Whether this frame's click was on the bar ([`set_bar`]) or its empty space
+/// ([`drag_area`](crate::shell::title_bar::drag_area)):
+/// it acted on the window, so it does not dismiss a dialog in front.
+pub fn clicked_on_bar(ctx: &egui::Context) -> bool {
+    let rects = ctx.data(|data| [data.get_temp::<Rect>(bar_id()), data.get_temp::<Rect>(space_id())]);
+    ctx.input(|input| {
+        input.pointer.any_click()
+            && input.pointer.interact_pos().is_some_and(|at| rects.iter().flatten().any(|rect| rect.contains(at)))
+    })
+}
+
+/// Where the bar's empty space was this frame
+/// ([`drag_area`](crate::shell::title_bar::drag_area)), for a program's own report of its
+/// window (a state dump, a test).
+pub fn space(ctx: &egui::Context) -> Option<Rect> {
+    ctx.data(|data| data.get_temp::<Rect>(space_id()))
 }
 
 #[cfg(test)]

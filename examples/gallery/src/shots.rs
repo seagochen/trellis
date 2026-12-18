@@ -8,7 +8,7 @@ use std::path::Path;
 use egui::Vec2;
 use egui_kittest::Harness;
 
-use trellis::egui::look::Look;
+use trellis::egui::look::Theme;
 
 use crate::app::Gallery;
 use crate::sections::Section;
@@ -30,40 +30,20 @@ const MOST_PIXELS: f32 = 8192.0;
 /// fonts and the icons to load and the layout to settle.
 const FRAMES: usize = 8;
 
-/// A theme a page is drawn in: its name in the files' names, its look, and light or dark.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Variant {
-    /// Its name in the files' names (`glass-dark`).
-    pub name: &'static str,
-    /// Its material and contrast.
-    pub look: Look,
-    /// egui's light or dark theme.
-    pub theme: egui::Theme,
-}
-
-/// Every theme a page can be drawn in, in the order they are written.
-pub const VARIANTS: [Variant; 6] = [
-    Variant { name: "light", look: Look::STANDARD, theme: egui::Theme::Light },
-    Variant { name: "dark", look: Look::STANDARD, theme: egui::Theme::Dark },
-    Variant { name: "glass-light", look: Look::GLASS, theme: egui::Theme::Light },
-    Variant { name: "glass-dark", look: Look::GLASS, theme: egui::Theme::Dark },
-    Variant { name: "contrast-light", look: Look::HIGH_CONTRAST, theme: egui::Theme::Light },
-    Variant { name: "contrast-dark", look: Look::HIGH_CONTRAST, theme: egui::Theme::Dark },
-];
-
 /// The themes drawn unless others are asked for: light and dark.
 pub const DEFAULT_THEMES: &str = "light,dark";
 
-/// The themes `asked` names: `all`, or names of [`VARIANTS`] separated by commas.
-pub fn variants(asked: &str) -> Result<Vec<Variant>, String> {
+/// The themes `asked` names: `all`, or names of [`Theme::ALL`] ([`Theme::name`]) separated by
+/// commas.
+pub fn themes(asked: &str) -> Result<Vec<Theme>, String> {
     if asked == "all" {
-        return Ok(VARIANTS.to_vec());
+        return Ok(Theme::ALL.to_vec());
     }
     asked
         .split(',')
         .map(|name| {
-            VARIANTS.iter().find(|variant| variant.name == name.trim()).copied().ok_or_else(|| {
-                let names: Vec<&str> = VARIANTS.iter().map(|variant| variant.name).collect();
+            Theme::ALL.into_iter().find(|theme| theme.name() == name.trim()).ok_or_else(|| {
+                let names: Vec<&str> = Theme::ALL.map(Theme::name).to_vec();
                 format!("no theme named {name}; the themes are all, {}", names.join(", "))
             })
         })
@@ -72,7 +52,7 @@ pub fn variants(asked: &str) -> Result<Vec<Variant>, String> {
 
 /// Write every page (or the one named `only`) in each of `themes` into `folder` as
 /// `<nn>-<page>-<theme>.png`; how many files were written.
-pub fn write_all(folder: &Path, only: Option<&str>, themes: &[Variant]) -> Result<usize, String> {
+pub fn write_all(folder: &Path, only: Option<&str>, themes: &[Theme]) -> Result<usize, String> {
     let pages: Vec<(usize, Section)> = Section::ALL
         .into_iter()
         .enumerate()
@@ -84,10 +64,10 @@ pub fn write_all(folder: &Path, only: Option<&str>, themes: &[Variant]) -> Resul
     }
     std::fs::create_dir_all(folder).map_err(|error| format!("{}: {error}", folder.display()))?;
     let mut written = 0;
-    for variant in themes {
+    for theme in themes {
         for (at, section) in &pages {
-            let image = shot(*section, variant)?;
-            let file = folder.join(format!("{:02}-{}-{}.png", at + 1, section.name(), variant.name));
+            let image = shot(*section, *theme)?;
+            let file = folder.join(format!("{:02}-{}-{}.png", at + 1, section.name(), theme.name()));
             image.save(&file).map_err(|error| format!("{}: {error}", file.display()))?;
             written += 1;
         }
@@ -95,19 +75,19 @@ pub fn write_all(folder: &Path, only: Option<&str>, themes: &[Variant]) -> Resul
     Ok(written)
 }
 
-/// `section` drawn in `variant`, as tall as it is.
-fn shot(section: Section, variant: &Variant) -> Result<image::RgbaImage, String> {
+/// `section` drawn in `theme`, as tall as it is.
+fn shot(section: Section, theme: Theme) -> Result<image::RgbaImage, String> {
     // One render state for egui's renderer and the live page's GPU scene, so the scene's
     // target is registered where the page is drawn.
     let render_state = egui_kittest::wgpu::create_render_state(
         egui_kittest::wgpu::default_wgpu_setup(),
         eframe::egui_wgpu::RendererOptions::PREDICTABLE,
     );
-    let gallery = Gallery::for_shot(section, variant.look).with_render_state(Some(render_state.clone()));
+    let gallery = Gallery::for_shot(section, theme.look).with_render_state(Some(render_state.clone()));
     let mut harness = Harness::builder()
         .with_size(Vec2::new(WIDTH, FIRST_HEIGHT))
         .with_pixels_per_point(PIXELS_PER_POINT)
-        .with_theme(variant.theme)
+        .with_theme(theme.egui_theme())
         .renderer(egui_kittest::wgpu::WgpuTestRenderer::from_render_state(render_state))
         .build_ui_state(|ui, gallery: &mut Gallery| gallery.ui(ui), gallery);
     harness.run_steps(FRAMES);
@@ -135,11 +115,11 @@ mod tests {
     /// and an unknown one is refused with the names there are.
     #[test]
     fn themes_are_read_from_their_names() {
-        assert_eq!(variants("all").map(|found| found.len()), Ok(6));
-        let default: Vec<&str> = variants(DEFAULT_THEMES).unwrap_or_default().iter().map(|v| v.name).collect();
+        assert_eq!(themes("all"), Ok(Theme::ALL.to_vec()));
+        let default: Vec<&str> = themes(DEFAULT_THEMES).expect("the default themes").iter().map(|t| t.name()).collect();
         assert_eq!(default, ["light", "dark"]);
-        let named = variants("glass-dark, contrast-light").unwrap_or_default();
-        assert_eq!(named, [VARIANTS[3], VARIANTS[4]]);
-        assert!(variants("sepia").is_err_and(|problem| problem.contains("contrast-dark")));
+        let named = themes("glass-dark, contrast-light").expect("two themes named");
+        assert_eq!(named, [Theme::ALL[3], Theme::ALL[4]]);
+        assert!(themes("sepia").is_err_and(|problem| problem.contains("contrast-dark")));
     }
 }

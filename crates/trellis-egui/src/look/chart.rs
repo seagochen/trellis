@@ -1,10 +1,11 @@
 //! The colours, marker shapes and line dashes of charts, one set per theme: the only place a
-//! chart's colour is written. [`Palette::chart`] gives a theme's [`ChartColors`].
+//! chart's colour is written. [`Palette::chart`] gives a theme's [`ChartColours`].
 //!
 //! Every colour does one job (the data-viz method's colour formula):
 //!
 //! - **categorical**: which series, eight hues in a fixed order, given in sequence and never
-//!   cycled (a ninth series folds into "Other" or a facet, it never reuses a hue);
+//!   cycled (past eight series, the eighth onwards fold into one "Other", or into facets; no
+//!   hue is reused);
 //! - **sequential**: how much, one hue (blue) from low to high value; the low end recedes
 //!   toward the plot's ground, so it runs light→dark in light themes and dark→light in dark
 //!   ones;
@@ -14,7 +15,7 @@
 //! Status colours (success, warning, danger) never stand for a series, nor a series colour for
 //! a status. Glass themes share their solid theme's chart colours: the plot area is always
 //! opaque. High-contrast themes ask for markers and dashes on every series as well
-//! ([`ChartColors::redundant`]), so identity never rests on hue alone.
+//! ([`ChartColours::redundant`]), so identity never rests on hue alone.
 //!
 //! # Validation
 //!
@@ -76,11 +77,19 @@ pub const CHART_TICK_SPACING_Y: f32 = 48.0;
 /// A tick mark's length.
 pub const CHART_TICK: f32 = 4.0;
 /// The width of a heatmap's colour bar.
-pub const CHART_COLOR_BAR: f32 = 12.0;
+pub const CHART_COLOUR_BAR: f32 = 12.0;
 /// The width of a legend's or tooltip's key (a short stroke, a swatch).
 pub const CHART_KEY: f32 = 16.0;
+/// How many steps a heatmap's colour bar is drawn in.
+pub const CHART_COLOUR_BAR_STEPS: usize = 48;
+/// The most of a chart's width a categorical y axis's labels take.
+pub const CHART_LABEL_SHARE: f32 = 0.25;
+/// How strong the veil ([`Palette::veil`]) over a legend entry under the pointer is, of 255.
+pub const CHART_LEGEND_VEIL: u8 = 0x10;
+/// The least width of a histogram's bar, however many bins share the width.
+pub const CHART_BIN_MIN_WIDTH: f32 = 1.0;
 
-/// The height of a range picker's histogram (its colour bar under it is [`CHART_COLOR_BAR`]
+/// The height of a range picker's histogram (its colour bar under it is [`CHART_COLOUR_BAR`]
 /// tall).
 pub const CHART_RANGE_HISTOGRAM: f32 = 56.0;
 /// The least width of a range picker.
@@ -94,17 +103,20 @@ pub const CHART_RANGE_HANDLE: [f32; 2] = [8.0, 10.0];
 pub const CHART_RANGE_EDGE_ACTIVE: f32 = 3.0;
 /// How far a range picker's histogram fades into its ground outside the range.
 pub const CHART_RANGE_FADE: f32 = 0.6;
+/// How many steps a range picker's colour bar is drawn in between its edges.
+pub const CHART_RANGE_BAR_STEPS: usize = 64;
 
 /// A colour computed from data by a colour map (RGBA, not premultiplied), as egui paints it.
 /// The one door from a colour map's numbers into the painter: a chart that shows data in a
 /// colour map's colours makes no colour of its own.
+#[expect(clippy::disallowed_methods, reason = "the one door from a colour map's data into the painter")]
 pub fn data_colour([r, g, b, a]: [u8; 4]) -> Color32 {
     Color32::from_rgba_unmultiplied(r, g, b, a)
 }
 
 /// The colours a theme draws charts with.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct ChartColors {
+pub struct ChartColours {
     /// The plot area's ground: opaque in every theme, glass included.
     pub plot: Color32,
     /// The series hues, in the order series take them.
@@ -113,20 +125,20 @@ pub struct ChartColors {
     pub sequential: [Color32; 7],
     /// From the far low end through the neutral midpoint (index 4) to the far high end.
     pub diverging: [Color32; 9],
-    /// Whether every series also takes its [`marker`](ChartColors::marker) and
-    /// [`dash`](ChartColors::dash), whatever the chart maps to style: high contrast.
+    /// Whether every series also takes its [`marker`](ChartColours::marker) and
+    /// [`dash`](ChartColours::dash), whatever the chart maps to style: high contrast.
     pub redundant: bool,
     /// Gridlines: a hairline one step off the plot's ground, recessive.
     pub grid: Color32,
     /// The axes' baselines and tick marks: a step firmer than the grid.
     pub axis: Color32,
-    /// The de-emphasis grey of the series that folds the ninth level onwards into "Other":
-    /// never a ninth hue.
+    /// The de-emphasis grey of "Other", the one series the eighth level onwards fold into when
+    /// there are more than eight: never a ninth hue.
     pub other: Color32,
 }
 
-impl ChartColors {
-    /// The number of series hues; a series past it has none ([`ChartColors::series`]).
+impl ChartColours {
+    /// The number of series hues; a series past it has none ([`ChartColours::series`]).
     pub const SERIES: usize = 8;
 
     /// The hue of the series at `index`, or `None` past the eighth: hues are never cycled.
@@ -192,6 +204,7 @@ pub const DASHES: [&[f32]; 8] = [
     &[10.0, 3.0, 2.0, 3.0, 2.0, 3.0],
 ];
 
+#[expect(clippy::disallowed_methods, reason = "the look's colours, written once here")]
 const fn hex(rgb: u32) -> Color32 {
     Color32::from_rgb((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8)
 }
@@ -269,7 +282,7 @@ const DIVERGING_DARK: [Color32; 9] = [
 impl Palette {
     /// This theme's chart colours: glass shares its solid theme's (the plot is opaque), high
     /// contrast has hues of its own and asks for markers and dashes.
-    pub fn chart(&self) -> ChartColors {
+    pub fn chart(&self) -> ChartColours {
         let high = self.look.contrast == Contrast::High;
         let categorical = match (self.dark, high) {
             (false, false) => CATEGORICAL_LIGHT,
@@ -278,7 +291,7 @@ impl Palette {
         };
         let (sequential, diverging) =
             if self.dark { (SEQUENTIAL_DARK, DIVERGING_DARK) } else { (SEQUENTIAL_LIGHT, DIVERGING_LIGHT) };
-        ChartColors {
+        ChartColours {
             plot: opaque(self.surface),
             categorical,
             sequential,
@@ -294,16 +307,14 @@ impl Palette {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{DARK, GLASS_DARK, GLASS_LIGHT, HIGH_CONTRAST_DARK, HIGH_CONTRAST_LIGHT, LIGHT, contrast_ratio};
+    use super::super::{
+        DARK, GLASS_DARK, GLASS_LIGHT, HIGH_CONTRAST_DARK, HIGH_CONTRAST_LIGHT, LIGHT, Theme, contrast_ratio,
+        linear_rgb,
+    };
     use super::*;
 
-    const ALL: [Palette; 6] = [LIGHT, DARK, GLASS_LIGHT, GLASS_DARK, HIGH_CONTRAST_LIGHT, HIGH_CONTRAST_DARK];
-
     fn linear(colour: Color32) -> [f64; 3] {
-        [colour.r(), colour.g(), colour.b()].map(|channel| {
-            let c = f64::from(channel) / 255.0;
-            if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
-        })
+        linear_rgb(colour).map(f64::from)
     }
 
     fn oklab([r, g, b]: [f64; 3]) -> [f64; 3] {
@@ -339,7 +350,7 @@ mod tests {
 
     #[test]
     fn series_hues_stand_out_from_the_plot() {
-        for palette in ALL {
+        for palette in Theme::ALL.map(Theme::palette) {
             let chart = palette.chart();
             assert!(chart.plot.is_opaque());
             let least = if palette.is_high_contrast() { 4.5 } else { 3.0 };
@@ -354,7 +365,7 @@ mod tests {
     /// ground, the axes firmer than the grid.
     #[test]
     fn furniture_and_other_stand_off_the_plot() {
-        for palette in ALL {
+        for palette in Theme::ALL.map(Theme::palette) {
             let chart = palette.chart();
             assert!(contrast_ratio(chart.other, chart.plot) >= 3.0, "{:?}", chart.other);
             let (grid, axis) = (contrast_ratio(chart.grid, chart.plot), contrast_ratio(chart.axis, chart.plot));
@@ -365,7 +376,7 @@ mod tests {
 
     #[test]
     fn neighbouring_series_stay_apart_in_every_vision() {
-        for palette in ALL {
+        for palette in Theme::ALL.map(Theme::palette) {
             let hues = palette.chart().categorical.map(linear);
             for pair in hues.windows(2) {
                 let normal = delta_e(pair[0], pair[1]);
@@ -380,12 +391,12 @@ mod tests {
 
     #[test]
     fn series_hues_sit_in_the_lightness_band_and_are_not_status_colours() {
-        for palette in ALL {
+        for palette in Theme::ALL.map(Theme::palette) {
             let (low, high) = if palette.dark { (0.48, 0.70) } else { (0.43, 0.78) };
             for hue in palette.chart().categorical {
                 let l = lightness(hue);
                 assert!((low..=high).contains(&l), "{hue:?}: L {l:.3}");
-                for status in [palette.success, palette.warning, palette.danger, palette.accent] {
+                for status in [palette.success, palette.warning, palette.danger, palette.accent, palette.accent_ink] {
                     assert_ne!(hue, status);
                 }
             }
@@ -394,7 +405,7 @@ mod tests {
 
     #[test]
     fn ramps_run_one_way_with_a_grey_midpoint() {
-        for palette in ALL {
+        for palette in Theme::ALL.map(Theme::palette) {
             let chart = palette.chart();
             let toward_ground = |colours: &[Color32]| -> Vec<f64> {
                 // Distance in lightness from the plot's ground, low value first.
@@ -421,11 +432,11 @@ mod tests {
         assert!(HIGH_CONTRAST_LIGHT.chart().redundant && HIGH_CONTRAST_DARK.chart().redundant);
         assert!(!LIGHT.chart().redundant && !DARK.chart().redundant);
         assert_eq!(LIGHT.chart().series(0), Some(CATEGORICAL_LIGHT[0]));
-        assert_eq!(LIGHT.chart().series(ChartColors::SERIES), None, "never cycled");
+        assert_eq!(LIGHT.chart().series(ChartColours::SERIES), None, "never cycled");
         let shapes: std::collections::HashSet<_> = MARKERS.iter().collect();
         assert_eq!(shapes.len(), MARKERS.len());
-        assert_eq!(ChartColors::marker(9), MARKERS[1]);
-        assert!(ChartColors::dash(0).is_empty() && ChartColors::dash(1).len().is_multiple_of(2));
+        assert_eq!(ChartColours::marker(9), MARKERS[1]);
+        assert!(ChartColours::dash(0).is_empty() && ChartColours::dash(1).len().is_multiple_of(2));
         assert!(DASHES.iter().all(|dash| dash.len().is_multiple_of(2) && dash.iter().all(|len| *len > 0.0)));
     }
 }

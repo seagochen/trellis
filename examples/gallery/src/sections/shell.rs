@@ -168,7 +168,7 @@ fn editor(ui: &mut Ui) {
             let tab = EditorTab {
                 name,
                 icon: Icon::FileCode.into(),
-                tint: palette.accent,
+                tint: palette.accent_ink,
                 selected,
                 pane_chosen: true,
                 dirty: !selected,

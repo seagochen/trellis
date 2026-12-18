@@ -16,7 +16,7 @@ Trellis 是基于 [egui](https://github.com/emilk/egui) 的桌面应用框架：
 | markdown | Markdown 渲染：表格、代码块、公式、Mermaid 流程图，宿主注入打开链接与代码着色 |
 | files | 不阻塞窗口的系统文件对话框 |
 | chart | 参考 seaborn 的统计与声明式映射、用 egui painter 自绘的统计图表：列式数据 `Frame`；十一种图（scatter、line、hist、kde、ecdf、bar、count、box、violin、heatmap、reg），hue/size/style 语义、图例、悬停提示、缩放平移、表格视图；实时数据（`Frame::push_row` 与 `Frame::set_max_rows` 的滚动窗口、`Chart::revision`、`Chart::follow_x` 跟随）；数值图像：色图 `colormap`（grayscale、viridis、inferno、turbo、jet、ironbow、hot）、范围映射 `scale`（自动、百分位、手动显示范围）与范围选择控件 `RangePicker`。只有一个 y 轴 |
-| annotate | 画布上的形状与像素层编辑：多边形、四边形、正/旋转矩形、点及其命中测试与手柄；放置与编辑它们的工具；画笔像素层、mask 清理与轮廓、像素选区。数据与撤销历史由程序持有 |
+| annotate | 画布上的形状编辑：多边形、四边形、正/旋转矩形、点及其命中测试与手柄；放置与编辑它们的工具。数据与撤销历史由程序持有。像素编辑（mask、画笔）由程序在 `canvas` 与 `texture` 之上自建：这两个模块的文档说明画布在哪里、怎么读取指针、怎么绘制与上传像素 |
 
 组件的颜色和尺寸只取自 `look`，公开参数不接收颜色或圆角；通用词以 `trellis-` 为前缀放在 `crates/trellis-egui/locales/`。
 
@@ -45,8 +45,6 @@ macOS 的实现能编译，但尚未在真机上验证。
 trellis = { git = "https://github.com/seagochen/trellis", rev = "<commit>", features = ["egui", "i18n"] }
 ```
 
-应用里还嵌入了基于 Trellis 的组件时（例如 AnnotaryCat 嵌入 Crescent），两者应使用同一 Git URL 和同一提交。用 `cargo tree -d` 检查 Trellis 没有重复，否则语言状态和外观类型会分裂成两份。
-
 ## 画廊
 
 `examples/gallery`（包名 `trellis-gallery`）按分区展示全部组件、外壳和 131 个图标，可在标题栏切换深浅主题、材质、对比度和八种语言：
@@ -58,7 +56,7 @@ cargo run -p trellis-gallery
 不开窗口、把每个分区按深浅主题各写成一张 PNG（egui_kittest 的 wgpu 渲染，软件渲染器也可）：
 
 ```sh
-cargo run -p trellis-gallery --all-features -- --shots <目录> [--only <分区名>] [--themes all|<主题>,…]
+cargo run -p trellis-gallery -- --shots <目录> [--only <分区名>] [--themes all|<主题>,…]
 ```
 
 默认只出浅色和深色；`--themes all` 另出 `glass-light`、`glass-dark`、`contrast-light`、`contrast-dark`。
@@ -84,7 +82,7 @@ cargo run -p trellis-gallery --all-features -- --shots <目录> [--only <分区�
 | `icons`<br>131 个图标，四种尺寸与三种状态 | <a href="docs/screenshots/15-icons-light.png"><img src="docs/screenshots/15-icons-light.png" width="360" alt="icons, 浅色"></a> | <a href="docs/screenshots/15-icons-dark.png"><img src="docs/screenshots/15-icons-dark.png" width="360" alt="icons, 深色"></a> |
 | `chart`<br>各类图表、色图、范围选择控件、实时曲线 | <a href="docs/screenshots/16-chart-light.png"><img src="docs/screenshots/16-chart-light.png" width="360" alt="chart, 浅色"></a> | <a href="docs/screenshots/16-chart-dark.png"><img src="docs/screenshots/16-chart-dark.png" width="360" alt="chart, 深色"></a> |
 | `live`<br>画布上的 CPU 帧、wgpu 场景、状态与帧率 | <a href="docs/screenshots/17-live-light.png"><img src="docs/screenshots/17-live-light.png" width="360" alt="live, 浅色"></a> | <a href="docs/screenshots/17-live-dark.png"><img src="docs/screenshots/17-live-dark.png" width="360" alt="live, 深色"></a> |
-| `annotate`<br>画布上的多边形、矩形、手柄、mask 与选区 | <a href="docs/screenshots/18-annotate-light.png"><img src="docs/screenshots/18-annotate-light.png" width="360" alt="annotate, 浅色"></a> | <a href="docs/screenshots/18-annotate-dark.png"><img src="docs/screenshots/18-annotate-dark.png" width="360" alt="annotate, 深色"></a> |
+| `annotate`<br>画布上的多边形、矩形与手柄，基于 canvas 与 texture 的像素画笔 | <a href="docs/screenshots/18-annotate-light.png"><img src="docs/screenshots/18-annotate-light.png" width="360" alt="annotate, 浅色"></a> | <a href="docs/screenshots/18-annotate-dark.png"><img src="docs/screenshots/18-annotate-dark.png" width="360" alt="annotate, 深色"></a> |
 
 `controls` 分区的六种主题：
 

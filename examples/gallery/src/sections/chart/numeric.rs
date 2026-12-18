@@ -2,10 +2,10 @@
 //! through a chosen map over a range set with the range picker, and a heatmap in viridis.
 
 use egui::{TextureOptions, Ui, Vec2};
-use trellis::chart::scale::{Histogram, Range};
+use trellis::chart::scale::{Range, ValueHistogram};
 use trellis::chart::{self, Colormap, RangePicker, Shading};
 use trellis::egui::controls;
-use trellis::egui::look::chart::{CHART_COLOR_BAR, data_colour};
+use trellis::egui::look::chart::{CHART_COLOUR_BAR, data_colour};
 use trellis::egui::look::{Palette, SPACE_L, SPACE_S, SPACE_XS};
 use trellis::egui::texture::{Texture, rgba_image};
 
@@ -24,7 +24,7 @@ const HEATMAP_HEIGHT: f32 = 180.0;
 /// The depth map, its histogram, the range and map it is shown with, and its picture.
 pub struct Numeric {
     values: Vec<f64>,
-    histogram: Histogram,
+    histogram: ValueHistogram,
     range: (f64, f64),
     reset: (f64, f64),
     colormap: Colormap,
@@ -40,7 +40,7 @@ impl Numeric {
         let values = depth(random);
         let reset = Range::default_percentile().resolve(&values);
         Self {
-            histogram: Histogram::of(&values),
+            histogram: ValueHistogram::of(&values),
             values,
             range: reset,
             reset,
@@ -145,7 +145,7 @@ fn picker(ui: &mut Ui, numeric: &mut Numeric) {
     ui.add_space(SPACE_S);
     RangePicker::new(&numeric.histogram)
         .colormap(numeric.colormap)
-        .reverse(numeric.reverse)
+        .reverse_colormap(numeric.reverse)
         .reset_to(numeric.reset)
         .label("Depth range")
         .show(ui, "gallery-depth-range", &mut numeric.range);
@@ -162,11 +162,11 @@ fn strip(ui: &mut Ui, map: Colormap) {
     ui.horizontal(|ui| {
         let palette = Palette::of(ui);
         ui.add_sized(
-            [NAME_WIDTH, CHART_COLOR_BAR],
+            [NAME_WIDTH, CHART_COLOUR_BAR],
             egui::Label::new(egui::RichText::new(map.name()).small().color(palette.text)),
         );
-        let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), CHART_COLOR_BAR), egui::Sense::hover());
-        let colours = map.colorbar(rect.width().max(1.0) as usize, false);
+        let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), CHART_COLOUR_BAR), egui::Sense::hover());
+        let colours = map.colour_bar(rect.width().max(1.0) as usize, false);
         let step = rect.width() / colours.len().max(1) as f32;
         let painter = ui.painter_at(rect);
         for (index, [r, g, b]) in colours.into_iter().enumerate() {

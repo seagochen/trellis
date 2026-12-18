@@ -5,7 +5,7 @@
 //! quieter, so its state does not rest on colour.
 
 use egui::{Color32, Pos2, Rect, Sense, Stroke, Ui, Vec2, WidgetInfo, WidgetType};
-use trellis_egui::look::chart::{CHART_GAP, CHART_KEY, CHART_LINE, CHART_MARKER};
+use trellis_egui::look::chart::{CHART_GAP, CHART_KEY, CHART_LEGEND_VEIL, CHART_LINE, CHART_MARKER};
 use trellis_egui::look::{MarkerShape, Palette, SPACE_L, SPACE_XS};
 
 use crate::paint::{Ink, line, marker, marker_shapes};
@@ -27,17 +27,15 @@ pub(crate) fn show(ui: &mut Ui, id: egui::Id, scene: &Scene, ink: &Ink, state: &
         ui.spacing_mut().item_spacing.x = SPACE_XS;
         if scene.has_hue_legend() {
             heading(ui, groups, scene.hue_title(), &palette);
-            for (index, entry) in scene.hues.iter().enumerate() {
-                let key = EntryKey::Hue(Tag::hue(index));
-                entry_ui(ui, id.with(("hue", index)), scene, ink, key, &entry.label, Semantic::Hue, state);
+            for index in 0..scene.hues.len() {
+                entry_ui(ui, id.with(("hue", index)), scene, ink, EntryKey::Hue(Tag::hue(index)), state);
             }
             ui.add_space(SPACE_L);
         }
         if !scene.styles.is_empty() {
             heading(ui, groups, scene.style_title(), &palette);
-            for (index, entry) in scene.styles.iter().enumerate() {
-                let key = EntryKey::Style(index);
-                entry_ui(ui, id.with(("style", index)), scene, ink, key, &entry.label, Semantic::Style, state);
+            for index in 0..scene.styles.len() {
+                entry_ui(ui, id.with(("style", index)), scene, ink, EntryKey::Style(index), state);
             }
             ui.add_space(SPACE_L);
         }
@@ -64,18 +62,20 @@ enum EntryKey {
     Style(usize),
 }
 
+impl EntryKey {
+    /// Which legend the entry is in, and its name there.
+    fn entry(self, scene: &Scene) -> (Semantic, &str) {
+        let (semantic, entry) = match self {
+            EntryKey::Hue(tag) => (Semantic::Hue, scene.hues.get(tag.hue)),
+            EntryKey::Style(index) => (Semantic::Style, scene.styles.get(index)),
+        };
+        (semantic, entry.map_or("", |entry| entry.label.as_str()))
+    }
+}
+
 /// One entry: its key and name, a check box for its series.
-#[allow(clippy::too_many_arguments, reason = "an entry is drawn from the legend's parts, each needed once")]
-fn entry_ui(
-    ui: &mut Ui,
-    id: egui::Id,
-    scene: &Scene,
-    ink: &Ink,
-    key: EntryKey,
-    label: &str,
-    semantic: Semantic,
-    state: &mut ChartState,
-) {
+fn entry_ui(ui: &mut Ui, id: egui::Id, scene: &Scene, ink: &Ink, key: EntryKey, state: &mut ChartState) {
+    let (semantic, label) = key.entry(scene);
     let palette = Palette::of(ui);
     let hidden = state.is_hidden(semantic, label);
     let font = egui::TextStyle::Body.resolve(ui.style());
@@ -86,11 +86,16 @@ fn entry_ui(
     let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
     let response = ui.interact(rect, id, Sense::click());
     response.widget_info(|| WidgetInfo::selected(WidgetType::Checkbox, true, !hidden, label));
+    trellis_egui::look::focus_ring_for(ui, &response, rect.expand(CHART_GAP));
     if response.clicked() {
         state.toggle(semantic, label);
     }
     if response.hovered() {
-        ui.painter().rect_filled(rect.expand(CHART_GAP), trellis_egui::look::RADIUS_SMALL, palette.veil(16));
+        ui.painter().rect_filled(
+            rect.expand(CHART_GAP),
+            trellis_egui::look::RADIUS_SMALL,
+            palette.veil(CHART_LEGEND_VEIL),
+        );
     }
     let key_rect =
         Rect::from_min_size(Pos2::new(rect.left(), rect.center().y - CHART_KEY / 2.0), Vec2::splat(CHART_KEY));
@@ -115,8 +120,8 @@ fn paint_key(
             let style_index = scene.styles.get(index).map_or(index, crate::scene::Entry::style_index);
             (
                 palette.text_muted,
-                trellis_egui::look::ChartColors::marker(style_index),
-                trellis_egui::look::ChartColors::dash(style_index),
+                trellis_egui::look::ChartColours::marker(style_index),
+                trellis_egui::look::ChartColours::dash(style_index),
             )
         }
     };

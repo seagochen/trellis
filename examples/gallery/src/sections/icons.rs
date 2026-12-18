@@ -19,7 +19,7 @@ fn states(palette: &Palette) -> [(&'static str, Option<Color32>, Color32); 3] {
     [
         ("rest", None, palette.text_muted),
         ("hover", Some(palette.muted), palette.text),
-        ("disabled", None, tokens::mix(palette.text_muted, palette.surface, 0.5)),
+        ("disabled", None, tokens::mix(palette.text_muted, palette.surface, tokens::MIX_FAINT)),
     ]
 }
 

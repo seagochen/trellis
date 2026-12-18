@@ -86,7 +86,7 @@ fn tabs(ui: &mut Ui, state: &mut State) {
             let tab = EditorTab {
                 name,
                 icon: Icon::FileCode.into(),
-                tint: palette.accent,
+                tint: palette.accent_ink,
                 selected,
                 pane_chosen: true,
                 dirty,
@@ -196,7 +196,8 @@ fn menu(ui: &mut Ui, state: &mut State) {
 fn bars(ui: &mut Ui) {
     let palette = Palette::of(ui);
     ui.horizontal(|ui| {
-        layout::framed(ui, layout::outlined_frame(palette.surface, palette.border), |ui| {
+        let frame = layout::outlined_frame(ui, palette.surface, palette.border);
+        layout::framed(ui, frame, |ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
             ui.vertical(|ui| {
                 nav::activity_item(ui, Icon::Files, "Explorer", true, None);
@@ -207,7 +208,8 @@ fn bars(ui: &mut Ui) {
         });
         ui.add_space(tokens::SPACE_XL);
         ui.vertical(|ui| {
-            layout::framed(ui, layout::outlined_frame(palette.surface, palette.border), |ui| {
+            let frame = layout::outlined_frame(ui, palette.surface, palette.border);
+            layout::framed(ui, frame, |ui| {
                 ui.horizontal(|ui| {
                     nav::status_item(ui, Some(Icon::Branch.into()), "main", StatusEmphasis::Plain);
                     nav::status_item(ui, Some(Icon::Error.into()), "0", StatusEmphasis::Plain);
@@ -218,7 +220,8 @@ fn bars(ui: &mut Ui) {
             });
             caption(ui, "Plain, and Accent (the remote indicator).");
             ui.add_space(tokens::SPACE_S);
-            layout::framed(ui, layout::outlined_frame(palette.accent, palette.accent), |ui| {
+            let frame = layout::outlined_frame(ui, palette.accent, palette.accent);
+            layout::framed(ui, frame, |ui| {
                 ui.horizontal(|ui| {
                     nav::status_item(ui, Some(Icon::Debug.into()), "Debugging", StatusEmphasis::OnAccent);
                     nav::status_item(ui, None, "Paused on breakpoint", StatusEmphasis::OnAccent);

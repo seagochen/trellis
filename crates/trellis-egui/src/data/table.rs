@@ -15,7 +15,7 @@ use egui::{Align2, FontId, ImageSource, Rect, Sense, Ui, Vec2};
 use crate::icons;
 use crate::look::{
     BODY_SIZE, ICON_SIZE, LABEL_SIZE, MENU_MIN_WIDTH, POPUP_MARGIN, Palette, ROW_HEIGHT, SPACE_S, SPACE_XS, SPACE_XXS,
-    TABLE_COLUMN_MAX_WIDTH, TABLE_COLUMN_MIN_WIDTH, TABLE_NUMBER_WIDTH,
+    TABLE_COLUMN_MAX_WIDTH, TABLE_COLUMN_MIN_WIDTH, TABLE_NUMBER_WIDTH, VEIL_STRIPE,
 };
 
 /// Where a table's cells come from.
@@ -346,7 +346,7 @@ fn row_ui(
     let fill = match model.row_mark(row) {
         RowMark::Added => Some(grid.palette.success_soft),
         RowMark::Removed => Some(grid.palette.danger_soft),
-        RowMark::Same if shown % 2 == 1 => Some(grid.palette.veil(STRIPE_ALPHA)),
+        RowMark::Same if shown % 2 == 1 => Some(grid.palette.veil(VEIL_STRIPE)),
         RowMark::Same => None,
     };
     if let Some(fill) = fill {
@@ -381,9 +381,6 @@ fn row_ui(
         }
     }
 }
-
-/// The veil over every other row.
-const STRIPE_ALPHA: u8 = 0x0A;
 
 /// The keys over what editing offers, taken before the field sees them: ↓, ↑ and Tab.
 fn offered_keys(ui: &Ui, offered: usize) -> (bool, bool, bool) {
@@ -535,7 +532,7 @@ fn cell_ui(
     }
     if state.selected == Some((row, column)) {
         painter.rect_filled(rect, 0.0, palette.accent_soft);
-        painter.rect_stroke(rect, 0.0, palette.line(palette.accent), egui::StrokeKind::Inside);
+        painter.rect_stroke(rect, 0.0, palette.line(palette.accent_ink), egui::StrokeKind::Inside);
     }
     let null = model.is_null(row, column);
     let text = if null { NULL.to_string() } else { one_line(model.cell(row, column)) };

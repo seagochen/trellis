@@ -16,10 +16,10 @@ pub(crate) use recall::{Recall, Stats};
 use trellis_egui::look::chart::CHART_BAND_FILL;
 
 use crate::frame::Frame;
-use crate::scene::{Axis, Hover, Key, Mark, Scene, Span, Table, Tag};
+use crate::scene::{At, Axis, Hover, Key, Mark, Scene, Span, Table, Tag};
 use crate::semantic::Levels;
 use crate::spec::{ChartError, Kind, Mapping, Spec};
-use crate::words::word;
+use crate::stats::Extent;
 
 /// What `spec` draws of `frame`, or why it cannot be drawn.
 pub(crate) fn build(frame: &Frame, spec: &Spec) -> Result<Scene, ChartError> {
@@ -37,7 +37,8 @@ pub(crate) fn build_with(frame: &Frame, spec: &Spec, stats: Stats<'_>) -> Result
         Kind::Hist => distribution::hist(frame, spec)?,
         Kind::Kde => distribution::kde(frame, spec)?,
         Kind::Ecdf => distribution::ecdf(frame, spec)?,
-        Kind::Bar | Kind::Count => bar::build(frame, spec, stats)?,
+        Kind::Bar => bar::bars(frame, spec, stats)?,
+        Kind::Count => bar::counts(frame, spec)?,
         Kind::Box | Kind::Violin => boxplot::build(frame, spec, stats)?,
         Kind::Heatmap => heatmap::build(frame, spec)?,
         Kind::Reg => reg::build(frame, spec)?,
@@ -45,7 +46,7 @@ pub(crate) fn build_with(frame: &Frame, spec: &Spec, stats: Stats<'_>) -> Result
     if scene.marks.is_empty() {
         return Err(ChartError::NoData);
     }
-    Ok(with_extents(scene, spec.follow_span()))
+    Ok(with_extents(scene, spec.options.follow_span()))
 }
 
 /// How many scenes were built on this thread, and how many of them in full, for tests that
@@ -99,6 +100,7 @@ pub(crate) fn empty(spec: &Spec, hues: &Levels, key: Key) -> Scene {
         hue_column: spec.column(Mapping::Hue).map(str::to_owned),
         style_column: spec.column(Mapping::Style).map(str::to_owned),
         follow: None,
+        version: 0,
     }
 }
 
@@ -168,29 +170,19 @@ pub(crate) fn grouped(
     groups
 }
 
-/// The words a statistic's axis title takes.
-pub(crate) fn stat_title(id: &str) -> String {
-    word(id)
-}
-
 /// `scene` with its numeric axes' extents read off its marks (every series', hidden or not, so
 /// hiding one does not move the axes); following the newest `follow` of x, its view too.
 fn with_extents(mut scene: Scene, follow: Option<f64>) -> Scene {
-    let mut x = Extent::default();
-    let mut y = Extent::default();
+    let (mut x, mut y) = (Extent::default(), Extent::default());
     for mark in &scene.marks {
-        extent_of(mark, &mut x, &mut y);
+        mark.reach(None, &mut x, &mut y);
     }
-    // Points are padded off the plot's edges, so none sits half cut on the frame.
-    if matches!(scene.kind, Kind::Scatter | Kind::Reg) {
-        x.pad(POINT_MARGIN);
-        y.pad(POINT_MARGIN);
-    }
+    let padded = |extent: Extent| padded(scene.kind, extent.range());
     if scene.x.is_continuous() {
-        scene.x = x.axis();
+        scene.x = axis(padded(x));
     }
     if scene.y.is_continuous() {
-        scene.y = y.axis();
+        scene.y = axis(padded(y));
     }
     if let (Some(span), Axis::Continuous { high, .. }) = (follow, &scene.x) {
         scene.follow = Some(followed(&scene, (*high - span, *high)));
@@ -201,34 +193,14 @@ fn with_extents(mut scene: Scene, follow: Option<f64>) -> Scene {
 /// A following view of `scene`: x's `window`, and y's extent over the marks in it (all of y's
 /// when none is, or when y is categorical).
 fn followed(scene: &Scene, window: (f64, f64)) -> ((f64, f64), (f64, f64)) {
-    let mut y = Extent::default();
-    let inside = |x: f64| x >= window.0 && x <= window.1;
+    let (mut x, mut y) = (Extent::default(), Extent::default());
     for mark in &scene.marks {
-        match mark {
-            Mark::Point { at, .. } if inside(at[0]) => y.add(at[1]),
-            Mark::Path { points, .. } => points.iter().filter(|at| inside(at[0])).for_each(|at| y.add(at[1])),
-            Mark::Area { x, low, high, .. } => {
-                for ((x, low), high) in x.iter().zip(low).zip(high) {
-                    if inside(*x) {
-                        y.add(*low);
-                        y.add(*high);
-                    }
-                }
-            }
-            Mark::Bar { span: Span::Edges(left, right), base, tip, .. } if *right >= window.0 && *left <= window.1 => {
-                y.add(*base);
-                y.add(*tip);
-            }
-            _ => {}
-        }
+        mark.reach(Some(window), &mut x, &mut y);
     }
-    if matches!(scene.kind, Kind::Scatter | Kind::Reg) {
-        y.pad(POINT_MARGIN);
-    }
-    let y = match (y.low <= y.high, &scene.y) {
-        (true, _) => (y.low, y.high),
-        (false, Axis::Continuous { low, high }) => (*low, *high),
-        (false, Axis::Categorical(_)) => (0.0, 1.0),
+    let y = match (padded(scene.kind, y.range()), &scene.y) {
+        (Some(range), _) => range,
+        (None, Axis::Continuous { low, high }) => (*low, *high),
+        (None, Axis::Categorical(_)) => (0.0, 1.0),
     };
     (window, y)
 }
@@ -236,88 +208,67 @@ fn followed(scene: &Scene, window: (f64, f64)) -> ((f64, f64), (f64, f64)) {
 /// The share of their spread points' axes reach past the data each way.
 const POINT_MARGIN: f64 = 0.03;
 
-/// The least and greatest finite values seen.
-#[derive(Clone, Copy, Debug)]
-struct Extent {
-    low: f64,
-    high: f64,
+/// `range` as a chart of `kind` shows it: points are padded off the plot's edges, so none sits
+/// half cut on the frame.
+fn padded(kind: Kind, range: Option<(f64, f64)>) -> Option<(f64, f64)> {
+    let (low, high) = range?;
+    let reach = (high - low) * POINT_MARGIN;
+    Some(if matches!(kind, Kind::Scatter | Kind::Reg) && reach.is_finite() && reach > 0.0 {
+        (low - reach, high + reach)
+    } else {
+        (low, high)
+    })
 }
 
-impl Default for Extent {
-    fn default() -> Extent {
-        Extent { low: f64::INFINITY, high: f64::NEG_INFINITY }
-    }
+/// A numeric axis over `range`; 0 to 1 when there is none.
+fn axis(range: Option<(f64, f64)>) -> Axis {
+    let (low, high) = range.unwrap_or((0.0, 1.0));
+    Axis::Continuous { low, high }
 }
 
-impl Extent {
-    fn add(&mut self, value: f64) {
-        if value.is_finite() {
-            self.low = self.low.min(value);
-            self.high = self.high.max(value);
-        }
-    }
-
-    /// Widen both ends by `share` of the spread.
-    fn pad(&mut self, share: f64) {
-        let reach = (self.high - self.low) * share;
-        if reach.is_finite() && reach > 0.0 {
-            self.low -= reach;
-            self.high += reach;
-        }
-    }
-
-    fn add_all(&mut self, values: &[f64]) {
-        values.iter().for_each(|value| self.add(*value));
-    }
-
-    fn axis(self) -> Axis {
-        if self.low <= self.high {
-            Axis::Continuous { low: self.low, high: self.high }
-        } else {
-            Axis::Continuous { low: 0.0, high: 1.0 }
-        }
-    }
-}
-
-/// Add what `mark` reaches along each axis to `x` and `y`.
-fn extent_of(mark: &Mark, x: &mut Extent, y: &mut Extent) {
-    match mark {
-        Mark::Point { at, .. } => {
-            x.add(at[0]);
-            y.add(at[1]);
-        }
-        Mark::Path { points, .. } => points.iter().for_each(|at| {
-            x.add(at[0]);
-            y.add(at[1]);
-        }),
-        Mark::Area { x: along, low, high, .. } => {
-            x.add_all(along);
-            y.add_all(low);
-            y.add_all(high);
-        }
-        Mark::Bar { span, base, tip, .. } => {
-            if let Span::Edges(left, right) = span {
-                x.add(*left);
-                x.add(*right);
+impl Mark {
+    /// Add what it reaches along each axis to `x` and `y`; with `window`, only its parts whose
+    /// x lies in that window (a following view's).
+    fn reach(&self, window: Option<(f64, f64)>, x: &mut Extent, y: &mut Extent) {
+        let inside = |at: f64| window.is_none_or(|(low, high)| at >= low && at <= high);
+        match self {
+            Mark::Point { at, .. } => reach_points(std::slice::from_ref(at), inside, x, y),
+            Mark::Path { points, .. } => reach_points(points, inside, x, y),
+            Mark::Area { x: along, low, high, .. } => {
+                for ((at, low), high) in along.iter().zip(low).zip(high).filter(|((at, _), _)| inside(**at)) {
+                    x.add(*at);
+                    y.add_all(&[*low, *high]);
+                }
             }
-            y.add(*base);
-            y.add(*tip);
+            Mark::Bar { span: Span::Edges(left, right), base, tip, .. } => {
+                if window.is_none_or(|(low, high)| *right >= low && *left <= high) {
+                    x.add_all(&[*left, *right]);
+                    y.add_all(&[*base, *tip]);
+                }
+            }
+            // Marks in a category's slot: y only (a categorical x does not follow).
+            Mark::Bar { span: Span::Slot { centre, .. }, base, tip, .. } if inside(*centre) => {
+                y.add_all(&[*base, *tip])
+            }
+            Mark::ErrorBar { x: centre, low, high } if inside(*centre) => y.add_all(&[*low, *high]),
+            Mark::Box { centre, stats, .. } if inside(*centre) => {
+                y.add_all(&[stats.whisker_low, stats.whisker_high]);
+                y.add_all(&stats.outliers);
+            }
+            Mark::Violin { centre, support, inner, .. } if inside(*centre) => {
+                y.add_all(support);
+                y.add_all(&[inner.whisker_low, inner.whisker_high]);
+            }
+            Mark::Bar { .. } | Mark::ErrorBar { .. } | Mark::Box { .. } | Mark::Violin { .. } | Mark::Cell { .. } => {}
         }
-        Mark::ErrorBar { low, high, .. } => {
-            y.add(*low);
-            y.add(*high);
-        }
-        Mark::Box { stats, .. } => {
-            y.add(stats.whisker_low);
-            y.add(stats.whisker_high);
-            y.add_all(&stats.outliers);
-        }
-        Mark::Violin { support, inner, .. } => {
-            y.add_all(support);
-            y.add(inner.whisker_low);
-            y.add(inner.whisker_high);
-        }
-        Mark::Cell { .. } => {}
+    }
+}
+
+/// Add the `points` whose x is `inside` to `x` and `y`.
+fn reach_points(points: &[At], inside: impl Fn(f64) -> bool, x: &mut Extent, y: &mut Extent) {
+    for at in points.iter().filter(|at| inside(at[0])) {
+        x.add(at[0]);
+        y.add(at[1]);
     }
 }
 

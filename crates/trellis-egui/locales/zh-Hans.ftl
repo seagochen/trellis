@@ -43,7 +43,7 @@ trellis-view-zoom-in = 放大
 trellis-view-actual-size = 实际像素（100%）
 trellis-view-fit = 适合窗口
 trellis-view-navigator = 导航器
-# The live view's status and figures (#10).
+# The live view's status and figures.
 trellis-live-waiting = 等待画面
 trellis-live-connecting = 正在连接…
 trellis-live-playing = 正在播放
@@ -80,8 +80,10 @@ trellis-chart-probability = 概率
 trellis-chart-proportion = 比例
 trellis-chart-bin-start = 区间起点
 trellis-chart-bin-end = 区间终点
-trellis-chart-low = 下限
-trellis-chart-high = 上限
+trellis-chart-interval-low = { $interval }下限
+trellis-chart-interval-high = { $interval }上限
+trellis-chart-pair = { $first } · { $second }
+trellis-chart-at = { $axis } { $value }
 trellis-chart-n = 数值个数
 trellis-chart-ci = { $level }% 区间
 trellis-chart-sd = ± { $scale } 个标准差

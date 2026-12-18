@@ -1,8 +1,6 @@
-#![allow(clippy::unwrap_used, clippy::expect_used, reason = "tests")]
-
 use super::*;
-use crate::look::LINE_WIDTH_HIGH;
-use crate::testing::{click, frame_ctx, key, pointer, themed, with_icons};
+use crate::look::{LINE_WIDTH_HIGH, PRESS_WIDTH_HIGH};
+use crate::testing::{click, frame_ctx, icon, key, pointer, themed, with_icons};
 use egui::{Event, Key, Pos2, Shape};
 
 struct Painted {
@@ -12,19 +10,16 @@ struct Painted {
 }
 
 fn button_frame(shapes: &[egui::epaint::ClippedShape], rect: Rect) -> (Color32, Stroke) {
-    fn find(shape: &Shape, rect: Rect) -> Option<(Color32, Stroke)> {
-        match shape {
-            Shape::Rect(shape)
-                if (shape.rect.width() - rect.width()).abs() < 4.0
-                    && (shape.rect.height() - rect.height()).abs() < 4.0 =>
-            {
-                Some((shape.fill, shape.stroke))
-            }
-            Shape::Vec(shapes) => shapes.iter().find_map(|shape| find(shape, rect)),
+    let same_size = |shape: &egui::epaint::RectShape| {
+        (shape.rect.width() - rect.width()).abs() < 4.0 && (shape.rect.height() - rect.height()).abs() < 4.0
+    };
+    crate::testing::shapes(shapes)
+        .into_iter()
+        .find_map(|shape| match shape {
+            Shape::Rect(shape) if same_size(shape) => Some((shape.fill, shape.stroke)),
             _ => None,
-        }
-    }
-    shapes.iter().find_map(|shape| find(&shape.shape, rect)).expect("native button has a painted frame")
+        })
+        .expect("native button has a painted frame")
 }
 
 fn frame(ctx: &egui::Context, variant: ButtonVariant, enabled: bool, events: Vec<Event>) -> Painted {
@@ -34,16 +29,16 @@ fn frame(ctx: &egui::Context, variant: ButtonVariant, enabled: bool, events: Vec
         response = Some(ui.add_enabled_ui(enabled, |ui| button(ui, "Action", variant)).inner);
         assert_eq!(ui.visuals().widgets.inactive.weak_bg_fill, before, "a component must not restyle the next");
     });
-    let response = response.unwrap();
+    let response = response.expect("the button is drawn in the frame");
     let (fill, stroke) = button_frame(&output.shapes, response.rect);
     Painted { response, fill, stroke }
 }
 
 #[test]
 fn every_variant_answers_hover_press_and_disabled_in_both_themes() {
-    for theme in crate::testing::variants() {
+    for theme in crate::look::Theme::ALL {
         for variant in ButtonVariant::ALL {
-            let ctx = theme.ctx();
+            let ctx = crate::testing::in_theme(theme);
             frame(&ctx, variant, true, Vec::new());
             let resting = frame(&ctx, variant, true, Vec::new());
             assert!((resting.response.rect.height() - CONTROL_HEIGHT).abs() < 0.5, "the look's height");
@@ -54,6 +49,12 @@ fn every_variant_answers_hover_press_and_disabled_in_both_themes() {
             frame(&ctx, variant, true, vec![pointer(pos, true)]);
             let pressed = frame(&ctx, variant, true, Vec::new());
             assert_ne!(hovered.fill, pressed.fill, "press differs from hover");
+            if theme.palette().is_high_contrast() {
+                for (state, painted) in [("resting", &resting), ("hovered", &hovered)] {
+                    assert!(painted.stroke.width >= LINE_WIDTH_HIGH, "{state} {variant:?}: the bold edge");
+                }
+                assert_eq!(pressed.stroke.width, PRESS_WIDTH_HIGH, "pressed {variant:?}: bolder still");
+            }
             assert!(frame(&ctx, variant, true, vec![pointer(pos, false)]).response.clicked());
             frame(&ctx, variant, false, Vec::new());
             let disabled = frame(&ctx, variant, false, Vec::new());
@@ -103,7 +104,7 @@ fn a_compact_button_is_a_row_high_and_goes_whole_to_the_next_line() {
         });
     });
     output.textures_delta.clear();
-    let (first, button) = rects.unwrap();
+    let (first, button) = rects.expect("the row is drawn in the frame");
     assert!((button.rect.height() - ROW_HEIGHT).abs() < 0.5);
     assert!(button.rect.top() >= first.bottom(), "{first:?} {:?}", button.rect);
     assert!(!button.enabled());
@@ -113,9 +114,9 @@ fn a_compact_button_is_a_row_high_and_goes_whole_to_the_next_line() {
 /// clicked only while enabled, whole on the next line of a wrapped row.
 #[test]
 fn a_compact_icon_text_button_is_a_row_high_paints_its_icon_and_answers_only_when_enabled() {
-    for theme in crate::testing::variants() {
+    for theme in crate::look::Theme::ALL {
         for enabled in [true, false] {
-            let ctx = theme.ctx();
+            let ctx = crate::testing::in_theme(theme);
             with_icons(&ctx);
             let shown = std::cell::Cell::new((Rect::NOTHING, Rect::NOTHING, false));
             let run = |events: Vec<Event>| {
@@ -148,10 +149,9 @@ fn a_compact_icon_text_button_is_a_row_high_paints_its_icon_and_answers_only_whe
 /// while disabled.
 #[test]
 fn icon_actions_have_the_look_s_size_a_name_and_answer_clicks_only_when_enabled() {
-    let icon = || egui::ImageSource::Texture(egui::load::SizedTexture::new(egui::TextureId::default(), [16.0, 16.0]));
-    for theme in crate::testing::variants() {
+    for theme in crate::look::Theme::ALL {
         for enabled in [true, false] {
-            let ctx = theme.ctx();
+            let ctx = crate::testing::in_theme(theme);
             let shown = std::cell::Cell::new((Rect::NOTHING, Rect::NOTHING, Rect::NOTHING));
             let run = |events: Vec<Event>| {
                 let mut clicked = (false, false, false);
@@ -206,9 +206,9 @@ fn a_dismiss_button_is_small_and_says_what_it_does() {
 /// its icon drawn inside it.
 #[test]
 fn a_more_action_is_an_action_s_size_and_answers_clicks_only_when_enabled() {
-    for theme in crate::testing::variants() {
+    for theme in crate::look::Theme::ALL {
         for enabled in [true, false] {
-            let ctx = theme.ctx();
+            let ctx = crate::testing::in_theme(theme);
             with_icons(&ctx);
             let shown = std::cell::Cell::new(Rect::NOTHING);
             let run = |events: Vec<Event>| {

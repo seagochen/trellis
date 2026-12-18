@@ -60,6 +60,47 @@ pub fn finite(values: &[f64]) -> Vec<f64> {
     values.iter().copied().filter(|value| value.is_finite()).collect()
 }
 
+/// The least and greatest finite values seen, gathered one at a time: the one owner of a
+/// chart's extents (an axis's, a colour scale's, a density's support).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Extent {
+    low: f64,
+    high: f64,
+}
+
+impl Default for Extent {
+    fn default() -> Extent {
+        Extent { low: f64::INFINITY, high: f64::NEG_INFINITY }
+    }
+}
+
+impl Extent {
+    /// Take `value` in, when finite.
+    pub fn add(&mut self, value: f64) {
+        if value.is_finite() {
+            self.low = self.low.min(value);
+            self.high = self.high.max(value);
+        }
+    }
+
+    /// Take each of `values` in.
+    pub fn add_all(&mut self, values: &[f64]) {
+        values.iter().for_each(|value| self.add(*value));
+    }
+
+    /// The least and greatest value taken in; `None` when none was finite.
+    pub fn range(self) -> Option<(f64, f64)> {
+        (self.low <= self.high).then_some((self.low, self.high))
+    }
+}
+
+/// The least and greatest finite values of `values`; `None` when none is finite.
+pub(crate) fn extent(values: &[f64]) -> Option<(f64, f64)> {
+    let mut extent = Extent::default();
+    extent.add_all(values);
+    extent.range()
+}
+
 /// The finite values, sorted ascending.
 pub fn sorted_finite(values: &[f64]) -> Vec<f64> {
     let mut values = finite(values);
@@ -118,13 +159,21 @@ mod tests {
     use super::*;
 
     // Reference: numpy.percentile(A, [0, 10, 33.3, 90, 100]), numpy 2.5.
+    /// The extent leaves out what is not finite; none finite, none at all.
+    #[test]
+    fn extents_take_finite_values() {
+        assert_eq!(extent(&[3.0, f64::NAN, -1.0, f64::INFINITY, 2.0]), Some((-1.0, 3.0)));
+        assert_eq!(extent(&[f64::NAN, f64::NEG_INFINITY]), None);
+        assert_eq!(extent(&[]), None);
+    }
+
     #[test]
     fn quantiles_match_numpy_linear() {
         let a = sorted_finite(&crate::stats::tests_data::A);
         for (q, want) in
             [(0.0, 5.271), (0.10, 6.2226), (0.333, 8.305141999999998), (0.90, 13.920300000000001), (1.0, 16.603)]
         {
-            let got = quantile(&a, q).unwrap();
+            let got = quantile(&a, q).expect("a is not empty and q is in [0, 1]");
             assert!((got - want).abs() < 1e-12, "q {q}: {got} vs {want}");
         }
         assert_eq!(quantile(&[], 0.5), None);

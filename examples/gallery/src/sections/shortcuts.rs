@@ -73,7 +73,7 @@ pub fn show(ui: &mut Ui, state: &mut State) {
     });
     group(ui, "Shortcut sheet", |ui| {
         if controls::secondary_button(ui, "Show the shortcut sheet").clicked() {
-            shortcuts::show_sheet(true);
+            shortcuts::set_sheet_open(true);
         }
     });
     let groups: Vec<&Group> = GROUPS.iter().collect();

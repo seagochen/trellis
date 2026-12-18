@@ -1,5 +1,3 @@
-#![allow(clippy::unwrap_used, clippy::expect_used, reason = "tests")]
-
 //! The layout parts: a page's fixed heading over a bounded body, overlays that keep to their
 //! picture, grids, boards, foldable cards and panels whose edge is dragged, in both themes.
 
@@ -95,8 +93,8 @@ fn fill_receives_the_complete_remaining_rectangle() {
 /// A page's heading with actions gives back what they gave, the actions at the right.
 #[test]
 fn a_heading_s_actions_sit_at_its_right() {
-    for theme in crate::testing::variants() {
-        let ctx = theme.ctx();
+    for theme in crate::look::Theme::ALL {
+        let ctx = crate::testing::in_theme(theme);
         let mut action = Rect::NOTHING;
         frame_ctx(&ctx, Vec::new(), |ui| {
             action = page_header_with(ui, "Overview", "What the project holds", |ui| ui.button("New").rect);
@@ -145,8 +143,8 @@ fn badges_sit_in_their_corner_and_stay_within_the_picture() {
 #[test]
 fn an_icon_badge_makes_room_for_its_icon() {
     let picture = Rect::from_min_size(Pos2::new(20.0, 20.0), Vec2::new(180.0, 135.0));
-    for theme in crate::testing::variants() {
-        let ctx = theme.ctx();
+    for theme in crate::look::Theme::ALL {
+        let ctx = crate::testing::in_theme(theme);
         let (mut plain, mut with_icon) = (Rect::NOTHING, Rect::NOTHING);
         let output = frame_ctx(&ctx, Vec::new(), |ui| {
             plain = overlay_badge(ui, picture, OverlayCorner::TopRight, "Pro", Tone::Info);
@@ -237,9 +235,9 @@ fn more_below_is_what_the_scroll_area_does_not_show() {
 /// over the muted fill, the look's height.
 #[test]
 fn a_progress_track_is_the_look_s_height_and_colours() {
-    for theme in crate::testing::variants() {
+    for theme in crate::look::Theme::ALL {
         let palette = theme.palette();
-        let ctx = theme.ctx();
+        let ctx = crate::testing::in_theme(theme);
         let mut track = Rect::NOTHING;
         let output = frame_ctx(&ctx, Vec::new(), |ui| {
             ui.set_width(200.0);
@@ -283,9 +281,9 @@ fn a_board_shows_its_columns() {
 /// choosable; an option card is disabled the same way.
 #[test]
 fn foldable_and_choice_cards_answer_clicks() {
-    for theme in crate::testing::variants() {
+    for theme in crate::look::Theme::ALL {
         let dark = theme.dark;
-        let ctx = theme.ctx();
+        let ctx = crate::testing::in_theme(theme);
         let mut shown = false;
         let draw = |ui: &mut egui::Ui, shown: &mut bool, clicked: &mut (bool, bool)| {
             collapsible_card(ui, "card", "Advanced", "3 set", |ui| {
@@ -390,9 +388,9 @@ fn splitters_start_in_range_and_edges_report_their_drag() {
 #[test]
 fn an_inset_gives_room_from_the_look_and_paints_nothing() {
     use crate::look::{COMPACT_MARGIN, STRIP_MARGIN};
-    for theme in crate::testing::variants() {
+    for theme in crate::look::Theme::ALL {
         let dark = theme.dark;
-        let ctx = theme.ctx();
+        let ctx = crate::testing::in_theme(theme);
         let mut inner = Rect::NOTHING;
         let mut outer = Rect::NOTHING;
         let output = frame_ctx(&ctx, Vec::new(), |ui| {
@@ -409,6 +407,22 @@ fn an_inset_gives_room_from_the_look_and_paints_nothing() {
     assert_eq!(frame.inner_margin, STRIP_MARGIN);
     assert_eq!(frame.fill, Color32::TRANSPARENT);
     assert_eq!(frame.stroke, egui::Stroke::NONE);
+}
+
+#[test]
+fn an_outlined_frame_has_the_look_s_line_in_every_theme() {
+    for theme in crate::look::Theme::ALL {
+        let ctx = crate::testing::in_theme(theme);
+        let mut frame = None;
+        frame_ctx(&ctx, Vec::new(), |ui| {
+            let palette = Palette::of(ui);
+            frame = Some(outlined_frame(ui, palette.surface, palette.border));
+        });
+        let palette = Palette::of_ctx(&ctx);
+        let frame = frame.expect("the frame was made");
+        assert_eq!(frame.stroke, palette.line(palette.border), "{theme:?}");
+        assert_eq!(frame.fill, palette.surface, "{theme:?}");
+    }
 }
 
 /// One frame of a collapsing section, `enabled` or not: its header's rect, whether its body
@@ -428,10 +442,10 @@ fn collapsing_frame(ctx: &Context, enabled: bool, events: Vec<Event>) -> (Rect, 
 /// disabled, never egui's filled triangle; a click on its header opens it.
 #[test]
 fn a_collapsing_section_shows_the_chevron_and_opens_on_a_click() {
-    for theme in crate::testing::variants() {
+    for theme in crate::look::Theme::ALL {
         let dark = theme.dark;
         for enabled in [true, false] {
-            let ctx = theme.ctx();
+            let ctx = crate::testing::in_theme(theme);
             crate::testing::with_icons(&ctx);
             collapsing_frame(&ctx, enabled, Vec::new());
             let (header, opened, output) = collapsing_frame(&ctx, enabled, Vec::new());

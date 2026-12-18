@@ -20,12 +20,13 @@ impl<'a> ChartTable<'a> {
     pub fn of(scene: &'a Scene, shown: &Shown) -> ChartTable<'a> {
         let rows: Vec<&[String]> =
             scene.table.rows.iter().filter(|(tag, _)| shown.tag(*tag)).map(|(_, cells)| cells.as_slice()).collect();
-        // Which series are shown is all that changes the rows of one scene.
+        // The scene's version tells its computations apart (new data, a new spec, statistics
+        // completed); within one, which series are shown is all that changes the rows.
         let version = shown
             .hues
             .iter()
             .chain(&shown.styles)
-            .fold(rows.len() as u64, |hash, shown| hash.wrapping_mul(31).wrapping_add(u64::from(*shown)));
+            .fold(scene.version, |hash, shown| hash.wrapping_mul(31).wrapping_add(u64::from(*shown)));
         ChartTable { titles: &scene.table.titles, rows, version }
     }
 }

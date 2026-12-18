@@ -20,10 +20,11 @@ use egui::{Color32, Pos2, Rect, Sense, Ui, Vec2, ViewportCommand};
 
 use crate::icons::Icon;
 use crate::look::{
-    ACTION_SIZE, COMMAND_CENTRE_MAX_WIDTH, COMMAND_CENTRE_MIN_WIDTH, CONTROL_HEIGHT, ICON_SIZE, Palette, SPACE_M,
-    SPACE_S, TITLE_BAR_HEIGHT, WINDOW_CLOSE_HOVER as CLOSE_HOVER, WINDOW_CLOSE_INK,
+    ACTION_SIZE, COMMAND_CENTRE_MAX_WIDTH, COMMAND_CENTRE_MIN_WIDTH, COMMAND_CENTRE_SHARE, CONTROL_HEIGHT, ICON_SIZE,
+    Palette, SPACE_M, SPACE_S, TITLE_BAR_HEIGHT, WINDOW_BUTTON_WIDTH, WINDOW_CLOSE_HOVER as CLOSE_HOVER,
+    WINDOW_CLOSE_INK, WINDOW_MAC_BUTTONS,
 };
-use crate::window::{behind_dialog, maximized, resize_from_edges};
+use crate::window::{behind_dialog, maximized, resize_from_edges, set_bar, set_space};
 
 /// Whether the program's bar is the window's title bar: everywhere but macOS, which keeps
 /// its own over it.
@@ -32,12 +33,6 @@ pub const CUSTOM: bool = cfg!(not(target_os = "macos"));
 /// Whether the window keeps the system's frame, which asks where the caption is
 /// (`trellis_winframe`): on Windows.
 pub const SYSTEM_FRAME: bool = cfg!(windows);
-
-/// The room macOS's three buttons take at the bar's left end.
-pub const MAC_BUTTONS: f32 = 72.0;
-
-/// A window button's width.
-pub const BUTTON_WIDTH: f32 = 44.0;
 
 /// Which system's way the bar follows. The public functions follow this computer's
 /// ([`Platform::current`]); each way is a value, so that the tests check all three on any
@@ -115,7 +110,7 @@ pub fn leading(ui: &mut Ui) {
 /// [`leading`] the way `platform` needs it.
 fn leading_on(platform: Platform, ui: &mut Ui) {
     if !platform.custom() {
-        ui.add_space(MAC_BUTTONS);
+        ui.add_space(WINDOW_MAC_BUTTONS);
     }
 }
 
@@ -127,6 +122,33 @@ enum Button {
     Close,
 }
 
+impl Button {
+    /// The buttons right to left, as a right-to-left layout places them.
+    const ALL: [Button; 3] = [Button::Close, Button::Maximize, Button::Minimize];
+
+    /// Its icon, its label's message id and the command a click sends, the window `maximized`
+    /// or not.
+    fn spec(self, maximized: bool) -> (Icon, &'static str, ViewportCommand) {
+        match self {
+            Button::Minimize => (Icon::Minimize, "trellis-window-minimize", ViewportCommand::Minimized(true)),
+            Button::Maximize if maximized => {
+                (Icon::Restore, "trellis-window-restore", ViewportCommand::Maximized(false))
+            }
+            Button::Maximize => (Icon::Maximize, "trellis-window-maximize", ViewportCommand::Maximized(true)),
+            Button::Close => (Icon::Close, "trellis-window-close", ViewportCommand::Close),
+        }
+    }
+
+    /// Its fill and its icon's ink, `hovered` or not.
+    fn colours(self, hovered: bool, palette: &Palette) -> (Color32, Color32) {
+        match self {
+            Button::Close if hovered => (CLOSE_HOVER, WINDOW_CLOSE_INK),
+            _ if hovered => (palette.muted, palette.text),
+            _ => (Color32::TRANSPARENT, palette.text),
+        }
+    }
+}
+
 /// The pointer over `rect` read past a dialog in front: (hovered, clicked).
 fn raw_pointer(ui: &Ui, rect: Rect) -> (bool, bool) {
     ui.input(|input| {
@@ -134,6 +156,15 @@ fn raw_pointer(ui: &Ui, rect: Rect) -> (bool, bool) {
         let inside = |position: Option<Pos2>| position.is_some_and(|position| rect.contains(position));
         (inside(pointer.hover_pos()), pointer.primary_clicked() && inside(pointer.interact_pos()))
     })
+}
+
+/// Whether the pointer is over `button` (its `response`) and whether it clicked it, read past a
+/// dialog in front when `blocked`.
+fn hit(platform: Platform, ui: &Ui, button: Button, response: &egui::Response, blocked: bool) -> (bool, bool) {
+    let (raw_hovered, raw_clicked) = if blocked { raw_pointer(ui, response.rect) } else { (false, false) };
+    // The system has the pointer over maximize (for its snap layouts): its highlight comes from there.
+    let snap = button == Button::Maximize && platform.system_frame() && trellis_winframe::maximize_hovered();
+    (response.hovered() || raw_hovered || snap, response.clicked() || raw_clicked)
 }
 
 /// Close, maximize (restore) and minimize, right to left in a right-to-left layout, when
@@ -153,52 +184,29 @@ fn buttons_on(platform: Platform, ui: &mut Ui) -> Rect {
     let blocked = behind_dialog(ui);
     let is_maximized = maximized(ui.ctx());
     let mut maximize = Rect::NOTHING;
-    for button in [Button::Close, Button::Maximize, Button::Minimize] {
-        let (rect, response) = ui.allocate_exact_size(Vec2::new(BUTTON_WIDTH, height), Sense::click());
-        let colours = Palette::of(ui);
-        let (raw_hovered, raw_clicked) = if blocked { raw_pointer(ui, rect) } else { (false, false) };
-        let mut hovered = response.hovered() || raw_hovered;
+    for button in Button::ALL {
+        let (rect, response) = ui.allocate_exact_size(Vec2::new(WINDOW_BUTTON_WIDTH, height), Sense::click());
         if button == Button::Maximize {
             maximize = rect;
-            // The system has the pointer over it (for its snap layouts): its highlight comes from there.
-            hovered |= platform.system_frame() && trellis_winframe::maximize_hovered();
         }
-        let (fill, ink) = match button {
-            Button::Close if hovered => (CLOSE_HOVER, WINDOW_CLOSE_INK),
-            _ if hovered => (colours.muted, colours.text),
-            _ => (Color32::TRANSPARENT, colours.text),
-        };
-        paint(ui, rect, button, is_maximized, fill, ink);
-        let id = match button {
-            Button::Minimize => "trellis-window-minimize",
-            Button::Maximize if is_maximized => "trellis-window-restore",
-            Button::Maximize => "trellis-window-maximize",
-            Button::Close => "trellis-window-close",
-        };
+        let (hovered, clicked) = hit(platform, ui, button, &response, blocked);
+        let (icon, id, command) = button.spec(is_maximized);
+        let (fill, ink) = button.colours(hovered, &Palette::of(ui));
+        paint(ui, rect, icon, fill, ink);
         let label = crate::words().text(id);
         response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &label));
-        let response = response.on_hover_text(&label);
-        if response.clicked() || raw_clicked {
-            ui.ctx().send_viewport_cmd(match button {
-                Button::Minimize => ViewportCommand::Minimized(true),
-                Button::Maximize => ViewportCommand::Maximized(!is_maximized),
-                Button::Close => ViewportCommand::Close,
-            });
+        response.on_hover_text(&label);
+        if clicked {
+            ui.ctx().send_viewport_cmd(command);
         }
     }
     maximize
 }
 
-/// Draw `button` in `rect`: its fill, then its icon in `ink`.
-fn paint(ui: &Ui, rect: Rect, button: Button, is_maximized: bool, fill: Color32, ink: Color32) {
+/// Draw a window button in `rect`: its fill, then its `icon` in `ink`.
+fn paint(ui: &Ui, rect: Rect, icon: Icon, fill: Color32, ink: Color32) {
     let painter = ui.painter();
     painter.rect_filled(rect, 0.0, fill);
-    let icon = match button {
-        Button::Minimize => Icon::Minimize,
-        Button::Maximize if is_maximized => Icon::Restore,
-        Button::Maximize => Icon::Maximize,
-        Button::Close => Icon::Close,
-    };
     crate::icons::paint(painter, Rect::from_center_size(rect.center(), Vec2::splat(ICON_SIZE)), icon, ink);
 }
 
@@ -215,11 +223,6 @@ fn area(ctx: &egui::Context, rect: Rect) -> trellis_winframe::Area {
     trellis_winframe::Area::from_points(rect.min.into(), rect.max.into(), ctx.pixels_per_point())
 }
 
-/// Where the bar's empty space is this frame, kept for [`clicked_on_bar`].
-fn space_id() -> egui::Id {
-    egui::Id::new("trellis-title-bar-space")
-}
-
 /// The bar's empty `space`: dragging it moves the window, a double click maximizes or
 /// restores it. `maximize` is the maximize button ([`buttons`]); `holes` are the program's
 /// controls drawn over that space (a command centre), which stay clickable. On Windows the
@@ -231,7 +234,7 @@ pub fn drag_area(ui: &mut Ui, space: Rect, maximize: Rect, holes: &[Rect]) {
 /// [`drag_area`] the way `platform` moves the window.
 fn drag_area_on(platform: Platform, ui: &mut Ui, space: Rect, maximize: Rect, holes: &[Rect]) {
     let ctx = ui.ctx().clone();
-    ctx.data_mut(|data| data.insert_temp(space_id(), space));
+    set_space(&ctx, space);
     if platform == (Platform::Windows { caption_taken: true }) {
         let caption = (space.width() > 0.0).then(|| area(&ctx, space));
         let maximize = (maximize.width() > 0.0).then(|| area(&ctx, maximize));
@@ -260,34 +263,6 @@ fn drag_area_on(platform: Platform, ui: &mut Ui, space: Rect, maximize: Rect, ho
     }
 }
 
-/// Where the whole bar is this frame, kept for [`clicked_on_bar`].
-fn bar_id() -> egui::Id {
-    egui::Id::new("trellis-title-bar")
-}
-
-/// Say where the whole bar the program draws is this frame (its menus and buttons included): a
-/// click anywhere on it moves, minimizes, maximizes or closes the window, or opens a menu, so
-/// it does not dismiss a dialog in front ([`clicked_on_bar`]).
-pub fn set_bar(ctx: &egui::Context, rect: Rect) {
-    ctx.data_mut(|data| data.insert_temp(bar_id(), rect));
-}
-
-/// Whether this frame's click was on the bar ([`set_bar`]) or its empty space ([`drag_area`]):
-/// it acted on the window, so it does not dismiss a dialog in front.
-pub fn clicked_on_bar(ctx: &egui::Context) -> bool {
-    let rects = ctx.data(|data| [data.get_temp::<Rect>(bar_id()), data.get_temp::<Rect>(space_id())]);
-    ctx.input(|input| {
-        input.pointer.any_click()
-            && input.pointer.interact_pos().is_some_and(|at| rects.iter().flatten().any(|rect| rect.contains(at)))
-    })
-}
-
-/// Where the bar's empty space was this frame ([`drag_area`]), for a program's own report of its
-/// window (a state dump, a test).
-pub fn space(ctx: &egui::Context) -> Option<Rect> {
-    ctx.data(|data| data.get_temp::<Rect>(space_id()))
-}
-
 /// Which of the program's parts of the bar [`TitleBar::show`] asks it to draw.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Slot {
@@ -301,12 +276,9 @@ pub enum Slot {
     Centre,
 }
 
-/// The share of the bar's width a box in its middle takes, up to
-/// [`COMMAND_CENTRE_MAX_WIDTH`].
-const CENTRE_SHARE: f32 = 0.38;
-
 /// The title bar across the window's top, the same in every program: [`TITLE_BAR_HEIGHT`]
-/// high on the surface, the whole of it registered for [`clicked_on_bar`]. The window's
+/// high on the surface, the whole of it registered for
+/// [`clicked_on_bar`](crate::window::clicked_on_bar). The window's
 /// buttons, the room for macOS's and the space that moves the window are the bar's; the
 /// program draws its parts in the [`Slot`]s.
 #[derive(Clone, Copy, Debug)]
@@ -330,6 +302,10 @@ impl TitleBar {
     }
 
     /// Draw the bar at the top of what `ui` has left; `slot` draws the program's parts.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a Trellis surface: egui's Frame made here in the look's colours and margins"
+    )]
     pub fn show(self, ui: &mut Ui, slot: impl FnMut(&mut Ui, Slot)) -> egui::Response {
         let frame = egui::Frame::new().fill(Palette::of(ui).surface);
         egui::Panel::top(self.id)
@@ -375,7 +351,7 @@ impl TitleBar {
 /// moved right of `left` when they would meet; none when it then reaches past `right` or is
 /// narrower than [`COMMAND_CENTRE_MIN_WIDTH`].
 fn centre_rect(bar: Rect, left: f32, right: f32) -> Option<Rect> {
-    let width = (bar.width() * CENTRE_SHARE).min(COMMAND_CENTRE_MAX_WIDTH);
+    let width = (bar.width() * COMMAND_CENTRE_SHARE).min(COMMAND_CENTRE_MAX_WIDTH);
     let mut centre = Rect::from_center_size(bar.center(), egui::vec2(width, ACTION_SIZE));
     if centre.left() < left {
         centre = centre.translate(egui::vec2(left - centre.left(), 0.0));
@@ -393,8 +369,6 @@ pub fn resize_edges(ctx: &egui::Context) {
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::unwrap_used)]
-
     use super::*;
     use egui::{Event, PointerButton, RawInput, ViewportId};
 
@@ -468,13 +442,13 @@ mod tests {
     /// space; each button works.
     fn check_buttons(ctx: &egui::Context, platform: Platform) -> (Rect, Rect) {
         let (_, maximize, space) = frame(ctx, platform, &[], vec![], 0.0);
-        let step = BUTTON_WIDTH + ctx.global_style().spacing.item_spacing.x;
-        assert_eq!(maximize.width(), BUTTON_WIDTH);
+        let step = WINDOW_BUTTON_WIDTH + ctx.global_style().spacing.item_spacing.x;
+        assert_eq!(maximize.width(), WINDOW_BUTTON_WIDTH);
         assert_eq!(maximize.right(), 400.0 - step, "maximize is next to close");
         let minimize = maximize.translate(Vec2::new(-step, 0.0));
-        assert_eq!(space.right(), minimize.left() - (step - BUTTON_WIDTH), "the space ends at minimize");
+        assert_eq!(space.right(), minimize.left() - (step - WINDOW_BUTTON_WIDTH), "the space ends at minimize");
         assert!(space.width() > 200.0, "{space:?}");
-        let close = Pos2::new(400.0 - BUTTON_WIDTH / 2.0, 15.0);
+        let close = Pos2::new(400.0 - WINDOW_BUTTON_WIDTH / 2.0, 15.0);
         assert!(click(ctx, platform, close, 1.0).contains(&ViewportCommand::Close));
         assert!(click(ctx, platform, maximize.center(), 2.0).contains(&ViewportCommand::Maximized(true)));
         assert!(click(ctx, platform, minimize.center(), 3.0).contains(&ViewportCommand::Minimized(true)));
@@ -540,7 +514,7 @@ mod tests {
             (builder.fullsize_content_view, builder.title_shown, builder.titlebar_shown, builder.decorations),
             (Some(true), Some(false), Some(false), None)
         );
-        for (platform, room) in [(Platform::Mac, MAC_BUTTONS), (Platform::Linux, 0.0)] {
+        for (platform, room) in [(Platform::Mac, WINDOW_MAC_BUTTONS), (Platform::Linux, 0.0)] {
             let mut output = ctx.run_ui(RawInput::default(), |ui| {
                 ui.horizontal(|ui| {
                     let start = ui.cursor().left();

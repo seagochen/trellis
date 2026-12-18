@@ -99,7 +99,7 @@ fn fitted_cell(ui: &mut Ui, shown: &str, room: f32, tier: &str, palette: &Palett
         );
         let font = egui::TextStyle::Body.resolve(ui.style());
         ui.painter().text(rect.left_center(), egui::Align2::LEFT_CENTER, shown, font, palette.text);
-        let ink = if tier == "full" { palette.text_muted } else { palette.accent };
+        let ink = if tier == "full" { palette.text_muted } else { palette.accent_ink };
         ui.label(RichText::new(tier).small().color(ink));
     });
 }

@@ -36,6 +36,9 @@ pub(crate) struct Scene {
     pub style_column: Option<String>,
     /// A following chart's view: the newest span of x and the extent of y over it.
     pub follow: Option<((f64, f64), (f64, f64))>,
+    /// Which computation of the chart this is, set by [`crate::pace`]: another whenever the
+    /// data, the spec or the statistics' completeness changes. The table view's version.
+    pub version: u64,
 }
 
 impl Scene {

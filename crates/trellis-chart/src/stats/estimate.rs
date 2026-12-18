@@ -112,14 +112,14 @@ mod tests {
     // different generator is held to 0.25 of seaborn's ends (the interval is 2.3 wide).
     #[test]
     fn the_bootstrap_interval_is_seaborn_s_within_monte_carlo_error() {
-        let e = mean_estimate(&A, ErrorBar::CI95).unwrap();
+        let e = mean_estimate(&A, ErrorBar::CI95).expect("A has 30 values");
         assert!((e.value - 10.316899999999999).abs() < 1e-12);
         assert_eq!(e.n, 30);
-        let (low, high) = e.interval.unwrap();
+        let (low, high) = e.interval.expect("a CI bar has an interval");
         assert!((low - 9.286685833333335).abs() < 0.25, "{low}");
         assert!((high - 11.559752499999997).abs() < 0.25, "{high}");
         assert_eq!(mean_estimate(&A, ErrorBar::CI95), Ok(e), "the same seed, the same interval");
-        let other = mean_estimate(&A, ErrorBar::Ci { level: 95.0, n_boot: 1000, seed: 1 }).unwrap();
+        let other = mean_estimate(&A, ErrorBar::Ci { level: 95.0, n_boot: 1000, seed: 1 }).expect("A has 30 values");
         assert_ne!(other.interval, e.interval);
     }
 
@@ -135,9 +135,9 @@ mod tests {
                 5.0 + 2.0 * (-2.0 * u.ln()).sqrt() * (2.0 * std::f64::consts::PI * v).cos()
             })
             .collect();
-        let e = mean_estimate(&data, ErrorBar::CI95).unwrap();
-        let half = 1.959963984540054 * variance(&data, 0).unwrap().sqrt() / (data.len() as f64).sqrt();
-        let (low, high) = e.interval.unwrap();
+        let e = mean_estimate(&data, ErrorBar::CI95).expect("2000 values");
+        let half = 1.959963984540054 * variance(&data, 0).expect("2000 values").sqrt() / (data.len() as f64).sqrt();
+        let (low, high) = e.interval.expect("a CI bar has an interval");
         assert!(((e.value - low) / half - 1.0).abs() < 0.15, "{} vs {half}", e.value - low);
         assert!(((high - e.value) / half - 1.0).abs() < 0.15, "{} vs {half}", high - e.value);
     }
@@ -146,18 +146,25 @@ mod tests {
     // 13.485096009588487).
     #[test]
     fn the_sd_bar_matches_seaborn() {
-        let (low, high) = mean_estimate(&A, ErrorBar::SD).unwrap().interval.unwrap();
+        let (low, high) =
+            mean_estimate(&A, ErrorBar::SD).expect("A has 30 values").interval.expect("A has more than one value");
         assert!((low - 7.14870399041151).abs() < 1e-12 && (high - 13.485096009588487).abs() < 1e-12);
-        let two = mean_estimate(&A, ErrorBar::Sd { scale: 2.0 }).unwrap().interval.unwrap();
+        let two = mean_estimate(&A, ErrorBar::Sd { scale: 2.0 })
+            .expect("A has 30 values")
+            .interval
+            .expect("A has more than one value");
         assert!((two.1 - two.0 - 2.0 * (high - low)).abs() < 1e-12);
     }
 
     #[test]
     fn small_or_bad_input_is_an_answer_or_an_error() {
         assert_eq!(mean_estimate(&[], ErrorBar::CI95), Err(StatError::TooFew { needed: 1, found: 0 }));
-        assert_eq!(mean_estimate(&[f64::NAN, 2.0], ErrorBar::CI95).unwrap().interval, Some((2.0, 2.0)));
-        assert_eq!(mean_estimate(&[2.0], ErrorBar::SD).unwrap().interval, None, "one value has no sd");
-        assert_eq!(mean_estimate(&[2.0, 4.0], ErrorBar::None).unwrap().interval, None);
+        assert_eq!(
+            mean_estimate(&[f64::NAN, 2.0], ErrorBar::CI95).expect("one value is finite").interval,
+            Some((2.0, 2.0))
+        );
+        assert_eq!(mean_estimate(&[2.0], ErrorBar::SD).expect("one value").interval, None, "one value has no sd");
+        assert_eq!(mean_estimate(&[2.0, 4.0], ErrorBar::None).expect("two values").interval, None);
         let bad = |error| mean_estimate(&A, error).err();
         assert_eq!(bad(ErrorBar::Ci { level: 100.0, n_boot: 10, seed: 0 }), Some(StatError::InvalidParameter("level")));
         assert_eq!(bad(ErrorBar::Ci { level: 95.0, n_boot: 0, seed: 0 }), Some(StatError::InvalidParameter("n_boot")));

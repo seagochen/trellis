@@ -7,7 +7,7 @@ use super::{badge, badge_width, line, paint_line};
 use crate::icons;
 use crate::look::{
     ACTIVITY_SIZE, BADGE_HEIGHT, HEADLINE_SIZE, ICON_LARGE, ICON_SIZE, Palette, ROW_HEIGHT, SMALL_SIZE, SPACE_S,
-    SPACE_XS, SPACE_XXS,
+    SPACE_XS, SPACE_XXS, VEIL_BAR,
 };
 
 /// What a status bar item stands on.
@@ -26,8 +26,8 @@ impl StatusEmphasis {
     fn colours(self, palette: &Palette) -> (Color32, Option<Color32>, Color32) {
         match self {
             StatusEmphasis::Plain => (palette.text_muted, None, palette.muted),
-            StatusEmphasis::OnAccent => (palette.on_accent, None, palette.veil(0x1A)),
-            StatusEmphasis::Accent => (palette.on_accent, Some(palette.accent), palette.veil(0x1A)),
+            StatusEmphasis::OnAccent => (palette.on_accent, None, palette.veil(VEIL_BAR)),
+            StatusEmphasis::Accent => (palette.on_accent, Some(palette.accent), palette.veil(VEIL_BAR)),
         }
     }
 }
@@ -97,7 +97,7 @@ fn activity_button(ui: &mut Ui, mark: Mark<'_>, label: &str, active: bool, count
     let lit = active || response.hovered() || response.has_focus();
     if active {
         let bar = Rect::from_min_size(rect.left_top(), egui::vec2(SPACE_XXS, rect.height()));
-        ui.painter().rect_filled(bar, 0.0, palette.accent);
+        ui.painter().rect_filled(bar, 0.0, palette.accent_ink);
     }
     let ink = if lit { palette.text } else { palette.text_muted };
     match mark {

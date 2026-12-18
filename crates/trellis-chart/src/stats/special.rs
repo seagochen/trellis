@@ -131,12 +131,12 @@ mod tests {
             (100.0, 1.9839715185235518),
             (1000.0, 1.9623390808264083),
         ] {
-            let got = student_t_quantile(0.975, df).unwrap();
+            let got = student_t_quantile(0.975, df).expect("p in (0, 1) and df positive");
             assert!((got - want).abs() < 1e-10 * want, "df {df}: {got} vs {want}");
         }
-        let got = student_t_quantile(0.995, 7.0).unwrap();
+        let got = student_t_quantile(0.995, 7.0).expect("p in (0, 1) and df positive");
         assert!((got - 3.4994832973504924).abs() < 1e-10);
-        let got = student_t_quantile(0.9, 4.0).unwrap();
+        let got = student_t_quantile(0.9, 4.0).expect("p in (0, 1) and df positive");
         assert!((got - 1.533206274058944).abs() < 1e-10);
         assert_eq!(student_t_quantile(0.025, 10.0).map(|t| (t + 2.228138851986274).abs() < 1e-10), Some(true));
         assert_eq!(student_t_quantile(0.5, 3.0), Some(0.0));

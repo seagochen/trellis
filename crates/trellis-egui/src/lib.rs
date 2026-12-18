@@ -1,8 +1,8 @@
 //! The egui parts every program built on Trellis shares: its look, its components, its icons
 //! and the frame around it. The modules, from the look up:
 //!
-//! - [`look`]: the one look of every program: the light and dark palettes, the spacing,
-//!   radius, height and type scales, and egui's styles made from them;
+//! - [`look`]: the one look of every program: the light and dark palettes, the six themes,
+//!   the spacing, radius, height and type scales, and egui's styles made from them;
 //! - [`text`]: text as people read it: notes wrapped so no line starts with punctuation,
 //!   names cut in the middle or shortened to a row, sizes in bytes;
 //! - [`controls`]: buttons, tool buttons, fields, chips, sliders, toggles and choice lists;
@@ -39,7 +39,9 @@
 //!   tinted when drawn, with a lighter copy for depth when large;
 //! - [`host_key`]: what the host-key dialog says and shows, in eight languages;
 //! - [`conventions`]: the look's rules checked by reading the sources, for Trellis's and each
-//!   program's tests.
+//!   program's tests;
+//! - `testing` (feature `testing`, for `[dev-dependencies]`): what components' tests share: a
+//!   context in each [`look::Theme`], frames with pointer and key events, the shapes painted.
 //!
 //! Every colour and size comes from [`look`]; a program adds its pages, its words and its
 //! logo and illustrations, never a look or icons of its own. The gallery
@@ -64,8 +66,8 @@ pub mod nav;
 pub mod pager;
 pub mod shell;
 pub mod shortcuts;
-#[cfg(test)]
-mod testing;
+#[cfg(any(test, feature = "testing"))]
+pub mod testing;
 pub mod text;
 pub mod texture;
 pub mod window;

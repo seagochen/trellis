@@ -3,8 +3,7 @@
 //! each with the bar of zoom buttons under it and a label drawn on the content.
 
 use egui::{Pos2, Rect, Stroke, StrokeKind, Ui, Vec2};
-use trellis::egui::canvas::{self, Canvas, Fit, IMAGE_ZOOMS, ViewBar, ViewTool};
-use trellis::egui::icons::Icon;
+use trellis::egui::canvas::{self, Canvas, Fit, IMAGE_ZOOMS, ViewBar};
 use trellis::egui::look::{self as tokens, Palette};
 
 use super::{boxed, caption, group};
@@ -26,15 +25,6 @@ impl Default for State {
     }
 }
 
-/// The zoom buttons' icons and keys.
-fn bar() -> ViewBar<'static> {
-    ViewBar {
-        zoom_out: ViewTool::new(Icon::ZoomOut).keys("Ctrl+−"),
-        zoom_in: ViewTool::new(Icon::ZoomIn).keys("Ctrl+="),
-        fit: ViewTool::new(Icon::FitView).keys("Ctrl+0"),
-    }
-}
-
 /// Draw the page.
 pub fn show(ui: &mut Ui, state: &mut State) {
     group(ui, "Fit::Natural and Fit::Fill", |ui| {
@@ -53,7 +43,7 @@ fn view(ui: &mut Ui, canvas: &mut Canvas, title: &str) {
     caption(ui, title);
     boxed(ui, 320.0, |ui| {
         ui.allocate_ui(Vec2::new(ui.available_width(), tokens::VIEW_BAR_HEIGHT), |ui| {
-            canvas::view_bar(ui, canvas, &bar(), |_| {}, |_| {});
+            canvas::view_bar(ui, canvas, &ViewBar::standard(), |_| {}, |_| {});
         });
         let (_, view) = canvas.show(ui, PICTURE, true);
         let palette = Palette::of(ui);
@@ -62,7 +52,72 @@ fn view(ui: &mut Ui, canvas: &mut Canvas, title: &str) {
         painter.rect_filled(picture, 0.0, palette.surface);
         painter.circle_filled(picture.center(), picture.height() / 5.0, palette.accent_soft);
         let shown = view.rect_to_screen(BOX);
-        painter.rect_stroke(shown, 0.0, Stroke::new(2.0, palette.accent), StrokeKind::Outside);
-        canvas::label_chip(&painter, shown.left_top(), "car".to_string(), tokens::OVERLAY_SIZE, palette.accent);
+        painter.rect_stroke(
+            shown,
+            0.0,
+            Stroke::new(tokens::annotate::ANNOTATE_LINE, palette.accent),
+            StrokeKind::Outside,
+        );
+        // The class's colour is the program's data; the accent's numbers stand in for it.
+        let class = palette.accent.to_srgba_unmultiplied();
+        canvas::label_chip(&painter, shown.left_top(), "car".to_string(), tokens::OVERLAY_SIZE, class);
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use egui::{Event, Modifiers, MouseWheelUnit, PointerButton, TouchPhase, Vec2};
+    use egui_kittest::Harness;
+
+    use super::State;
+
+    /// The page in a scroll area, as the gallery shows it, with room to scroll below; how far
+    /// the page scrolled.
+    fn page() -> Harness<'static, (State, f32)> {
+        let mut harness =
+            Harness::builder().with_size(Vec2::new(800.0, 600.0)).with_step_dt(1.0 / 60.0).build_ui_state(
+                |ui, (state, offset): &mut (State, f32)| {
+                    let output = egui::ScrollArea::vertical().show(ui, |ui| {
+                        super::show(ui, state);
+                        ui.allocate_space(Vec2::new(ui.available_width(), 1000.0));
+                    });
+                    *offset = output.state.offset.y;
+                },
+                (State::default(), 0.0),
+            );
+        harness.run_steps(2);
+        harness
+    }
+
+    #[test]
+    fn the_page_s_canvases_zoom_under_the_pointer_and_the_page_stays() {
+        let mut harness = page();
+        let view = harness.state().0.fill.last().expect("shown");
+        let (fitted, over) = (view.zoom, view.rect.center());
+        harness.hover_at(over);
+        harness.event(Event::Zoom(0.5));
+        harness.run_steps(2);
+        assert!((harness.state().0.fill.zoom() - fitted * 0.5).abs() < 1e-4, "a pinch zooms");
+        harness.event(Event::MouseWheel {
+            unit: MouseWheelUnit::Point,
+            delta: Vec2::new(0.0, -120.0),
+            phase: TouchPhase::Move,
+            modifiers: Modifiers::NONE,
+        });
+        harness.run_steps(60);
+        assert!(harness.state().0.fill.zoom() < fitted * 0.5, "the wheel zooms");
+        assert_eq!(harness.state().1, 0.0, "the page does not scroll under a canvas");
+        assert_eq!(harness.state().0.natural.zoom(), 1.0, "the other canvas keeps its zoom");
+        for pressed in [true, false, true, false] {
+            harness.event(Event::PointerButton {
+                pos: over,
+                button: PointerButton::Primary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            });
+            harness.step();
+        }
+        harness.run_steps(2);
+        assert_eq!(harness.state().0.fill.zoom(), fitted, "a double click fits again");
+    }
 }

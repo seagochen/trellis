@@ -100,7 +100,7 @@ pub(crate) fn scene_for(
             return kept.map_or(Err(ChartError::NoData), |kept| kept.scene);
         }
         Step::Full => {
-            let scene = kinds::build(frame, spec).map(Arc::new);
+            let scene = kinds::build(frame, spec).map(|scene| Arc::new(Scene { version: version(key, true), ..scene }));
             Cached { key, full: scene.clone().ok(), scene, settled: true, full_at: now, changed_at: now }
         }
         Step::Quick => {
@@ -108,7 +108,8 @@ pub(crate) fn scene_for(
                 return Err(ChartError::NoData);
             };
             ctx.request_repaint_after(Duration::from_secs_f64(STATS_SETTLE));
-            Cached { key, scene: quick(frame, spec, kept.full.as_ref()), settled: false, changed_at: now, ..kept }
+            let scene = quick(frame, spec, kept.full.as_ref(), version(key, false));
+            Cached { key, scene, settled: false, changed_at: now, ..kept }
         }
     };
     let scene = cached.scene.clone();
@@ -116,14 +117,23 @@ pub(crate) fn scene_for(
     scene
 }
 
-/// What is cheap of `spec` over `frame`, the costly statistics recalled from `full`; a
-/// density keeps `full` itself (its curve is all statistic).
-fn quick(frame: &Frame, spec: &Spec, full: Option<&Arc<Scene>>) -> Result<Arc<Scene>, ChartError> {
-    match full {
-        Some(full) if spec.kind == Kind::Kde => Ok(full.clone()),
-        Some(full) => kinds::build_with(frame, spec, Stats::Recall(&Recall::of(full))).map(Arc::new),
-        None => kinds::build(frame, spec).map(Arc::new),
-    }
+/// What is cheap of `spec` over `frame`, the costly statistics recalled from `full`, as
+/// `version`; a density keeps `full` itself (its curve is all statistic, its version too).
+fn quick(frame: &Frame, spec: &Spec, full: Option<&Arc<Scene>>, version: u64) -> Result<Arc<Scene>, ChartError> {
+    let built = match full {
+        Some(full) if spec.kind == Kind::Kde => return Ok(full.clone()),
+        Some(full) => kinds::build_with(frame, spec, Stats::Recall(&Recall::of(full))),
+        None => kinds::build(frame, spec),
+    };
+    built.map(|scene| Arc::new(Scene { version, ..scene }))
+}
+
+/// The version of the scene computed for `key`, in full or not: the table view's model
+/// version, so its order and widths are worked out again whenever the scene's rows may differ.
+fn version(key: u64, full: bool) -> u64 {
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    ("version", key, full).hash(&mut hasher);
+    hasher.finish()
 }
 
 /// The key of `spec` at the program's `revision`.
@@ -205,13 +215,7 @@ mod tests {
     }
 
     fn empty_scene() -> Scene {
-        let spec = Spec {
-            kind: Kind::Line,
-            mapped: Default::default(),
-            options: crate::spec::Options::default(),
-            follow: None,
-            colormap: None,
-        };
+        let spec = Spec { kind: Kind::Line, mapped: Default::default(), options: crate::spec::Options::default() };
         kinds::empty(&spec, &crate::semantic::Levels::single(0), crate::scene::Key::Stroke)
     }
 }

@@ -5,7 +5,9 @@
 
 use crate::icons::{self, Icon};
 use crate::look::{
-    ACTION_SIZE, CONTROL_HEIGHT, DISMISS_SIZE, ICON_SIZE, ICON_SMALL, Palette, RADIUS, ROW_HEIGHT, SMALL_SIZE, mix,
+    ACTION_SIZE, CONTROL_HEIGHT, COUNTED_OVERLAP, COUNTED_PADDING, DISMISS_SIZE, ICON_SIZE, ICON_SMALL,
+    MIX_DISABLED_FILL, MIX_DISABLED_TEXT, MIX_FAINT, MIX_HOVER, MIX_PRESS, MIX_PRESS_STEP, Palette, RADIUS, ROW_HEIGHT,
+    SMALL_SIZE, focus_ring_for, mix, press_from,
 };
 use egui::{Color32, ImageSource, Rect, Response, RichText, Sense, Stroke, Ui, Vec2};
 
@@ -38,7 +40,7 @@ impl ButtonVariant {
             Self::Primary => (
                 colours.accent,
                 colours.accent_hover,
-                mix(colours.accent_hover, shade, 0.18),
+                press_from(colours.accent_hover, colours.on_accent),
                 colours.on_accent,
                 colours.accent,
             ),
@@ -48,7 +50,7 @@ impl ButtonVariant {
             Self::DangerOutline => (
                 colours.surface,
                 colours.danger_soft,
-                mix(colours.danger_soft, colours.danger, 0.18),
+                mix(colours.danger_soft, colours.danger, MIX_PRESS_STEP),
                 colours.danger,
                 colours.danger,
             ),
@@ -56,7 +58,7 @@ impl ButtonVariant {
             Self::DangerGhost => (
                 Color32::TRANSPARENT,
                 colours.danger_soft,
-                mix(colours.danger_soft, colours.danger, 0.18),
+                mix(colours.danger_soft, colours.danger, MIX_PRESS_STEP),
                 colours.danger,
                 if colours.is_high_contrast() { colours.danger } else { Color32::TRANSPARENT },
             ),
@@ -66,7 +68,7 @@ impl ButtonVariant {
                 } else {
                     (colours.danger, colours.on_danger)
                 };
-                (fill, mix(fill, shade, 0.12), mix(fill, shade, 0.24), text, fill)
+                (fill, mix(fill, shade, MIX_HOVER), mix(fill, shade, MIX_PRESS), text, fill)
             }
         }
     }
@@ -80,19 +82,20 @@ pub(crate) fn scoped<R>(ui: &mut Ui, variant: ButtonVariant, add: impl FnOnce(&m
     let colours = Palette::of(ui);
     ui.scope(|ui| {
         let (fill, hover, pressed, text, border) = variant.colours(&colours);
-        let disabled_fill = if fill == Color32::TRANSPARENT { fill } else { mix(fill, colours.muted, 0.65) };
-        let disabled_text = mix(text, colours.surface, 0.6);
+        let disabled_fill =
+            if fill == Color32::TRANSPARENT { fill } else { mix(fill, colours.muted, MIX_DISABLED_FILL) };
+        let disabled_text = mix(text, colours.surface, MIX_DISABLED_TEXT);
         let secondary = variant == ButtonVariant::Secondary;
         let visuals = ui.visuals_mut();
         // egui picks the state for pointer, keyboard focus and activation.
         for (state, background, stroke) in [
-            (&mut visuals.widgets.inactive, fill, Stroke::new(1.0, border)),
+            (&mut visuals.widgets.inactive, fill, colours.line(border)),
+            (&mut visuals.widgets.hovered, hover, colours.line(if secondary { colours.border_strong } else { border })),
             (
-                &mut visuals.widgets.hovered,
-                hover,
-                Stroke::new(1.0, if secondary { colours.border_strong } else { border }),
+                &mut visuals.widgets.active,
+                pressed,
+                colours.press_line(if secondary { colours.accent_ink } else { border }),
             ),
-            (&mut visuals.widgets.active, pressed, Stroke::new(2.0, if secondary { colours.accent } else { border })),
             (&mut visuals.widgets.noninteractive, disabled_fill, colours.line(colours.border)),
         ] {
             state.weak_bg_fill = if enabled { background } else { disabled_fill };
@@ -104,7 +107,7 @@ pub(crate) fn scoped<R>(ui: &mut Ui, variant: ButtonVariant, add: impl FnOnce(&m
             } else {
                 colours.line(colours.border)
             };
-            state.fg_stroke = Stroke::new(1.0, if enabled { text } else { disabled_text });
+            state.fg_stroke = colours.line(if enabled { text } else { disabled_text });
             state.corner_radius = RADIUS.into();
             state.expansion = 0.0;
         }
@@ -122,6 +125,7 @@ pub fn styled(ui: &mut Ui, button: egui::Button<'_>, variant: ButtonVariant) -> 
 }
 
 /// A button saying `text` in `variant`, at the controls' height.
+#[expect(clippy::disallowed_methods, reason = "a Trellis control: egui's Button made here and styled from the look")]
 pub fn button(ui: &mut Ui, text: impl Into<String>, variant: ButtonVariant) -> Response {
     styled(ui, egui::Button::new(text.into()).min_size(Vec2::new(0.0, CONTROL_HEIGHT)), variant)
 }
@@ -148,6 +152,7 @@ pub fn enabled_button(ui: &mut Ui, enabled: bool, text: impl Into<String>, varia
 
 /// A [`button`] with `icon` before its text, tinted as the text is (a tool bar's Run, a page's
 /// New).
+#[expect(clippy::disallowed_methods, reason = "a Trellis control: egui's Button made here and styled from the look")]
 pub fn icon_text_button<'a>(
     ui: &mut Ui,
     icon: impl Into<ImageSource<'a>>,
@@ -189,6 +194,7 @@ fn atom_button(
 /// A lower button in the small text, for small boxes over a canvas and the rows of a bar,
 /// taking clicks only while `enabled`. Never broken over lines: in a row that wraps, one too
 /// long for what is left goes to the next line whole ([`wrap_before`]).
+#[expect(clippy::disallowed_methods, reason = "a Trellis control: egui's Button made here and styled from the look")]
 pub fn compact_button(ui: &mut Ui, enabled: bool, text: impl Into<String>, variant: ButtonVariant) -> Response {
     let text = RichText::new(text.into()).size(SMALL_SIZE);
     compact(ui, enabled, &text, 0.0, |ui| {
@@ -199,6 +205,7 @@ pub fn compact_button(ui: &mut Ui, enabled: bool, text: impl Into<String>, varia
 
 /// A [`compact_button`] with `icon` before its words, tinted as they are: a tool row's Add row,
 /// Run cell, where icons alone would look alike.
+#[expect(clippy::disallowed_methods, reason = "a Trellis control: egui's Button made here and styled from the look")]
 pub fn compact_icon_text_button<'a>(
     ui: &mut Ui,
     enabled: bool,
@@ -251,6 +258,7 @@ pub fn wrap_before(ui: &mut Ui, width: f32) {
 
 /// A framed button `size` showing only `icon`, tinted as `variant`'s text; `label` is its
 /// accessible name (the caller adds a tooltip).
+#[expect(clippy::disallowed_methods, reason = "a Trellis control: egui's Button made here and styled from the look")]
 pub fn icon_button<'a>(
     ui: &mut Ui,
     icon: impl Into<ImageSource<'a>>,
@@ -276,12 +284,9 @@ fn paint_action(ui: &Ui, rect: Rect, response: &Response, label: &str, on: bool)
     if enabled && (response.hovered() || response.has_focus()) {
         ui.painter().rect_filled(rect, RADIUS, colours.muted);
     }
-    if response.has_focus() {
-        let ring = colours.line(colours.accent);
-        ui.painter().rect_stroke(rect.shrink(0.5), RADIUS, ring, egui::StrokeKind::Inside);
-    }
+    focus_ring_for(ui, response, rect.shrink(0.5));
     if !enabled {
-        mix(colours.text_muted, colours.surface, 0.5)
+        mix(colours.text_muted, colours.surface, MIX_FAINT)
     } else if on || response.hovered() || response.has_focus() {
         colours.text
     } else {
@@ -319,12 +324,6 @@ fn action(ui: &mut Ui, icon: ImageSource<'_>, label: &str, on: bool, side: f32, 
 pub fn tool_button<'a>(ui: &mut Ui, enabled: bool, icon: impl Into<ImageSource<'a>>, hint: &str) -> Response {
     ui.add_enabled_ui(enabled, |ui| icon_action(ui, icon, hint)).inner.on_hover_text(hint).on_disabled_hover_text(hint)
 }
-
-/// The room after a [`counted_action`]'s text.
-const COUNTED_PADDING: f32 = 3.0;
-/// How far a [`counted_action`]'s text starts inside its icon square: a point after the icon,
-/// in the square's own margin, so the counts take little of a crowded row.
-const COUNTED_OVERLAP: f32 = (ACTION_SIZE - ICON_SIZE) / 2.0 - 1.0;
 
 /// A [`counted_action`]'s `counts` laid out in `ink`, in the captions' size.
 fn counted_text(ui: &Ui, counts: &str, ink: Color32) -> std::sync::Arc<egui::Galley> {
@@ -371,6 +370,7 @@ pub fn dismiss_button(ui: &mut Ui, hint: &str) -> bool {
 
 /// A square button `height` tall showing `icon` in the muted text colour; `text` says what it
 /// refreshes (tooltip and accessible name).
+#[expect(clippy::disallowed_methods, reason = "a Trellis control: egui's Button made here and styled from the look")]
 pub fn refresh<'a>(ui: &mut Ui, icon: impl Into<ImageSource<'a>>, text: &str, height: f32) -> Response {
     let id = ui.id().with(("trellis-refresh", text));
     let shown =
@@ -388,7 +388,7 @@ pub fn refresh<'a>(ui: &mut Ui, icon: impl Into<ImageSource<'a>>, text: &str, he
 /// (a summary's “Show full content”).
 pub fn text_link(ui: &mut Ui, text: &str) -> Response {
     let palette = Palette::of(ui);
-    let link = palette.accent;
+    let link = palette.accent_ink;
     let response =
         ui.add(egui::Label::new(RichText::new(text).color(link)).sense(Sense::click()).selectable(false).wrap());
     if response.hovered() {

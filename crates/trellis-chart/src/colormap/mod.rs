@@ -23,7 +23,7 @@
 //!   through violet and red to white; black through red and yellow to white), for readers
 //!   used to them.
 //!
-//! A chart's own sequential and diverging ramps stay the look's (`ChartColors`): a heatmap
+//! A chart's own sequential and diverging ramps stay the look's (`ChartColours`): a heatmap
 //! takes one of these maps only when asked ([`crate::Chart::colormap`]).
 //!
 //! # Sources
@@ -117,7 +117,7 @@ impl Colormap {
 
     /// `steps` colours evenly from the low end to the high end (from high to low when
     /// `reverse`): a colour bar's.
-    pub fn colorbar(self, steps: usize, reverse: bool) -> Vec<[u8; 3]> {
+    pub fn colour_bar(self, steps: usize, reverse: bool) -> Vec<[u8; 3]> {
         let last = steps.saturating_sub(1).max(1) as f64;
         (0..steps)
             .map(|step| {
@@ -129,7 +129,7 @@ impl Colormap {
 }
 
 /// The colour of an invalid value by default: magenta, which no map uses.
-pub const INVALID_COLOR: [u8; 4] = [255, 0, 255, 255];
+pub const INVALID_COLOUR: [u8; 4] = [255, 0, 255, 255];
 
 /// How values are shaded: a map, run forwards or reversed, and the colours of values under the
 /// range, over it and invalid. RGBA, not premultiplied.
@@ -148,16 +148,16 @@ pub struct Shading {
 }
 
 impl Default for Shading {
-    /// Grayscale, forwards, the map's ends past the range, [`INVALID_COLOR`] for `NaN`.
+    /// Grayscale, forwards, the map's ends past the range, [`INVALID_COLOUR`] for `NaN`.
     fn default() -> Shading {
         Shading::new(Colormap::Grayscale)
     }
 }
 
 impl Shading {
-    /// `colormap` forwards, its ends past the range, [`INVALID_COLOR`] for `NaN`.
+    /// `colormap` forwards, its ends past the range, [`INVALID_COLOUR`] for `NaN`.
     pub const fn new(colormap: Colormap) -> Shading {
-        Shading { colormap, reverse: false, under: None, over: None, invalid: INVALID_COLOR }
+        Shading { colormap, reverse: false, under: None, over: None, invalid: INVALID_COLOUR }
     }
 
     /// The same, the map reversed or not.
@@ -207,8 +207,8 @@ impl Shading {
     }
 
     /// `steps` colours from the range's low end to its high end, as shown (reversed if it is).
-    pub fn colorbar(&self, steps: usize) -> Vec<[u8; 3]> {
-        self.colormap.colorbar(steps, self.reverse)
+    pub fn colour_bar(&self, steps: usize) -> Vec<[u8; 3]> {
+        self.colormap.colour_bar(steps, self.reverse)
     }
 }
 
@@ -270,7 +270,7 @@ mod tests {
     #[test]
     fn shading_reverses_and_colours_what_lies_past_the_range() {
         let grey = Shading::default();
-        assert_eq!(grey.reversed(true).colorbar(3), [[255, 255, 255], [128, 128, 128], [0, 0, 0]]);
+        assert_eq!(grey.reversed(true).colour_bar(3), [[255, 255, 255], [128, 128, 128], [0, 0, 0]]);
         let range = Range::Manual(250.0, 750.0).resolve(&[]);
         let shaded = |shading: Shading| [0.0, 500.0, 1000.0].map(|value| shading.shade(value, range));
         let ends = shaded(grey);
@@ -279,7 +279,7 @@ mod tests {
         assert_eq!(marked, [[0, 0, 255, 255], ends[1], [255, 0, 0, 128]]);
         let reversed = shaded(grey.reversed(true));
         assert_eq!((reversed[0], reversed[2]), ([255, 255, 255, 255], [0, 0, 0, 255]));
-        assert_eq!(grey.shade(f64::NAN, range), INVALID_COLOR);
+        assert_eq!(grey.shade(f64::NAN, range), INVALID_COLOUR);
         assert_eq!(grey.with_invalid([1, 2, 3, 255]).shade(f64::NAN, range), [1, 2, 3, 255]);
     }
 
@@ -305,11 +305,11 @@ mod tests {
 
     #[test]
     fn colour_bars_have_the_steps_asked_for() {
-        assert!(Colormap::Viridis.colorbar(0, false).is_empty());
-        assert_eq!(Colormap::Viridis.colorbar(1, false), [[68, 1, 84]]);
-        let bar = Colormap::Turbo.colorbar(5, false);
+        assert!(Colormap::Viridis.colour_bar(0, false).is_empty());
+        assert_eq!(Colormap::Viridis.colour_bar(1, false), [[68, 1, 84]]);
+        let bar = Colormap::Turbo.colour_bar(5, false);
         assert_eq!((bar[0], bar[4]), (Colormap::Turbo.sample(0.0), Colormap::Turbo.sample(1.0)));
-        let reversed = Colormap::Turbo.colorbar(5, true);
+        let reversed = Colormap::Turbo.colour_bar(5, true);
         assert_eq!(reversed.iter().rev().copied().collect::<Vec<_>>(), bar);
     }
 }

@@ -63,8 +63,10 @@ impl ComboBox {
 /// next line when it does not fit what is left ([`wrap_before`], measured as egui sizes its
 /// button), and its text is never broken. Its mark is the chevron of the other choice buttons
 /// ([`super::choice_menu`]), not egui's filled triangle, and its list is made of menu items.
-/// Products make every combo box here (the conventions' `RawComboBox` rule) and fill it with
-/// [`ComboBox::choose`] or [`combo_option`] (the `RawComboOption` rule).
+/// Products make every combo box here (clippy's `disallowed-methods` refuses egui's own, see
+/// [`conventions`](crate::conventions)) and fill it with [`ComboBox::choose`] or
+/// [`combo_option`] (egui's native selectables are refused the same way).
+#[expect(clippy::disallowed_methods, reason = "controls::combo_box itself: egui's ComboBox given the look's chevron")]
 pub fn combo_box(ui: &mut Ui, id_salt: impl egui::AsIdSalt, selected: impl Into<String>) -> ComboBox {
     let selected = selected.into();
     let galley = egui::WidgetText::from(selected.clone()).into_galley(

@@ -252,112 +252,169 @@ impl Laid {
     }
 }
 
+// How math is set, after TeX: shares of a run's height, sizes in ems (shares of the size the
+// part is set at) and small offsets in points.
+
+/// The share of a run's height above the baseline.
+const ASCENT: f32 = 0.78;
+/// The share of a run's height below the baseline.
+const DESCENT: f32 = 0.22;
+/// A script's size, as a share of its base's.
+const SCRIPT_SCALE: f32 = 0.7;
+/// How far a superscript's baseline rises, in ems.
+const SUPERSCRIPT_RISE: f32 = 0.42;
+/// How far a subscript's baseline drops, in ems.
+const SUBSCRIPT_DROP: f32 = 0.22;
+/// The points between a base and its scripts.
+const SCRIPT_KERN: f32 = 1.0;
+/// The points scripts add beside their own width: the kern before them and as much after.
+const SCRIPT_ROOM: f32 = 2.0;
+/// A fraction's numerator and denominator size, as a share of the fraction's.
+const FRACTION_SCALE: f32 = 0.85;
+/// The maths axis a fraction's bar sits on, in ems above the baseline.
+const AXIS: f32 = 0.3;
+/// The room between a fraction's bar and its numerator or denominator, in ems.
+const FRACTION_GAP: f32 = 0.12;
+/// The points a fraction's bar reaches past the wider of its parts.
+const FRACTION_OVERHANG: f32 = 4.0;
+/// The points beside a fraction's bar on either side.
+const FRACTION_SIDE: f32 = 1.0;
+/// The room between a radical's bar and what is under it, in ems.
+const RADICAL_GAP: f32 = 0.1;
+/// The room a radical adds above what is under it, in ems.
+const RADICAL_ROOM: f32 = 0.12;
+/// The points a radical's bar reaches past the sign and past what is under it.
+const RADICAL_OVERHANG: f32 = 1.0;
+/// The room between an accent's bar and its base, in ems.
+const ACCENT_GAP: f32 = 0.05;
+/// The room an accent's bar adds above its base, in ems.
+const ACCENT_ROOM: f32 = 0.1;
+
 /// Lay `node` out at `size` points.
 fn lay(ui: &Ui, node: &Node, size: f32, colour: Color32) -> Laid {
-    let text = |text: &str, upright: bool| {
-        let font = FontId::proportional(size);
-        let mut job = egui::text::LayoutJob::simple_singleline(text.to_string(), font, colour);
-        if !upright {
-            // Variables lean, as TeX sets them; digits and symbols do not.
-            if let Some(section) = job.sections.first_mut() {
-                section.format.italics = text.chars().all(char::is_alphabetic);
-            }
-        }
-        let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
-        let height = galley.size().y;
-        Laid {
-            width: galley.size().x,
-            up: height * 0.78,
-            down: height * 0.22,
-            marks: vec![Mark::Text(egui::vec2(0.0, -height * 0.78), galley)],
-        }
-    };
     match node {
-        Node::Text(value) => text(value, false),
-        Node::Upright(value) => text(value, true),
+        Node::Text(value) => lay_text(ui, value, false, size, colour),
+        Node::Upright(value) => lay_text(ui, value, true, size, colour),
         Node::Space(ems) => Laid { width: ems * size, ..Laid::empty() },
-        Node::Row(items) => {
-            let mut row = Laid::empty();
-            for item in items {
-                let laid = lay(ui, item, size, colour);
-                let at = egui::vec2(row.width, 0.0);
-                row.width += laid.width;
-                row.up = row.up.max(laid.up);
-                row.down = row.down.max(laid.down);
-                row.take(laid, at);
-            }
-            row
+        Node::Row(items) => lay_row(ui, items, size, colour),
+        Node::Scripts(base, sup, sub) => lay_scripts(ui, base, sup.as_deref(), sub.as_deref(), size, colour),
+        Node::Frac(top, bottom) => lay_frac(ui, top, bottom, size, colour),
+        Node::Sqrt(inner) => lay_sqrt(ui, inner, size, colour),
+        Node::Accent(base, accent) => lay_accent(ui, base, *accent, size, colour),
+    }
+}
+
+/// `text` as one run at `size` points: leaning when it is a variable unless `upright`.
+fn lay_text(ui: &Ui, text: &str, upright: bool, size: f32, colour: Color32) -> Laid {
+    let font = FontId::proportional(size);
+    let mut job = egui::text::LayoutJob::simple_singleline(text.to_string(), font, colour);
+    if !upright {
+        // Variables lean, as TeX sets them; digits and symbols do not.
+        if let Some(section) = job.sections.first_mut() {
+            section.format.italics = text.chars().all(char::is_alphabetic);
         }
-        Node::Scripts(base, sup, sub) => {
-            let mut laid = lay(ui, base, size, colour);
-            let start = laid.width;
-            let mut width = 0.0_f32;
-            if let Some(sup) = sup {
-                let script = lay(ui, sup, size * 0.7, colour);
-                let rise = size * 0.42;
-                laid.up = laid.up.max(rise + script.up);
-                width = width.max(script.width);
-                laid.take(script, egui::vec2(start + 1.0, -rise));
-            }
-            if let Some(sub) = sub {
-                let script = lay(ui, sub, size * 0.7, colour);
-                let drop = size * 0.22;
-                laid.down = laid.down.max(drop + script.down);
-                width = width.max(script.width);
-                laid.take(script, egui::vec2(start + 1.0, drop));
-            }
-            laid.width = start + width + 2.0;
+    }
+    let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
+    let height = galley.size().y;
+    Laid {
+        width: galley.size().x,
+        up: height * ASCENT,
+        down: height * DESCENT,
+        marks: vec![Mark::Text(egui::vec2(0.0, -height * ASCENT), galley)],
+    }
+}
+
+/// `items` one after another on the baseline.
+fn lay_row(ui: &Ui, items: &[Node], size: f32, colour: Color32) -> Laid {
+    let mut row = Laid::empty();
+    for item in items {
+        let laid = lay(ui, item, size, colour);
+        let at = egui::vec2(row.width, 0.0);
+        row.width += laid.width;
+        row.up = row.up.max(laid.up);
+        row.down = row.down.max(laid.down);
+        row.take(laid, at);
+    }
+    row
+}
+
+/// `base` with its superscript `sup` and subscript `sub`, smaller, after it.
+fn lay_scripts(ui: &Ui, base: &Node, sup: Option<&Node>, sub: Option<&Node>, size: f32, colour: Color32) -> Laid {
+    let mut laid = lay(ui, base, size, colour);
+    let start = laid.width;
+    let mut width = 0.0_f32;
+    if let Some(sup) = sup {
+        let script = lay(ui, sup, size * SCRIPT_SCALE, colour);
+        let rise = size * SUPERSCRIPT_RISE;
+        laid.up = laid.up.max(rise + script.up);
+        width = width.max(script.width);
+        laid.take(script, egui::vec2(start + SCRIPT_KERN, -rise));
+    }
+    if let Some(sub) = sub {
+        let script = lay(ui, sub, size * SCRIPT_SCALE, colour);
+        let drop = size * SUBSCRIPT_DROP;
+        laid.down = laid.down.max(drop + script.down);
+        width = width.max(script.width);
+        laid.take(script, egui::vec2(start + SCRIPT_KERN, drop));
+    }
+    laid.width = start + width + SCRIPT_ROOM;
+    laid
+}
+
+/// `top` over `bottom`, smaller, either side of a bar on the maths axis.
+fn lay_frac(ui: &Ui, top: &Node, bottom: &Node, size: f32, colour: Color32) -> Laid {
+    let (top, bottom) = (lay(ui, top, size * FRACTION_SCALE, colour), lay(ui, bottom, size * FRACTION_SCALE, colour));
+    let width = top.width.max(bottom.width) + FRACTION_OVERHANG;
+    // The bar on the maths axis, a little above the baseline.
+    let axis = -size * AXIS;
+    let gap = size * FRACTION_GAP;
+    let mut frac = Laid {
+        width: width + 2.0 * FRACTION_SIDE,
+        up: -axis + gap + top.up + top.down,
+        down: axis + gap + bottom.up + bottom.down,
+        marks: vec![Mark::Line(egui::vec2(FRACTION_SIDE, axis), egui::vec2(width + FRACTION_SIDE, axis))],
+    };
+    let top_at = egui::vec2(FRACTION_SIDE + (width - top.width) / 2.0, axis - gap - top.down);
+    let bottom_at = egui::vec2(FRACTION_SIDE + (width - bottom.width) / 2.0, axis + gap + bottom.up);
+    frac.take(top, top_at);
+    frac.take(bottom, bottom_at);
+    frac.down = frac.down.max(0.0);
+    frac
+}
+
+/// `inner` under a radical sign and its bar.
+fn lay_sqrt(ui: &Ui, inner: &Node, size: f32, colour: Color32) -> Laid {
+    let inner = lay(ui, inner, size, colour);
+    let sign = lay_text(ui, "√", true, size, colour);
+    let top = -inner.up - size * RADICAL_GAP;
+    let mut root = Laid {
+        width: sign.width + inner.width + 2.0 * RADICAL_OVERHANG,
+        up: inner.up + size * RADICAL_ROOM,
+        down: inner.down.max(sign.down),
+        marks: vec![Mark::Line(
+            egui::vec2(sign.width - RADICAL_OVERHANG, top),
+            egui::vec2(sign.width + inner.width + RADICAL_OVERHANG, top),
+        )],
+    };
+    let sign_width = sign.width;
+    root.take(sign, egui::Vec2::ZERO);
+    root.take(inner, egui::vec2(sign_width, 0.0));
+    root
+}
+
+/// `base` with `accent` over it: combined with a single letter, else a bar over the whole.
+fn lay_accent(ui: &Ui, base: &Node, accent: char, size: f32, colour: Color32) -> Laid {
+    match base {
+        Node::Text(value) | Node::Upright(value) if value.chars().count() == 1 => {
+            lay_text(ui, &format!("{value}{accent}"), matches!(base, Node::Upright(_)), size, colour)
+        }
+        other => {
+            let mut laid = lay(ui, other, size, colour);
+            let over = -laid.up - size * ACCENT_GAP;
+            laid.marks.push(Mark::Line(egui::vec2(0.0, over), egui::vec2(laid.width, over)));
+            laid.up += size * ACCENT_ROOM;
             laid
         }
-        Node::Frac(top, bottom) => {
-            let (top, bottom) = (lay(ui, top, size * 0.85, colour), lay(ui, bottom, size * 0.85, colour));
-            let width = top.width.max(bottom.width) + 4.0;
-            // The bar on the maths axis, a little above the baseline.
-            let axis = -size * 0.3;
-            let gap = size * 0.12;
-            let mut frac = Laid {
-                width: width + 2.0,
-                up: -axis + gap + top.up + top.down,
-                down: axis + gap + bottom.up + bottom.down,
-                marks: vec![Mark::Line(egui::vec2(1.0, axis), egui::vec2(width + 1.0, axis))],
-            };
-            let top_at = egui::vec2(1.0 + (width - top.width) / 2.0, axis - gap - top.down);
-            let bottom_at = egui::vec2(1.0 + (width - bottom.width) / 2.0, axis + gap + bottom.up);
-            frac.take(top, top_at);
-            frac.take(bottom, bottom_at);
-            frac.down = frac.down.max(0.0);
-            frac
-        }
-        Node::Sqrt(inner) => {
-            let inner = lay(ui, inner, size, colour);
-            let sign = text("√", true);
-            let top = -inner.up - size * 0.1;
-            let mut root = Laid {
-                width: sign.width + inner.width + 2.0,
-                up: inner.up + size * 0.12,
-                down: inner.down.max(sign.down),
-                marks: vec![Mark::Line(
-                    egui::vec2(sign.width - 1.0, top),
-                    egui::vec2(sign.width + inner.width + 1.0, top),
-                )],
-            };
-            let sign_width = sign.width;
-            root.take(sign, egui::Vec2::ZERO);
-            root.take(inner, egui::vec2(sign_width, 0.0));
-            root
-        }
-        Node::Accent(base, accent) => match base.as_ref() {
-            Node::Text(value) | Node::Upright(value) if value.chars().count() == 1 => {
-                text(&format!("{value}{accent}"), matches!(base.as_ref(), Node::Upright(_)))
-            }
-            other => {
-                let mut laid = lay(ui, other, size, colour);
-                let over = -laid.up - size * 0.05;
-                laid.marks.push(Mark::Line(egui::vec2(0.0, over), egui::vec2(laid.width, over)));
-                laid.up += size * 0.1;
-                laid
-            }
-        },
     }
 }
 
@@ -373,6 +430,7 @@ pub fn show(ui: &mut Ui, source: &str, size: f32) -> egui::Response {
         match mark {
             Mark::Text(at, galley) => painter.galley(origin + at, galley, colour),
             Mark::Line(from, to) => {
+                // conventions: allow line-width: a rule scales with its glyphs, a hairline at least
                 painter.line_segment([origin + from, origin + to], Stroke::new((size / 16.0).max(1.0), colour));
             }
         }
@@ -425,20 +483,19 @@ mod tests {
 
 #[cfg(test)]
 mod drawn {
+    use trellis_egui::look::Theme;
+    use trellis_egui::testing;
+
     #[test]
-    fn maths_is_drawn_in_either_theme_taller_for_a_fraction() {
-        for dark in [false, true] {
-            let ctx = egui::Context::default();
-            trellis_egui::look::install(&ctx);
-            ctx.set_theme(if dark { egui::Theme::Dark } else { egui::Theme::Light });
+    fn maths_is_drawn_in_every_theme_taller_for_a_fraction() {
+        for theme in Theme::ALL {
+            let ctx = testing::in_theme(theme);
             let mut heights = Vec::new();
-            ctx.run_ui(egui::RawInput::default(), |ui| {
+            testing::frame_ctx(&ctx, Vec::new(), |ui| {
                 for source in ["x", r"\frac{a}{b}", r"\sqrt{x^2_i} \hat{y} \bar{xy}"] {
                     heights.push(super::show(ui, source, trellis_egui::look::BODY_SIZE).rect.height());
                 }
-            })
-            .textures_delta
-            .clear();
+            });
             assert!(heights[1] > heights[0], "{heights:?}");
             assert!(heights.iter().all(|height| *height > 0.0));
         }

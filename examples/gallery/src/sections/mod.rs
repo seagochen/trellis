@@ -60,119 +60,198 @@ pub enum Section {
     Chart,
     /// Live pictures: synthetic CPU frames and a cube rendered with wgpu.
     Live,
-    /// Shapes, masks and selections drawn and edited over a synthetic picture.
+    /// Shapes drawn and edited over a synthetic picture, and a pixel brush built on canvas and texture.
     Annotate,
 }
 
+/// What the gallery knows of a page: one row of [`SECTIONS`].
+struct SectionInfo {
+    /// The page.
+    section: Section,
+    /// Its name in the navigation and its PNG's file name.
+    name: &'static str,
+    /// The Trellis module it shows and what is on it, under its title.
+    about: &'static str,
+    /// Its icon in the navigation.
+    icon: Icon,
+    /// Draw it with what it keeps between frames.
+    show: fn(&mut Ui, &mut Pages),
+}
+
+/// Every page, in the gallery's order, which is also [`Section`]'s: a page is a variant and
+/// a row here. A variant without its row is never constructed (a warning the checks deny),
+/// one out of order fails [`IN_ORDER`].
+const SECTIONS: &[SectionInfo] = &[
+    SectionInfo {
+        section: Section::Look,
+        name: "look",
+        about: "trellis::egui::look: every theme's palette, tones, line widths, the type, spacing and radius scales, heights",
+        icon: Icon::Brush,
+        show: |ui, _| look::show(ui),
+    },
+    SectionInfo {
+        section: Section::Controls,
+        name: "controls",
+        about: "trellis::egui::controls: buttons, tool buttons, fields, chips, toggles, sliders, choices",
+        icon: Icon::Pointer,
+        show: |ui, pages| controls::show(ui, &mut pages.controls),
+    },
+    SectionInfo {
+        section: Section::Feedback,
+        name: "feedback",
+        about: "trellis::egui::feedback: banners, callouts, wells, toasts, notices, notifications",
+        icon: Icon::Bell,
+        show: |ui, pages| feedback::show(ui, &mut pages.feedback),
+    },
+    SectionInfo {
+        section: Section::Dialog,
+        name: "dialog",
+        about: "trellis::egui::dialog: the dialog builder, its widths and kinds, confirm",
+        icon: Icon::Info,
+        show: |ui, pages| dialog::show(ui, &mut pages.dialog),
+    },
+    SectionInfo {
+        section: Section::Text,
+        name: "text",
+        about: "trellis::egui::text: held lines, names cut to fit, sizes, labels fitted",
+        icon: Icon::TextSpan,
+        show: |ui, _| text::show(ui),
+    },
+    SectionInfo {
+        section: Section::Nav,
+        name: "nav",
+        about: "trellis::egui::nav: tabs, segments, steps, navigation and tree rows, menus, bar items",
+        icon: Icon::SideBar,
+        show: |ui, pages| nav::show(ui, &mut pages.nav),
+    },
+    SectionInfo {
+        section: Section::Layout,
+        name: "layout",
+        about: "trellis::egui::layout: headings, cards, grids, boards, overlays, splitters, empty views",
+        icon: Icon::Dashboard,
+        show: |ui, pages| layout::show(ui, &mut pages.layout),
+    },
+    SectionInfo {
+        section: Section::History,
+        name: "history",
+        about: "trellis::egui::history: bounded undo and redo",
+        icon: Icon::History,
+        show: |ui, pages| history::show(ui, &mut pages.history),
+    },
+    SectionInfo {
+        section: Section::Data,
+        name: "data",
+        about: "trellis::egui::data: rows drawn only in view, the data table, quick pick",
+        icon: Icon::Table,
+        show: |ui, pages| data::show(ui, &mut pages.data),
+    },
+    SectionInfo {
+        section: Section::Canvas,
+        name: "canvas",
+        about: "trellis::egui::canvas: viewports fitted as Fit::Natural and Fit::Fill, zoom buttons",
+        icon: Icon::FitView,
+        show: |ui, pages| canvas::show(ui, &mut pages.canvas),
+    },
+    SectionInfo {
+        section: Section::Shortcuts,
+        name: "shortcuts",
+        about: "trellis::egui::shortcuts: chords, key caps, the bindings table, the shortcut sheet",
+        icon: Icon::Keyboard,
+        show: |ui, pages| shortcuts::show(ui, &mut pages.shortcuts),
+    },
+    SectionInfo {
+        section: Section::Shell,
+        name: "shell",
+        about: "trellis::egui::shell: title bar, menu bar, command centre, workbench, welcome, preferences",
+        icon: Icon::Panel,
+        show: |ui, pages| shell::show(ui, &mut pages.shell),
+    },
+    SectionInfo {
+        section: Section::Markdown,
+        name: "markdown",
+        about: "trellis::markdown: blocks, tables, code, formulas and Mermaid flowcharts",
+        icon: Icon::FileText,
+        show: |ui, _| markdown::show(ui),
+    },
+    SectionInfo {
+        section: Section::Files,
+        name: "files",
+        about: "trellis::files: the system's file dialogs, opened without blocking the window",
+        icon: Icon::Folder,
+        show: |ui, pages| files::show(ui, &mut pages.files),
+    },
+    SectionInfo {
+        section: Section::Icons,
+        name: "icons",
+        about: "trellis::egui::icons: every icon at 16, 20, 24 and 40 points, at rest, hovered, disabled",
+        icon: Icon::ImageStack,
+        show: |ui, _| icons::show(ui),
+    },
+    SectionInfo {
+        section: Section::Chart,
+        name: "chart",
+        about: "trellis::chart: eleven kinds of statistical chart with hue, size and style, over synthetic data",
+        icon: Icon::Notebook,
+        show: |ui, pages| chart::show(ui, &mut pages.chart),
+    },
+    SectionInfo {
+        section: Section::Live,
+        name: "live",
+        about: "trellis::egui::live: frames from any thread in a canvas, every status, a wgpu scene turned by dragging",
+        icon: Icon::Play,
+        show: |ui, pages| live::show(ui, &mut pages.live),
+    },
+    SectionInfo {
+        section: Section::Annotate,
+        name: "annotate",
+        about: "trellis::annotate: shapes over a canvas, with the tools that draw and edit them; a pixel brush on canvas and texture",
+        icon: Icon::Polygon,
+        show: |ui, pages| annotate::show(ui, &mut pages.annotate),
+    },
+];
+
+/// Whether row `at` of [`SECTIONS`] is the page whose variant is `at`, for every row: what
+/// [`Section::info`] reads a page's row by.
+const IN_ORDER: bool = {
+    let mut at = 0;
+    while at < SECTIONS.len() && SECTIONS[at].section as usize == at {
+        at += 1;
+    }
+    at == SECTIONS.len()
+};
+const _: () = assert!(IN_ORDER, "SECTIONS must list the pages in Section's order, each once");
+
 impl Section {
     /// Every page, in the gallery's order.
-    pub const ALL: [Section; 18] = [
-        Section::Look,
-        Section::Controls,
-        Section::Feedback,
-        Section::Dialog,
-        Section::Text,
-        Section::Nav,
-        Section::Layout,
-        Section::History,
-        Section::Data,
-        Section::Canvas,
-        Section::Shortcuts,
-        Section::Shell,
-        Section::Markdown,
-        Section::Files,
-        Section::Icons,
-        Section::Chart,
-        Section::Live,
-        Section::Annotate,
-    ];
+    pub const ALL: [Section; SECTIONS.len()] = {
+        let mut all = [Section::Look; SECTIONS.len()];
+        let mut at = 0;
+        while at < SECTIONS.len() {
+            all[at] = SECTIONS[at].section;
+            at += 1;
+        }
+        all
+    };
+
+    /// Its row of [`SECTIONS`].
+    fn info(self) -> &'static SectionInfo {
+        // In range: every variant has its row, at its own index (IN_ORDER).
+        &SECTIONS[self as usize]
+    }
 
     /// Its name in the navigation and its PNG's file name.
     pub fn name(self) -> &'static str {
-        match self {
-            Section::Look => "look",
-            Section::Controls => "controls",
-            Section::Feedback => "feedback",
-            Section::Dialog => "dialog",
-            Section::Text => "text",
-            Section::Nav => "nav",
-            Section::Layout => "layout",
-            Section::History => "history",
-            Section::Data => "data",
-            Section::Canvas => "canvas",
-            Section::Shortcuts => "shortcuts",
-            Section::Shell => "shell",
-            Section::Markdown => "markdown",
-            Section::Files => "files",
-            Section::Icons => "icons",
-            Section::Chart => "chart",
-            Section::Live => "live",
-            Section::Annotate => "annotate",
-        }
+        self.info().name
     }
 
     /// The Trellis module it shows and what is on it, under its title.
     pub fn about(self) -> &'static str {
-        match self {
-            Section::Look => {
-                "trellis::egui::look: every theme's palette, tones, line widths, the type, spacing and radius scales, heights"
-            }
-            Section::Controls => {
-                "trellis::egui::controls: buttons, tool buttons, fields, chips, toggles, sliders, choices"
-            }
-            Section::Feedback => "trellis::egui::feedback: banners, callouts, wells, toasts, notices, notifications",
-            Section::Dialog => "trellis::egui::dialog: the dialog builder, its widths and kinds, confirm",
-            Section::Text => "trellis::egui::text: held lines, names cut to fit, sizes, labels fitted",
-            Section::Nav => "trellis::egui::nav: tabs, segments, steps, navigation and tree rows, menus, bar items",
-            Section::Layout => {
-                "trellis::egui::layout: headings, cards, grids, boards, overlays, splitters, empty views"
-            }
-            Section::History => "trellis::egui::history: bounded undo and redo",
-            Section::Data => "trellis::egui::data: rows drawn only in view, the data table, quick pick",
-            Section::Canvas => "trellis::egui::canvas: viewports fitted as Fit::Natural and Fit::Fill, zoom buttons",
-            Section::Shortcuts => "trellis::egui::shortcuts: chords, key caps, the bindings table, the shortcut sheet",
-            Section::Shell => {
-                "trellis::egui::shell: title bar, menu bar, command centre, workbench, welcome, preferences"
-            }
-            Section::Markdown => "trellis::markdown: blocks, tables, code, formulas and Mermaid flowcharts",
-            Section::Files => "trellis::files: the system's file dialogs, opened without blocking the window",
-            Section::Icons => {
-                "trellis::egui::icons: every icon at 16, 20, 24 and 40 points, at rest, hovered, disabled"
-            }
-            Section::Chart => {
-                "trellis::chart: eleven kinds of statistical chart with hue, size and style, over synthetic data"
-            }
-            Section::Live => {
-                "trellis::egui::live: frames from any thread in a canvas, every status, a wgpu scene turned by dragging"
-            }
-            Section::Annotate => {
-                "trellis::annotate: shapes, a mask and a selection over a canvas, with the tools that draw and edit them"
-            }
-        }
+        self.info().about
     }
 
     /// Its icon in the navigation.
     pub fn icon(self) -> Icon {
-        match self {
-            Section::Look => Icon::Brush,
-            Section::Controls => Icon::Pointer,
-            Section::Feedback => Icon::Bell,
-            Section::Dialog => Icon::Info,
-            Section::Text => Icon::TextSpan,
-            Section::Nav => Icon::SideBar,
-            Section::Layout => Icon::Dashboard,
-            Section::History => Icon::History,
-            Section::Data => Icon::Table,
-            Section::Canvas => Icon::FitView,
-            Section::Shortcuts => Icon::Keyboard,
-            Section::Shell => Icon::Panel,
-            Section::Markdown => Icon::FileText,
-            Section::Files => Icon::Folder,
-            Section::Icons => Icon::ImageStack,
-            Section::Chart => Icon::Notebook,
-            Section::Live => Icon::Play,
-            Section::Annotate => Icon::Polygon,
-        }
+        self.info().icon
     }
 }
 
@@ -218,26 +297,7 @@ impl Pages {
 
     /// Draw `section`.
     pub fn show(&mut self, ui: &mut Ui, section: Section) {
-        match section {
-            Section::Look => look::show(ui),
-            Section::Controls => controls::show(ui, &mut self.controls),
-            Section::Feedback => feedback::show(ui, &mut self.feedback),
-            Section::Dialog => dialog::show(ui, &mut self.dialog),
-            Section::Text => text::show(ui),
-            Section::Nav => nav::show(ui, &mut self.nav),
-            Section::Layout => layout::show(ui, &mut self.layout),
-            Section::History => history::show(ui, &mut self.history),
-            Section::Data => data::show(ui, &mut self.data),
-            Section::Canvas => canvas::show(ui, &mut self.canvas),
-            Section::Shortcuts => shortcuts::show(ui, &mut self.shortcuts),
-            Section::Shell => shell::show(ui, &mut self.shell),
-            Section::Markdown => markdown::show(ui),
-            Section::Files => files::show(ui, &mut self.files),
-            Section::Icons => icons::show(ui),
-            Section::Chart => chart::show(ui, &mut self.chart),
-            Section::Live => live::show(ui, &mut self.live),
-            Section::Annotate => annotate::show(ui, &mut self.annotate),
-        }
+        (section.info().show)(ui, self);
     }
 }
 
@@ -271,4 +331,27 @@ fn sized(ui: &mut Ui, height: f32, add: impl FnOnce(&mut Ui)) -> egui::Rect {
     inside.set_clip_rect(rect.intersect(ui.clip_rect()));
     add(&mut inside);
     rect
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `--only` and the PNG files find a page by its name: no two alike, none empty.
+    #[test]
+    fn every_page_has_a_name_of_its_own_and_says_what_it_shows() {
+        let mut names: Vec<&str> = Section::ALL.map(Section::name).to_vec();
+        assert!(Section::ALL.iter().all(|section| !section.name().is_empty() && !section.about().is_empty()));
+        names.sort_unstable();
+        names.dedup();
+        assert_eq!(names.len(), Section::ALL.len(), "no two alike");
+    }
+
+    #[test]
+    fn every_page_is_its_own_row() {
+        for (at, section) in Section::ALL.into_iter().enumerate() {
+            assert_eq!(section as usize, at);
+            assert_eq!(section.info().section, section);
+        }
+    }
 }

@@ -19,7 +19,7 @@ fn frame() -> Frame {
         .and_then(|f| f.with_numeric("y", y))
         .and_then(|f| f.with_categorical("cat", cat))
         .and_then(|f| f.with_categorical("group", group))
-        .unwrap_or_default()
+        .expect("the test frame")
 }
 
 fn scene(chart: Chart<'_>) -> Result<crate::scene::Scene, ChartError> {
@@ -65,7 +65,7 @@ fn a_line_estimates_repeated_x() {
     let frame = Frame::default()
         .with_numeric("x", vec![1.0, 1.0, 1.0, 2.0, 2.0, 2.0])
         .and_then(|f| f.with_numeric("y", vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0]))
-        .unwrap_or_default();
+        .expect("the test frame");
     let found = scene(spec::line(&frame).x("x").y("y")).unwrap_or_else(|error| panic!("{error}"));
     let path = found.marks.iter().find_map(|mark| match mark {
         Mark::Path { points, .. } => Some(points.clone()),
@@ -90,11 +90,11 @@ fn empty_and_missing_data_have_nothing_to_draw() {
     let empty = Frame::default()
         .with_numeric("x", Vec::new())
         .and_then(|f| f.with_numeric("y", Vec::new()))
-        .unwrap_or_default();
+        .expect("the test frame");
     let nan = Frame::default()
         .with_numeric("x", vec![f64::NAN; 4])
         .and_then(|f| f.with_numeric("y", vec![f64::NAN; 4]))
-        .unwrap_or_default();
+        .expect("the test frame");
     for frame in [&empty, &nan] {
         for chart in [
             spec::scatter(frame).x("x").y("y"),
@@ -112,8 +112,10 @@ fn empty_and_missing_data_have_nothing_to_draw() {
 /// One point is drawn where it can be; a density of one value says why it cannot.
 #[test]
 fn one_point() {
-    let frame =
-        Frame::default().with_numeric("x", vec![3.0]).and_then(|f| f.with_numeric("y", vec![4.0])).unwrap_or_default();
+    let frame = Frame::default()
+        .with_numeric("x", vec![3.0])
+        .and_then(|f| f.with_numeric("y", vec![4.0]))
+        .expect("the test frame");
     assert!(scene(spec::scatter(&frame).x("x").y("y")).is_ok());
     assert!(scene(spec::hist(&frame).x("x")).is_ok());
     assert!(scene(spec::ecdf(&frame).x("x")).is_ok());
@@ -153,7 +155,7 @@ fn many_levels_fold_into_other() {
     let frame = Frame::default()
         .with_categorical("q", vec!["Q"; 11])
         .and_then(|f| f.with_categorical("line", levels))
-        .unwrap_or_default();
+        .expect("the test frame");
     let found = scene(spec::count(&frame).x("q").hue("line")).unwrap_or_else(|error| panic!("{error}"));
     assert_eq!(found.hues.len(), 8);
     assert_eq!(found.hues[7].slot, None);
@@ -171,7 +173,7 @@ fn heatmap_cells_take_their_mean() {
         .with_categorical("c", ["a", "a", "b"])
         .and_then(|f| f.with_categorical("r", ["r", "r", "r"]))
         .and_then(|f| f.with_numeric("v", vec![1.0, 3.0, 6.0]))
-        .unwrap_or_default();
+        .expect("the test frame");
     let found = scene(spec::heatmap(&frame).x("c").y("r").value("v")).unwrap_or_else(|error| panic!("{error}"));
     let places: Vec<f32> = found
         .marks
@@ -183,7 +185,7 @@ fn heatmap_cells_take_their_mean() {
         .collect();
     assert_eq!(places, [0.0, 1.0]);
     let centred =
-        scene(spec::heatmap(&frame).x("c").y("r").value("v").center(0.0)).unwrap_or_else(|error| panic!("{error}"));
+        scene(spec::heatmap(&frame).x("c").y("r").value("v").centre(0.0)).unwrap_or_else(|error| panic!("{error}"));
     assert!(centred.scale.is_some_and(|scale| scale.diverging && scale.low == -6.0 && scale.high == 6.0));
     assert!(found.scale.is_some_and(|scale| scale.map.is_none()), "the look's ramp by default");
 }
@@ -196,7 +198,7 @@ fn heatmap_takes_a_colour_map() {
         .with_categorical("c", ["a", "b"])
         .and_then(|f| f.with_categorical("r", ["r", "r"]))
         .and_then(|f| f.with_numeric("v", vec![1.0, 6.0]))
-        .unwrap_or_default();
+        .expect("the test frame");
     let base = || spec::heatmap(&frame).x("c").y("r").value("v");
     let map = |chart: Chart<'_>| scene(chart).ok().and_then(|found| found.scale).and_then(|scale| scale.map);
     assert_eq!(map(base().colormap(Colormap::Viridis)), Some(Shading::new(Colormap::Viridis)));
@@ -205,6 +207,12 @@ fn heatmap_takes_a_colour_map() {
     assert_eq!(map(base().reverse_colormap(true).colormap(Colormap::Inferno)), Some(reversed), "either order");
     assert_eq!(map(base().reverse_colormap(false)), None);
     assert_eq!(map(base().reverse_colormap(true)), Some(Shading::default().reversed(true)));
+    let options = crate::spec::Options {
+        colormap: Some(Colormap::Inferno),
+        reverse_colormap: true,
+        ..crate::spec::Options::default()
+    };
+    assert_eq!(map(base().options(options)), Some(reversed), "every option is in Options too");
 }
 
 /// Following the newest span of x, y fits the values in that span only.
@@ -229,7 +237,7 @@ fn recalled_statistics_match_by_place() {
     let doubled = Frame::default()
         .with_numeric("x", (0..24).map(|i| f64::from(i / 2)).collect::<Vec<_>>())
         .and_then(|f| f.with_numeric("y", (0..24).map(|i| f64::from(i % 5)).collect::<Vec<_>>()))
-        .unwrap_or_default();
+        .expect("the test frame");
     let line = spec::line(&doubled).x("x").y("y");
     let full = build(line.frame, &line.spec).unwrap_or_else(|error| panic!("{error}"));
     let recall = Recall::of(&full);
@@ -250,4 +258,22 @@ fn recalled_statistics_match_by_place() {
             .unwrap_or_else(|error| panic!("{error}"));
         assert!(!none.marks.iter().any(|mark| matches!(mark, Mark::ErrorBar { .. } | Mark::Violin { .. })));
     }
+}
+
+/// A heatmap whose cells all hold one value places them where the colour scale puts any value
+/// of an empty range ([`crate::scale::position`]): at its low end.
+#[test]
+fn heatmap_of_one_value_sits_at_the_scale_s_low_end() {
+    let frame = Frame::default()
+        .with_categorical("c", ["a", "b"])
+        .and_then(|f| f.with_categorical("r", ["r", "r"]))
+        .and_then(|f| f.with_numeric("v", vec![4.0, 4.0]))
+        .expect("the test frame");
+    let found = scene(spec::heatmap(&frame).x("c").y("r").value("v")).expect("a heatmap");
+    let places: Vec<f32> = found
+        .marks
+        .iter()
+        .filter_map(|mark| if let Mark::Cell { place, .. } = mark { Some(*place) } else { None })
+        .collect();
+    assert_eq!(places, [0.0, 0.0]);
 }

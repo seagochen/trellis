@@ -276,8 +276,6 @@ fn near(a: Vec2, b: Vec2, tolerance: f32) -> bool {
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::unwrap_used, clippy::panic, reason = "a test fails loudly")]
-
     use super::*;
 
     /// A typical program's window: opened at this size, never smaller than the other.
@@ -402,7 +400,7 @@ mod tests {
     }
 
     fn assert_size(window: &Windows, expected: [f32; 2]) {
-        let inner = window.seen().inner.unwrap();
+        let inner = window.seen().inner.expect("the fake window always has an inner size");
         let tolerance = window.seen().tolerance();
         assert!(near(inner, Vec2::from(expected), tolerance), "content {inner:?}, asked for {expected:?}");
     }
@@ -423,7 +421,10 @@ mod tests {
         for (native, caption) in SCREENS {
             let mut window = Windows::opened(native, caption);
             // Uncorrected, the caption's height more.
-            assert!(window.seen().inner.unwrap().y > INITIAL_WINDOW[1] + 29.0, "{native}");
+            assert!(
+                window.seen().inner.expect("the fake window always has an inner size").y > INITIAL_WINDOW[1] + 29.0,
+                "{native}"
+            );
             let mut sizing = Sizing::starting(Vec2::from(INITIAL_WINDOW), least());
             settle(&mut sizing, &mut window);
             assert_size(&window, INITIAL_WINDOW);
@@ -466,7 +467,7 @@ mod tests {
         let (mut sizing, mut window) = started(1.0, 31.0);
         navigate(&mut sizing, &mut window, [1366.0, 768.0]);
         window.move_to_screen(1.5, 46.0);
-        let before = window.seen().inner.unwrap();
+        let before = window.seen().inner.expect("the fake window always has an inner size");
         settle(&mut sizing, &mut window);
         assert_size(&window, before.into());
         assert!(near(window.smallest(), Vec2::from(MIN_WINDOW), window.seen().tolerance()), "{:?}", window.smallest());
@@ -523,7 +524,10 @@ mod tests {
             let mut sizing = Sizing::starting(Vec2::from(INITIAL_WINDOW), least());
             settle(&mut sizing, &mut window);
             assert!(sizing.caption.is_none(), "{native}");
-            assert!(window.seen().inner.unwrap().y > at_zoom.y + 20.0, "{native}: the caption's height more");
+            assert!(
+                window.seen().inner.expect("the fake window always has an inner size").y > at_zoom.y + 20.0,
+                "{native}: the caption's height more"
+            );
         }
         for zoom in [1.0, 0.0, -1.0, f32::NAN, f32::INFINITY] {
             assert_eq!(

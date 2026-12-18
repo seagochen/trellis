@@ -146,6 +146,10 @@ fn diagram_ui(ui: &mut Ui, source: &str, closed: bool, id: egui::Id, cx: &mut Co
 }
 
 /// The frame of a code block or a diagram: a surface with a border.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a Trellis surface: egui's Frame made here in the look's colours and margins"
+)]
 pub fn code_frame(ui: &Ui) -> Frame {
     let palette = Palette::of(ui);
     Frame::new()
@@ -191,6 +195,10 @@ fn code_block_ui(ui: &mut Ui, language: &str, code: &str, id: egui::Id, cx: &mut
 }
 
 /// A quote: its blocks indented, a bar down their left.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a Trellis surface: egui's Frame made here in the look's colours and margins"
+)]
 fn quote_ui(ui: &mut Ui, children: &[Block], cx: &mut Context<'_>) {
     let rect =
         Frame::new().inner_margin(MARKDOWN_QUOTE_MARGIN).show(ui, |ui| blocks_ui(ui, children, cx)).response.rect;
@@ -224,6 +232,10 @@ fn list_ui(ui: &mut Ui, ordered: Option<u64>, items: &[ListItem], cx: &mut Conte
 }
 
 /// A table in a frame, scrolled sideways when wide, its header row bold.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a Trellis surface: egui's Frame made here in the look's colours and margins"
+)]
 fn table_ui(ui: &mut Ui, alignments: &[Alignment], header: &Row, rows: &[Row], cx: &mut Context<'_>) {
     let columns = header.len().max(rows.iter().map(Vec::len).max().unwrap_or_default());
     if columns == 0 {
@@ -344,7 +356,7 @@ fn link_ui(ui: &mut Ui, text: &str, url: &str, style: Style, setting: Setting, c
     let palette = Palette::of(ui);
     let rich = styled(RichText::new(text).size(setting.size), style, setting);
     if opens(url) {
-        let link = ui.add(egui::Link::new(rich.color(palette.accent).underline())).on_hover_text(url);
+        let link = ui.add(egui::Link::new(rich.color(palette.accent_ink).underline())).on_hover_text(url);
         if link.clicked() {
             cx.host.open_link(ui.ctx(), url.trim());
         }

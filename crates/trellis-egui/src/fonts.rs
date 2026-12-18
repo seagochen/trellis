@@ -3,6 +3,7 @@
 //! the program asks for them, then the CJK fonts, each moved onto its family's baseline and
 //! placed before egui's symbol font.
 
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -12,13 +13,13 @@ use trellis_fonts::{Choice, Resolved, baseline_shift, line_metrics, resolve};
 /// CJK text around them: CJK fonts go before it.
 pub const ICON_FONT: &str = "emoji-icon-font";
 
-/// The fonts for `choice` ([`definitions`]), installed in `ctx` unless they are there
-/// already (a context keeps the language it was given): the first CJK font used, when one
-/// was found.
+/// The fonts for `choice` ([`definitions`]), installed in `ctx` unless the same choice is
+/// there already (its language, named font, general list and system text; a context keeps
+/// the choice it was given): the first CJK font used, when one was found.
 pub fn install(ctx: &egui::Context, choice: &Choice<'_>) -> Option<PathBuf> {
     let id = egui::Id::new("trellis-fonts");
-    let key = (choice.language.to_string(), choice.system_text);
-    let installed = ctx.data(|data| data.get_temp::<((String, bool), Option<PathBuf>)>(id));
+    let key = choice_key(choice);
+    let installed = ctx.data(|data| data.get_temp::<(u64, Option<PathBuf>)>(id));
     if let Some((_, path)) = installed.filter(|(done, _)| *done == key) {
         return path;
     }
@@ -26,6 +27,13 @@ pub fn install(ctx: &egui::Context, choice: &Choice<'_>) -> Option<PathBuf> {
     ctx.set_fonts(fonts);
     ctx.data_mut(|data| data.insert_temp(id, (key, cjk.clone())));
     cjk
+}
+
+/// What tells one `choice` from another for [`install`]: everything but how files are read.
+fn choice_key(choice: &Choice<'_>) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    (choice.language, choice.named, choice.general, choice.system_text).hash(&mut hasher);
+    hasher.finish()
 }
 
 /// The fonts for `choice`: the system's interface and code fonts first when it asks for
@@ -82,10 +90,41 @@ fn add_fallback(names: &mut Vec<String>, name: &str) {
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::unwrap_used)]
+    use std::path::Path;
 
     use super::*;
-    use trellis_fonts::{CjkFont, Font};
+    use trellis_fonts::{CjkFont, Font, FontFiles};
+
+    /// Only `named.ttf` and `general.ttf` can be read, each egui's own Latin font standing in
+    /// for a CJK one.
+    struct StandIn;
+
+    impl FontFiles for StandIn {
+        fn read(&self, path: &Path) -> Option<&'static [u8]> {
+            let known = path == Path::new("named.ttf") || path == Path::new("general.ttf");
+            known.then(|| {
+                &*Box::leak(egui::FontDefinitions::default().font_data["Ubuntu-Light"].font.to_vec().into_boxed_slice())
+            })
+        }
+        fn list(&self, _dir: &Path) -> Vec<PathBuf> {
+            Vec::new()
+        }
+    }
+
+    /// A choice in English with `named` and `general`, the system's text fonts left out.
+    fn choice<'a>(named: Option<&'a Path>, general: &'a [&'a str]) -> Choice<'a> {
+        Choice { language: "en", named, general, system_text: false, files: &StandIn }
+    }
+
+    #[test]
+    fn a_changed_named_font_or_general_list_is_installed_in_the_same_language() {
+        let ctx = egui::Context::default();
+        assert_eq!(install(&ctx, &choice(None, &[])), None);
+        let named = Path::new("named.ttf");
+        assert_eq!(install(&ctx, &choice(Some(named), &[])), Some(named.to_path_buf()), "the named font");
+        assert_eq!(install(&ctx, &choice(None, &["general.ttf"])), Some(PathBuf::from("general.ttf")), "the list");
+        assert_eq!(install(&ctx, &choice(None, &[])), None, "back to none");
+    }
 
     #[test]
     fn cjk_fonts_go_before_the_symbol_font() {
@@ -112,7 +151,10 @@ mod tests {
         assert_eq!(monospace.first().map(String::as_str), Some("code"));
         for (names, name) in [(proportional, "cjk"), (monospace, "cjk-code")] {
             let (at, icon) = (names.iter().position(|n| n == name), names.iter().position(|n| n == ICON_FONT));
-            assert!(at.unwrap() + 1 == icon.unwrap(), "{names:?}");
+            assert!(
+                at.expect("the CJK font is in the family") + 1 == icon.expect("the icon font is in the family"),
+                "{names:?}"
+            );
         }
         // The same font as the primary: nothing to move.
         assert_eq!(fonts.font_data["cjk-code"].tweak.y_offset_factor, 0.0);

@@ -9,8 +9,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
-/// Folders of the tree that hold no committed text: build output, git's own, scanner caches.
-const SKIPPED_DIRS: &[&str] = &["target", ".git", "cache", "node_modules"];
+/// Entries of the tree that hold no committed text: build output, git's own (a folder in a
+/// clone, a file naming the real one in a worktree), scanner caches.
+const SKIPPED: &[&str] = &["target", ".git", "cache", "node_modules"];
 /// Dot-folders whose files are committed, from the root; other dot-folders are a tool's local
 /// state (an agent's settings, an editor's), which may well name the machine.
 const DOT_DIRS: &[&str] = &[".github", ".shenshi", ".claude/skills"];
@@ -20,6 +21,8 @@ const BINARY_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "gif", "ico", "icns",
 const PLACEHOLDER_USERS: &[&str] = &["someone", "user", "username", "me", "example", "name", "runner"];
 /// Mail domains that reach no one: documentation domains and SSH's algorithm suffix.
 const PLACEHOLDER_DOMAINS: &[&str] = &["example.com", "example.org", "example.net", "openssh.com"];
+/// Documents whose `name.md#12-heading` is a link to a heading, not an issue.
+const DOCUMENT_EXTENSIONS: &[&str] = &["md", "html", "htm"];
 /// Words that may stand before `#<number>` without naming another repository: this one,
 /// and the words that introduce an issue or a list.
 const ISSUE_WORDS: &[&str] = &["trellis", "issue", "issues", "pr", "see", "and", "or", "fixes", "closes", "refs"];
@@ -34,11 +37,14 @@ fn text_files(root: &Path, dir: &Path, found: &mut Vec<PathBuf>) {
     for entry in entries.flatten() {
         let path = entry.path();
         let name = entry.file_name().to_string_lossy().into_owned();
+        if SKIPPED.contains(&name.as_str()) {
+            continue;
+        }
         if path.is_dir() {
             let relative = path.strip_prefix(root).unwrap_or(&path).to_string_lossy().replace('\\', "/");
             let committed = DOT_DIRS.iter().any(|d| d.starts_with(&relative) || relative.starts_with(d));
             let hidden = relative.split('/').any(|part| part.starts_with('.')) && !committed;
-            if !hidden && !SKIPPED_DIRS.contains(&name.as_str()) {
+            if !hidden {
                 text_files(root, &path, found);
             }
         } else {
@@ -105,7 +111,8 @@ fn plan_files(line: &str) -> Vec<String> {
 
 /// `owner/repo#N`, `repo#N` or `repo #N` (N a number) where the repository is not this one. A colour
 /// (`#fff`, `#1e1e1e`), an attribute (`#[derive]`), a heading (`## Usage`) and a format
-/// flag (`{:#x}`) are not numbers ended by a word boundary, so they are not issues.
+/// flag (`{:#x}`) are not numbers ended by a word boundary, so they are not issues; nor is a
+/// link to a document's heading (`guide.md#2-usage`).
 fn foreign_issues(line: &str) -> Vec<String> {
     let bytes = line.as_bytes();
     let mut found = Vec::new();
@@ -128,6 +135,11 @@ fn foreign_issues(line: &str) -> Vec<String> {
         let token: String = token.chars().rev().collect();
         let token = token.trim_end_matches("'s").trim_matches(|c| ".'".contains(c));
         let repository = token.rsplit('/').next().unwrap_or("").to_lowercase();
+        let document =
+            repository.rsplit_once('.').is_some_and(|(_, extension)| DOCUMENT_EXTENSIONS.contains(&extension));
+        if attached && document {
+            continue;
+        }
         let named = repository.chars().next().is_some_and(|c| c.is_ascii_alphabetic());
         if named && !ISSUE_WORDS.contains(&repository.as_str()) {
             found.push(format!("{token} #{}", &line[at + 1..at + 1 + digits]));
@@ -183,4 +195,24 @@ fn the_checks_tell_references_from_look_alikes() {
     {
         assert!(foreign_issues(fine).is_empty(), "{fine}");
     }
+    // A link to a numbered heading of a document is not an issue.
+    for anchor in ["guide.md~12-usage", "(docs/design.md~3)", "page.html~2"] {
+        let anchor = anchor.replace('~', "#");
+        assert!(foreign_issues(&anchor).is_empty(), "{anchor}");
+    }
+}
+
+#[test]
+fn git_s_own_entry_is_skipped_as_a_folder_or_a_worktree_s_file() {
+    let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join("public-text-tree");
+    // Left over from an earlier run, or absent: either way the tree is made afresh.
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir_all(root.join("src")).expect("the target's temporary folder is writable");
+    fs::create_dir_all(root.join("clone/.git")).expect("the target's temporary folder is writable");
+    fs::write(root.join("clone/.git/config"), "[core]").expect("the target's temporary folder is writable");
+    fs::write(root.join(".git"), "gitdir: elsewhere").expect("the target's temporary folder is writable");
+    fs::write(root.join("src/lib.rs"), "").expect("the target's temporary folder is writable");
+    let mut found = Vec::new();
+    text_files(&root, &root, &mut found);
+    assert_eq!(found, [root.join("src/lib.rs")]);
 }

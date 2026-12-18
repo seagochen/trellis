@@ -12,9 +12,9 @@
 
 use egui::emath::GuiRounding as _;
 use egui::load::{SizeHint, TexturePoll};
-use egui::{Color32, ImageSource, Painter, Rect, Response, Sense, TextureOptions, Ui, Vec2, Widget, pos2};
+use egui::{Color32, ImageSource, Painter, Pos2, Rect, Response, Sense, TextureOptions, Ui, Vec2, Widget};
 
-use crate::look::{ICON_DEPTH_MIN, ICON_DEPTH_SHIFT, icon_depth};
+use crate::look::{ICON_DEPTH_MIN, ICON_DEPTH_SHIFT, ICON_SMALL, icon_depth};
 
 /// Declares [`Icon`], [`Icon::ALL`], each icon's name and its SVG from one list: each icon
 /// once, with its file `icons/<name>.svg`.
@@ -347,6 +347,14 @@ impl From<Icon> for ImageSource<'static> {
     }
 }
 
+/// The folding mark of a tree row, a navigation group or a collapsing header, centred on
+/// `centre`: the chevron right (›) while `folded`, down (⌄) when open, [`ICON_SMALL`] square,
+/// in `ink`. Every folding control draws its mark here, so they all fold alike.
+pub fn paint_fold(painter: &Painter, centre: Pos2, folded: bool, ink: Color32) {
+    let mark = if folded { Icon::ChevronRight } else { Icon::ChevronDown };
+    paint(painter, Rect::from_center_size(centre, Vec2::splat(ICON_SMALL)), mark, ink);
+}
+
 /// Paint `icon` filling `rect` in `ink`, with its depth copy when `rect` is large enough
 /// ([`ICON_DEPTH_MIN`]). Nothing is drawn until the image is loaded.
 pub fn paint<'a>(painter: &Painter, rect: Rect, icon: impl Into<ImageSource<'a>>, ink: Color32) {
@@ -358,7 +366,7 @@ pub fn paint<'a>(painter: &Painter, rect: Rect, icon: impl Into<ImageSource<'a>>
     let Ok(TexturePoll::Ready { texture }) = icon.into().load(ctx, TextureOptions::LINEAR, hint) else {
         return;
     };
-    let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+    let uv = crate::texture::WHOLE;
     let side = rect.width().min(rect.height());
     if side >= ICON_DEPTH_MIN {
         let shift = Vec2::splat((side * ICON_DEPTH_SHIFT).round().max(1.0));

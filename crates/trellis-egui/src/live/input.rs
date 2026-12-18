@@ -1,7 +1,9 @@
 //! What the pointer and the keyboard did over a 3D view this frame, handed to the program to
 //! move its camera: the view itself pans and zooms nothing.
 
-use egui::{Event, EventFilter, Key, Modifiers, PointerButton, Pos2, Rect, Response, Ui, Vec2};
+use egui::{Event, EventFilter, Key, Modifiers, PointerButton, Pos2, Response, Ui, Vec2};
+
+use crate::canvas::View;
 
 /// One frame's input over a view in [`Mode::Scene`](super::Mode::Scene).
 #[derive(Clone, Debug, PartialEq)]
@@ -64,20 +66,22 @@ fn drag(response: &Response, button: PointerButton) -> Vec2 {
     if response.dragged_by(button) { response.drag_delta() } else { Vec2::ZERO }
 }
 
-/// The pixel of a picture of `pixels` shown at `content` under `pointer`, when over it.
-pub(super) fn pixel_at(content: Rect, pixels: Vec2, pointer: Pos2) -> Option<Pos2> {
-    if !content.contains(pointer) || content.width() <= 0.0 || content.height() <= 0.0 {
+/// The pixel of the picture shown in `view` (its size in pixels) under `pointer`, when over
+/// it.
+pub(super) fn pixel_at(view: &View, pointer: Pos2) -> Option<Pos2> {
+    let content = view.content_rect();
+    if !content.is_positive() || !content.contains(pointer) {
         return None;
     }
-    let at = (pointer - content.min) / content.size() * pixels;
-    let most = (pixels - Vec2::splat(1.0)).max(Vec2::ZERO);
+    let at = view.to_content(pointer);
+    let most = (view.size - Vec2::splat(1.0)).max(Vec2::ZERO);
     Some(Pos2::new(at.x.floor().clamp(0.0, most.x), at.y.floor().clamp(0.0, most.y)))
 }
 
-/// This frame's input over the view `response`, whose picture of `pixels` is shown at
-/// `content`: a click or drag gives it focus; while focused, the arrows and Tab stay with it;
-/// the scroll over it is taken from the page.
-pub(super) fn read(ui: &Ui, response: &Response, content: Rect, pixels: Vec2) -> SceneInput {
+/// This frame's input over the view `response`, whose picture is shown as `view` says: a
+/// click or drag gives it focus; while focused, the arrows and Tab stay with it; the scroll
+/// over it is taken from the page.
+pub(super) fn read(ui: &Ui, response: &Response, view: &View) -> SceneInput {
     if response.clicked() || response.drag_started() {
         response.request_focus();
     }
@@ -112,7 +116,7 @@ pub(super) fn read(ui: &Ui, response: &Response, content: Rect, pixels: Vec2) ->
         scroll,
         zoom,
         modifiers,
-        hover: response.hover_pos().and_then(|pointer| pixel_at(content, pixels, pointer)),
+        hover: response.hover_pos().and_then(|pointer| pixel_at(view, pointer)),
         focused,
         pressed,
         held,

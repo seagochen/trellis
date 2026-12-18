@@ -4,7 +4,9 @@
 
 use egui::{Id, Popup, Response, Sense, Ui};
 
-use crate::look::{BODY_SIZE, CONTROL_HEIGHT, MENU_BAR_MENU_WIDTH, Palette, RADIUS_SMALL, ROW_HEIGHT, SPACE_S};
+use crate::look::{
+    BODY_SIZE, CONTROL_HEIGHT, MENU_BAR_MENU_WIDTH, Palette, RADIUS_SMALL, ROW_HEIGHT, SPACE_S, VEIL_BAR,
+};
 use crate::nav::{line, paint_line};
 
 /// Where the menu bar's open menu is kept between frames, for moving to another name.
@@ -21,7 +23,7 @@ pub fn menu_bar_item(ui: &mut Ui, text: &str) -> Response {
     let (rect, response) = ui.allocate_exact_size(egui::vec2(galley.size().x + 2.0 * SPACE_S, height), Sense::click());
     let lit = Popup::is_id_open(ui.ctx(), Popup::default_response_id(&response)) || response.hovered();
     if lit {
-        ui.painter().rect_filled(rect, RADIUS_SMALL, palette.veil(0x1A));
+        ui.painter().rect_filled(rect, RADIUS_SMALL, palette.veil(VEIL_BAR));
     }
     let ink = if lit { palette.text } else { palette.text_muted };
     paint_line(ui, galley, rect.left() + SPACE_S, rect, ink);

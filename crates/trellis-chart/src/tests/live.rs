@@ -6,16 +6,18 @@ use egui::accesskit::Role;
 use egui::{Event, Modifiers, MouseWheelUnit, PointerButton, Shape, Vec2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
-use trellis_egui::look::chart::CHART_MARKER;
-use trellis_egui::look::{self, Look, contrast_ratio};
+use trellis_egui::look::chart::{CHART_MARKER, CHART_TICK};
+use trellis_egui::look::{Look, Theme, contrast_ratio};
+use trellis_egui::testing::shapes;
 
-use super::{circles_in as circles, colours, shapes_of as shapes, themes};
+use super::{circles_in as circles, colours};
 use crate::frame::{Frame, Value};
 use crate::kinds::{self, tally};
 use crate::pace::{STATS_INTERVAL, STATS_SETTLE, kept_scene, tally as hashes};
 use crate::scene::Mark;
 use crate::spec::{Chart, Kind};
-use crate::view::{ChartState, Range};
+use crate::view::{ChartState, Range, TableKept};
+use crate::words::number;
 
 /// What a live harness draws: a chart of `kind` over `frame` (x "t", y "v", hue "g" when
 /// `hue`), by `revision` when given, following `follow` of x when given.
@@ -52,7 +54,7 @@ impl Live {
 
     /// Push the row (`t`, `v`, `g`).
     fn push(&mut self, t: f64, v: f64, g: &str) {
-        self.frame.push_row(&[t.into(), v.into(), Value::from(g)]).unwrap();
+        self.frame.push_row(&[t.into(), v.into(), Value::from(g)]).expect("the row fits the frame's columns");
     }
 }
 
@@ -65,7 +67,7 @@ fn rows(count: u32) -> Frame {
         .with_numeric("t", t)
         .and_then(|f| f.with_numeric("v", v))
         .and_then(|f| f.with_categorical("g", g))
-        .unwrap()
+        .expect("the test frame")
 }
 
 fn harness(live: Live, look: Look, dark: bool) -> Harness<'static, Live> {
@@ -76,14 +78,13 @@ fn harness(live: Live, look: Look, dark: bool) -> Harness<'static, Live> {
         },
         live,
     );
-    look::install_look(&harness.ctx, look);
-    harness.ctx.set_theme(if dark { egui::Theme::Dark } else { egui::Theme::Light });
+    Theme { look, dark }.install(&harness.ctx);
     harness.run_steps(3);
     harness
 }
 
 fn id(harness: &Harness<'_, Live>) -> egui::Id {
-    harness.state().id.unwrap()
+    harness.state().id.expect("the chart was shown, so its id is kept")
 }
 
 fn window(harness: &Harness<'_, Live>) -> Option<(Range, Range)> {
@@ -96,7 +97,7 @@ fn description(harness: &Harness<'_, Live>) -> String {
 }
 
 fn plot(harness: &Harness<'_, Live>) -> egui::Rect {
-    crate::show::plot_rect(&harness.ctx, id(harness)).unwrap()
+    crate::show::plot_rect(&harness.ctx, id(harness)).expect("the chart was drawn, so its plot rect is kept")
 }
 
 /// Scroll the wheel over the plot's centre and let egui spread it out.
@@ -238,7 +239,7 @@ fn a_double_click_resumes() {
 /// ground and its frame set apart from it.
 #[test]
 fn the_button_shows_in_every_theme() {
-    for (look, dark) in themes() {
+    for Theme { look, dark } in Theme::ALL {
         let mut live = Live::new(Kind::Line, rows(51));
         live.follow = Some(10.0);
         let mut harness = harness(live, look, dark);
@@ -285,7 +286,7 @@ fn costly_statistics_keep_a_slower_pace_then_settle() {
     for row in 60..60 + frames {
         harness.state_mut().push(f64::from(row / 3), f64::from(row % 7), "a");
         harness.step();
-        let scene = kept_scene(&harness.ctx, id(&harness)).unwrap();
+        let scene = kept_scene(&harness.ctx, id(&harness)).expect("the chart was drawn, so its scene is kept");
         let newest = f64::from(row / 3);
         let reaches = scene.marks.iter().any(|mark| match mark {
             Mark::Path { points, .. } => points.last().is_some_and(|at| at[0] == newest),
@@ -302,8 +303,11 @@ fn costly_statistics_keep_a_slower_pace_then_settle() {
     assert_eq!(tally::full(), before + 1, "one full computation once the data stands still");
     let live = harness.state();
     let chart = live.chart();
-    let settled = kept_scene(&harness.ctx, id(&harness)).unwrap();
-    let still = kinds::build(chart.frame, &chart.spec).unwrap();
+    let settled = kept_scene(&harness.ctx, id(&harness)).expect("the chart was drawn, so its scene is kept");
+    let still = crate::scene::Scene {
+        version: settled.version,
+        ..kinds::build(chart.frame, &chart.spec).expect("the spec builds on its frame")
+    };
     assert_eq!(format!("{settled:?}"), format!("{still:?}"), "the same as for data that never changed");
 }
 
@@ -315,14 +319,63 @@ fn densities_keep_their_curve_until_settled() {
         .with_numeric("t", (0..80).map(|i| f64::from(i % 9)).collect::<Vec<_>>())
         .and_then(|f| f.with_numeric("v", vec![0.0; 80]))
         .and_then(|f| f.with_categorical("g", vec!["a"; 80]))
-        .unwrap();
+        .expect("the test frame");
     let mut harness = harness(live, Look::STANDARD, false);
-    let first = kept_scene(&harness.ctx, id(&harness)).unwrap();
+    let first = kept_scene(&harness.ctx, id(&harness)).expect("the chart was drawn, so its scene is kept");
     harness.state_mut().push(30.0, 0.0, "a");
     harness.step();
-    let meanwhile = kept_scene(&harness.ctx, id(&harness)).unwrap();
+    let meanwhile = kept_scene(&harness.ctx, id(&harness)).expect("the chart was drawn, so its scene is kept");
     assert!(std::sync::Arc::ptr_eq(&first, &meanwhile), "the last curve, not a new one yet");
     harness.run_steps((STATS_SETTLE * 60.0) as usize + 2);
-    let settled = kept_scene(&harness.ctx, id(&harness)).unwrap();
+    let settled = kept_scene(&harness.ctx, id(&harness)).expect("the chart was drawn, so its scene is kept");
     assert!(!std::sync::Arc::ptr_eq(&first, &settled));
+}
+
+/// A following window whose first tick lies just inside its left edge draws no gridline beside
+/// the y axis's baseline: no line twice.
+#[test]
+fn a_following_window_draws_no_gridline_beside_the_baseline() {
+    for (look, dark) in [(Look::STANDARD, false), (Look::HIGH_CONTRAST, true)] {
+        let mut live = Live::new(Kind::Line, rows(40));
+        live.follow = Some(10.0);
+        // The newest x puts the window at 29.99 to 39.99: the tick at 30 a hair inside its edge.
+        live.push(39.99, 0.0, "a");
+        let harness = harness(live, look, dark);
+        assert!(description(&harness).contains("29.99"), "{}", description(&harness));
+        let plot = plot(&harness);
+        let grid = colours(look, dark).grid;
+        let beside = shapes(&harness.output().shapes)
+            .into_iter()
+            .filter(|shape| {
+                matches!(shape, Shape::LineSegment { points, stroke }
+                if stroke.color == grid && points[0].x == points[1].x && (0.5..CHART_TICK).contains(&(points[0].x - plot.left())))
+            })
+            .count();
+        assert_eq!(beside, 0, "{look:?}");
+    }
+}
+
+/// A live chart's table view, sorted by a column, keeps to the rows shown: a rolling window
+/// (as many rows each frame) is sorted again as the rows change, its columns sized again.
+#[test]
+fn a_sorted_table_follows_a_rolling_window() {
+    let mut frame = rows(20);
+    frame.set_max_rows(Some(20));
+    let mut harness = harness(Live::new(Kind::Scatter, frame), Look::STANDARD, false);
+    harness.get_by_label("Show as table").click();
+    harness.run_steps(3);
+    let table = id(&harness).with("table");
+    harness.ctx.data_mut(|data| data.get_temp_mut_or_default::<TableKept>(table).0.sort = Some((1, true)));
+    harness.run_steps(3);
+    let before = kept_scene(&harness.ctx, id(&harness)).expect("the chart was drawn, so its scene is kept");
+    for t in 20..30 {
+        harness.state_mut().push(f64::from(t), -100.0 - f64::from(t), "a");
+    }
+    harness.run_steps(3);
+    let scene = kept_scene(&harness.ctx, id(&harness)).expect("the chart was drawn, so its scene is kept");
+    assert_eq!(scene.table.rows.len(), before.table.rows.len(), "as many rows");
+    assert_ne!(scene.version, before.version, "another version: order and widths worked out again");
+    let kept: TableKept =
+        harness.ctx.data(|data| data.get_temp(table)).expect("the table was shown, so its state is kept");
+    assert_eq!(scene.table.rows[kept.0.model_row(0)].1[1], number(-129.0), "the least y first");
 }

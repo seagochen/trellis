@@ -229,7 +229,7 @@ impl GpuPass<'_> {
     }
 
     /// What preparing the target did, or why there is none at the view's size.
-    pub fn target(&self) -> Result<Prepared, TargetError> {
+    pub fn prepared(&self) -> Result<Prepared, TargetError> {
         self.prepared
     }
 

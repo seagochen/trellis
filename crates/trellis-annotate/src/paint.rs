@@ -1,22 +1,22 @@
 //! Drawing shapes and what the tools show over a canvas. A shape's outline and fill take the
 //! program's colour ([`ClassColour`]: data); everything else is the look's
 //! (`trellis_egui::look::annotate`): outline widths, how translucent a fill is, the light
-//! marks with their dark casing (vertex dots, the picked vertex's ring, box handles, the
-//! brush's circle, a marquee). Under high contrast outlines are wider and cased, and vertices
-//! are squares and the picked one a diamond, so they are told apart by shape too.
+//! marks with their dark casing (vertex dots, the picked vertex's ring, box handles). Under
+//! high contrast outlines are wider and cased, and vertices are squares and the picked one a
+//! diamond, so they are told apart by shape too.
 
-use egui::{Mesh, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2};
+use egui::{Color32, Mesh, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2};
 use trellis_egui::canvas::View;
 use trellis_egui::look::Palette;
 use trellis_egui::look::annotate::{
-    ANNOTATE_CURSOR, ANNOTATE_DASH, ANNOTATE_EMPHASIS, ANNOTATE_FILL, ANNOTATE_FILL_STRONG, ANNOTATE_HANDLE,
-    ANNOTATE_RING, ANNOTATE_RING_WIDTH, ANNOTATE_VERTEX, ANNOTATE_VERTEX_PICKED, AnnotateColors,
+    ANNOTATE_EMPHASIS, ANNOTATE_FILL, ANNOTATE_FILL_STRONG, ANNOTATE_HANDLE, ANNOTATE_RING, ANNOTATE_RING_WIDTH,
+    ANNOTATE_VERTEX, ANNOTATE_VERTEX_PICKED, AnnotateColours,
 };
 
 use crate::colour::ClassColour;
 use crate::geometry::{Geometry, box_handles, rotated_corners, triangulate};
 use crate::hit::Handles;
-use crate::tools::{MarqueeTool, PolygonTool, RectTool, SelectTool};
+use crate::tools::{PolygonTool, RectTool, SelectTool};
 
 /// How a shape stands out.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -31,7 +31,7 @@ pub enum Emphasis {
 }
 
 /// The marks' colours and widths of the theme `painter` draws in.
-fn marks(painter: &Painter) -> AnnotateColors {
+fn marks(painter: &Painter) -> AnnotateColours {
     Palette::of_ctx(painter.ctx()).annotate()
 }
 
@@ -40,27 +40,27 @@ fn on_screen(view: &View, points: &[Pos2]) -> Vec<Pos2> {
     points.iter().map(|point| view.to_screen(*point)).collect()
 }
 
-/// An outline through `points` (screen; `closed` back to the first) in `colour`, `width` wide;
+/// A mark in `colour` over its dark casing: `shape(grown, colour)` is the mark grown by
+/// `grown` on each side, drawn first grown by the casing width in the casing's colour, then
+/// as itself. Every cased mark and outline is drawn here, so the casing is one rule.
+fn cased(painter: &Painter, marks: &AnnotateColours, colour: Color32, shape: impl Fn(f32, Color32) -> Shape) {
+    painter.add(shape(marks.casing_width(), marks.casing));
+    painter.add(shape(0.0, colour));
+}
+
+/// An outline in `colour`, `width` wide, along `path` (the shape it makes with a stroke);
 /// cased in the marks' dark colour under high contrast.
-fn outline(
-    painter: &Painter,
-    points: Vec<Pos2>,
-    closed: bool,
-    colour: egui::Color32,
-    width: f32,
-    marks: &AnnotateColors,
-) {
-    let line = |stroke: Stroke| {
-        if closed { Shape::closed_line(points.clone(), stroke) } else { Shape::line(points.clone(), stroke) }
-    };
+fn outline(painter: &Painter, marks: &AnnotateColours, colour: Color32, width: f32, path: impl Fn(Stroke) -> Shape) {
+    let line = |grown: f32, colour: Color32| path(Stroke::new(width + 2.0 * grown, colour));
     if marks.high {
-        painter.add(line(Stroke::new(width + 2.0 * marks.casing_width(), marks.casing)));
+        cased(painter, marks, colour, line);
+    } else {
+        painter.add(line(0.0, colour));
     }
-    painter.add(line(Stroke::new(width, colour)));
 }
 
 /// Fill the polygon `points` (screen) in `colour`, convex or not.
-fn fill(painter: &Painter, points: &[Pos2], colour: egui::Color32) {
+fn fill(painter: &Painter, points: &[Pos2], colour: Color32) {
     let mut mesh = Mesh::default();
     for point in points {
         mesh.colored_vertex(*point, colour);
@@ -77,31 +77,29 @@ fn fill(painter: &Painter, points: &[Pos2], colour: egui::Color32) {
 /// high contrast.
 pub fn paint_vertex(painter: &Painter, at: Pos2, radius: f32) {
     let marks = marks(painter);
-    let casing = radius + marks.casing_width();
     if marks.high {
-        painter.rect_filled(Rect::from_center_size(at, Vec2::splat(2.0 * casing)), 0.0, marks.casing);
-        painter.rect_filled(Rect::from_center_size(at, Vec2::splat(2.0 * radius)), 0.0, marks.mark);
+        cased(painter, &marks, marks.mark, |grown, colour| {
+            Shape::rect_filled(Rect::from_center_size(at, Vec2::splat(2.0 * (radius + grown))), 0.0, colour)
+        });
     } else {
-        painter.circle_filled(at, casing, marks.casing);
-        painter.circle_filled(at, radius, marks.mark);
+        cased(painter, &marks, marks.mark, |grown, colour| Shape::circle_filled(at, radius + grown, colour));
     }
 }
 
 /// The ring round a picked vertex at `at` (screen); a diamond under high contrast.
 pub fn paint_ring(painter: &Painter, at: Pos2) {
     let marks = marks(painter);
-    let casing = Stroke::new(ANNOTATE_RING_WIDTH + 2.0 * marks.casing_width(), marks.casing);
-    let ring = Stroke::new(ANNOTATE_RING_WIDTH, marks.mark);
+    let ring = |grown: f32, colour: Color32| Stroke::new(ANNOTATE_RING_WIDTH + 2.0 * grown, colour);
     if marks.high {
         let diamond: Vec<Pos2> = [Vec2::new(0.0, -1.0), Vec2::new(1.0, 0.0), Vec2::new(0.0, 1.0), Vec2::new(-1.0, 0.0)]
             .iter()
             .map(|direction| at + *direction * (ANNOTATE_RING + marks.casing_width()))
             .collect();
-        painter.add(Shape::closed_line(diamond.clone(), casing));
-        painter.add(Shape::closed_line(diamond, ring));
+        cased(painter, &marks, marks.mark, |grown, colour| Shape::closed_line(diamond.clone(), ring(grown, colour)));
     } else {
-        painter.circle_stroke(at, ANNOTATE_RING, casing);
-        painter.circle_stroke(at, ANNOTATE_RING, ring);
+        cased(painter, &marks, marks.mark, |grown, colour| {
+            Shape::circle_stroke(at, ANNOTATE_RING, ring(grown, colour))
+        });
     }
 }
 
@@ -130,19 +128,9 @@ pub fn paint_shape(painter: &Painter, view: &View, geometry: &Geometry, colour: 
     }
     let points = on_screen(view, &geometry.points());
     fill(painter, &points, colour.gamma_multiply(if strong { ANNOTATE_FILL_STRONG } else { ANNOTATE_FILL }));
-    outline(painter, points, true, colour, width, &marks);
+    outline(painter, &marks, colour, width, |stroke| Shape::closed_line(points.clone(), stroke));
     if emphasis == Emphasis::Selected && geometry.has_vertices() {
         paint_vertices(painter, view, &geometry.points(), None);
-    }
-}
-
-/// A region's outlines (content units, as `Mask::outline` gives them) in the program's
-/// `colour`.
-pub fn paint_rings(painter: &Painter, view: &View, rings: &[Vec<Pos2>], colour: ClassColour, emphasis: Emphasis) {
-    let marks = marks(painter);
-    let width = marks.line() + if emphasis == Emphasis::Plain { 0.0 } else { ANNOTATE_EMPHASIS };
-    for ring in rings {
-        outline(painter, on_screen(view, ring), true, colour.colour(), width, &marks);
     }
 }
 
@@ -155,9 +143,13 @@ pub fn paint_handles(painter: &Painter, view: &View, geometry: &Geometry, handle
         Handles::Resize => {
             for handle in box_handles(rect, degrees) {
                 let at = view.to_screen(handle.at);
-                let casing = ANNOTATE_HANDLE + 2.0 * marks.casing_width();
-                painter.rect_filled(Rect::from_center_size(at, Vec2::splat(casing)), 0.0, marks.casing);
-                painter.rect_filled(Rect::from_center_size(at, Vec2::splat(ANNOTATE_HANDLE)), 0.0, marks.mark);
+                cased(painter, &marks, marks.mark, |grown, colour| {
+                    Shape::rect_filled(
+                        Rect::from_center_size(at, Vec2::splat(ANNOTATE_HANDLE + 2.0 * grown)),
+                        0.0,
+                        colour,
+                    )
+                });
             }
         }
         Handles::Turn => {
@@ -196,7 +188,8 @@ pub fn paint_placing(painter: &Painter, view: &View, tool: &PolygonTool, colour:
     let marks = marks(painter);
     let mut points = tool.points().to_vec();
     points.extend(tool.preview(view));
-    outline(painter, on_screen(view, &points), false, colour.colour(), marks.line(), &marks);
+    let points = on_screen(view, &points);
+    outline(painter, &marks, colour.colour(), marks.line(), |stroke| Shape::line(points.clone(), stroke));
     paint_vertices(painter, view, tool.points(), tool.picked());
 }
 
@@ -205,37 +198,8 @@ pub fn paint_drawing(painter: &Painter, view: &View, tool: &RectTool, colour: Cl
     if let Some(rect) = tool.drawing() {
         let marks = marks(painter);
         let screen = view.rect_to_screen(rect);
-        if marks.high {
-            let casing = Stroke::new(marks.line() + 2.0 * marks.casing_width(), marks.casing);
-            painter.rect_stroke(screen, 0.0, casing, StrokeKind::Middle);
-        }
-        painter.rect_stroke(screen, 0.0, Stroke::new(marks.line(), colour.colour()), StrokeKind::Middle);
+        outline(painter, &marks, colour.colour(), marks.line(), |stroke| {
+            Shape::rect_stroke(screen, 0.0, stroke, StrokeKind::Middle)
+        });
     }
-}
-
-/// The outline a marquee is drawing: dashed light on a dark casing.
-pub fn paint_marquee(painter: &Painter, view: &View, tool: &MarqueeTool) {
-    let Some(points) = tool.outline() else { return };
-    let mut path = match points {
-        [a, b] => crate::geometry::rect_corners(Rect::from_two_pos(view.to_screen(*a), view.to_screen(*b))).to_vec(),
-        _ => on_screen(view, points),
-    };
-    if path.len() < 2 {
-        return;
-    }
-    if let Some(first) = path.first().copied() {
-        path.push(first);
-    }
-    let marks = marks(painter);
-    painter.add(Shape::line(path.clone(), Stroke::new(ANNOTATE_CURSOR + 2.0 * marks.casing_width(), marks.casing)));
-    let [dash, gap] = ANNOTATE_DASH;
-    painter.extend(Shape::dashed_line(&path, Stroke::new(ANNOTATE_CURSOR, marks.mark), dash, gap));
-}
-
-/// A round brush's reach: a light circle on a dark casing, `radius` screen points round `at`
-/// (a brush's radius in content units times the view's zoom).
-pub fn paint_brush_cursor(painter: &Painter, at: Pos2, radius: f32) {
-    let marks = marks(painter);
-    painter.circle_stroke(at, radius, Stroke::new(ANNOTATE_CURSOR + 2.0 * marks.casing_width(), marks.casing));
-    painter.circle_stroke(at, radius, Stroke::new(ANNOTATE_CURSOR, marks.mark));
 }

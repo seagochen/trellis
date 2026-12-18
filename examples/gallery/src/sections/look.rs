@@ -4,7 +4,7 @@
 
 use egui::{Color32, RichText, Sense, StrokeKind, Ui, Vec2};
 use trellis::egui::controls::tag_frame;
-use trellis::egui::look::{self as tokens, Look, Palette, Tone};
+use trellis::egui::look::{self as tokens, Palette, Theme, Tone};
 
 use super::{caption, group};
 
@@ -58,26 +58,24 @@ const THEME_NAME_WIDTH: f32 = 170.0;
 /// over white on its left half and black on its right, so a glass ground shows through.
 fn every_palette(ui: &mut Ui, shown: &Palette) {
     let (white, black) = (tokens::HIGH_CONTRAST_LIGHT.page, tokens::HIGH_CONTRAST_DARK.page);
-    for look in Look::ALL {
-        for dark in [false, true] {
-            let palette = look.palette(dark);
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = tokens::SPACE_XXS;
-                let name = crate::app::theme_name(&palette);
-                let (rect, _) = ui.allocate_exact_size(Vec2::new(THEME_NAME_WIDTH, CHIP), Sense::hover());
-                let font = egui::FontId::proportional(tokens::SMALL_SIZE);
-                ui.painter().text(rect.left_center(), egui::Align2::LEFT_CENTER, name, font, shown.text);
-                for (slot, colour) in slots(&palette) {
-                    let (rect, response) = ui.allocate_exact_size(Vec2::splat(CHIP), Sense::hover());
-                    let (left, right) = rect.split_left_right_at_fraction(0.5);
-                    ui.painter().rect_filled(left, 0.0, white);
-                    ui.painter().rect_filled(right, 0.0, black);
-                    ui.painter().rect_filled(rect, 0.0, colour);
-                    ui.painter().rect_stroke(rect, 0.0, shown.line(shown.border), StrokeKind::Inside);
-                    response.on_hover_text(format!("{slot} {}", hex(colour)));
-                }
-            });
-        }
+    for theme in Theme::ALL {
+        let palette = theme.palette();
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = tokens::SPACE_XXS;
+            let name = theme.label();
+            let (rect, _) = ui.allocate_exact_size(Vec2::new(THEME_NAME_WIDTH, CHIP), Sense::hover());
+            let font = egui::FontId::proportional(tokens::SMALL_SIZE);
+            ui.painter().text(rect.left_center(), egui::Align2::LEFT_CENTER, name, font, shown.text);
+            for (slot, colour) in slots(&palette) {
+                let (rect, response) = ui.allocate_exact_size(Vec2::splat(CHIP), Sense::hover());
+                let (left, right) = rect.split_left_right_at_fraction(0.5);
+                ui.painter().rect_filled(left, 0.0, white);
+                ui.painter().rect_filled(right, 0.0, black);
+                ui.painter().rect_filled(rect, 0.0, colour);
+                ui.painter().rect_stroke(rect, 0.0, shown.line(shown.border), StrokeKind::Inside);
+                response.on_hover_text(format!("{slot} {}", hex(colour)));
+            }
+        });
     }
 }
 
@@ -185,7 +183,7 @@ fn bar(ui: &mut Ui, length: f32, thickness: f32, palette: &Palette) {
 /// Draw the page.
 pub fn show(ui: &mut Ui) {
     let palette = Palette::of(ui);
-    group(ui, &format!("Palette ({})", crate::app::theme_name(&palette)), |ui| {
+    group(ui, &format!("Palette ({})", Theme::of(ui).label()), |ui| {
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = Vec2::splat(tokens::SPACE_S);
             for (name, colour) in slots(&palette) {

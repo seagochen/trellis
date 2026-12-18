@@ -2,7 +2,7 @@
 //!
 //! - [`page`](mod@page): a page's fixed heading over a body that scrolls or fills the rest;
 //! - [`heading`]: page and card titles;
-//! - [`surface`]: cards and outlined boxes, room around contents, a narrowed column, foldable cards and
+//! - [`surface`]: cards, outlined boxes and wells, room around contents, a narrowed column, foldable cards and
 //!   sections, stat tiles,
 //!   copyable text, the fade over a scroll area with more below, cards chosen by a click;
 //! - [`grid`]: cards in as many columns as fit;
@@ -31,5 +31,5 @@ pub use page::{Body, PageSpec, page, page_with};
 pub use splitter::{Side, Splitter, drag_edge};
 pub use surface::{
     card, card_frame, choice_card, collapsible_card, collapsing, copy_block, framed, inset, more_below, narrow,
-    option_card, outlined_frame, stat_tile,
+    option_card, outlined_frame, stat_tile, well,
 };

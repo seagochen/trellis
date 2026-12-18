@@ -32,8 +32,10 @@ pub struct Choice<'a> {
 /// How the program reads the system's font files: the library does no
 /// input or output of its own.
 pub trait FontFiles {
-    /// The bytes of the file at `path`, when it can be read.
-    fn read(&self, path: &Path) -> Option<Vec<u8>>;
+    /// The bytes of the file at `path`, when it can be read. They are kept for as long as
+    /// the program runs (an interface library holds fonts that long anyway), so a source
+    /// that reads a disk keeps each file once, as [`LocalFiles`] does.
+    fn read(&self, path: &Path) -> Option<&'static [u8]>;
     /// The entries of the folder `dir`, none when it cannot be read.
     fn list(&self, dir: &Path) -> Vec<PathBuf>;
 }
@@ -169,25 +171,12 @@ pub fn fallbacks(choice: &Choice<'_>) -> [(&'static str, Vec<PathBuf>, String); 
     ]
 }
 
-/// The font files read so far: each is read once, however often the
-/// language changes, and kept for as long as the program runs (an interface library holds
-/// fonts that long anyway).
-static READ: Mutex<BTreeMap<PathBuf, &'static [u8]>> = Mutex::new(BTreeMap::new());
-
-/// The first of `paths` that can be read: its path and bytes.
+/// The first of `paths` that `files` can read: its path and bytes.
 pub fn first_readable<'a>(
     paths: impl IntoIterator<Item = &'a Path>,
     files: &dyn FontFiles,
 ) -> Option<(PathBuf, &'static [u8])> {
-    paths.into_iter().find_map(|path| {
-        let mut read = READ.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(bytes) = read.get(path) {
-            return Some((path.to_path_buf(), *bytes));
-        }
-        let bytes: &'static [u8] = Box::leak(files.read(path)?.into_boxed_slice());
-        read.insert(path.to_path_buf(), bytes);
-        Some((path.to_path_buf(), bytes))
-    })
+    paths.into_iter().find_map(|path| files.read(path).map(|bytes| (path.to_path_buf(), bytes)))
 }
 
 /// The face of the font file `bytes` to use for `language`: the first named
@@ -240,9 +229,18 @@ pub fn baseline_shift(primary: (f32, f32), fallback: (f32, f32)) -> f32 {
 /// [`Choice::files`] when it reads fonts itself.
 pub struct LocalFiles;
 
+/// The files [`LocalFiles`] has read: each once, however often the language changes.
+static READ: Mutex<BTreeMap<PathBuf, &'static [u8]>> = Mutex::new(BTreeMap::new());
+
 impl FontFiles for LocalFiles {
-    fn read(&self, path: &Path) -> Option<Vec<u8>> {
-        std::fs::read(path).ok()
+    fn read(&self, path: &Path) -> Option<&'static [u8]> {
+        let mut read = READ.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(bytes) = read.get(path) {
+            return Some(bytes);
+        }
+        let bytes: &'static [u8] = Box::leak(std::fs::read(path).ok()?.into_boxed_slice());
+        read.insert(path.to_path_buf(), bytes);
+        Some(bytes)
     }
 
     fn list(&self, dir: &Path) -> Vec<PathBuf> {
@@ -315,7 +313,7 @@ mod tests {
     struct NoFiles;
 
     impl FontFiles for NoFiles {
-        fn read(&self, _path: &Path) -> Option<Vec<u8>> {
+        fn read(&self, _path: &Path) -> Option<&'static [u8]> {
             None
         }
         fn list(&self, _dir: &Path) -> Vec<PathBuf> {
@@ -374,12 +372,21 @@ mod tests {
         assert_eq!(resolve(&editor("zh-Hans")), Resolved::default());
     }
 
+    #[test]
+    fn a_source_never_sees_the_files_another_has_read() {
+        // Any bytes will do: only that they were read matters, not what they draw.
+        let files = OneFont(b"not a font");
+        let one = Choice { files: &files, ..editor("zh-Hans") };
+        assert!(resolve(&one).code.is_some());
+        assert_eq!(resolve(&editor("zh-Hans")), Resolved::default());
+    }
+
     /// A stand-in file system holding one font, under the general list's first name.
-    struct OneFont(Vec<u8>);
+    struct OneFont(&'static [u8]);
 
     impl FontFiles for OneFont {
-        fn read(&self, path: &Path) -> Option<Vec<u8>> {
-            (path == Path::new(GENERAL[0]) || path == Path::new(CODE[0])).then(|| self.0.clone())
+        fn read(&self, path: &Path) -> Option<&'static [u8]> {
+            (path == Path::new(GENERAL[0]) || path == Path::new(CODE[0])).then_some(self.0)
         }
         fn list(&self, _dir: &Path) -> Vec<PathBuf> {
             Vec::new()
@@ -388,12 +395,9 @@ mod tests {
 
     #[test]
     fn a_found_file_is_resolved_once_per_face_and_a_named_one_comes_first() {
-        // Any parseable font will do; the test does not care what it draws.
-        let Some(bytes) = [GENERAL, INTERFACE, CODE].concat().iter().find_map(|path| std::fs::read(path).ok()) else {
-            eprintln!("skipped: no system font on this computer");
-            return;
-        };
-        let files = OneFont(bytes);
+        // Any parseable font will do, the test does not care what it draws: egui's own, so the
+        // test runs on every computer whatever fonts it has.
+        let files = OneFont(epaint_default_fonts::HACK_REGULAR);
         let choice = Choice { language: "zh-Hans", named: None, general: GENERAL, system_text: true, files: &files };
         let resolved = resolve(&choice);
         assert_eq!(resolved.code.as_ref().map(|font| font.path.as_path()), Some(Path::new(CODE[0])));

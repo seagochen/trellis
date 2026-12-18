@@ -1,5 +1,3 @@
-#![allow(clippy::unwrap_used, clippy::expect_used, reason = "tests")]
-
 //! The canvas: zooming about a point and within the zooms allowed, fitting, the mapping both
 //! ways, what is asked done at the next frame, the zoom buttons clicked, labels that read on
 //! any colour; in both themes, sized from the look.
@@ -85,14 +83,14 @@ fn fitted_content_is_centred_within_the_margin_and_not_past_its_most() {
 
 #[test]
 fn a_canvas_fits_its_content_when_first_shown_and_does_what_is_asked_next_frame() {
-    for theme in crate::testing::variants() {
+    for theme in crate::look::Theme::ALL {
         let palette = theme.palette();
-        let ctx = theme.ctx();
+        let ctx = crate::testing::in_theme(theme);
         let mut canvas = Canvas::new(0.02..=64.0, Fit::Fill);
         let size = Vec2::new(2000.0, 1000.0);
         let mut view = None;
         let output = frame_ctx(&ctx, Vec::new(), |ui| view = Some(canvas.show(ui, size, true).1));
-        let view = view.unwrap();
+        let view = view.expect("the canvas is drawn in the frame");
         assert!((view.content_rect().center() - view.rect.center()).length() < 0.01, "centred");
         assert!(view.content_rect().width() <= view.rect.width() - 2.0 * CANVAS_FIT_MARGIN + 0.01);
         assert!(
@@ -112,7 +110,7 @@ fn a_canvas_fits_its_content_when_first_shown_and_does_what_is_asked_next_frame(
         canvas.set_view(1.0, Some(Pos2::new(100.0, 100.0)));
         let mut shown = None;
         frame_ctx(&ctx, Vec::new(), |ui| shown = Some(canvas.show(ui, size, true).1));
-        let shown = shown.unwrap();
+        let shown = shown.expect("the canvas is drawn in the frame");
         assert_eq!(canvas.zoom(), 1.0);
         assert!((shown.to_screen(Pos2::new(100.0, 100.0)) - shown.rect.center()).length() < 0.01);
         assert_eq!(canvas.last(), Some(shown));
@@ -149,8 +147,8 @@ fn the_zoom_buttons_zoom_about_the_middle_and_ask_for_a_fit() {
 
 #[test]
 fn the_view_bar_holds_the_program_s_slots_either_side() {
-    for theme in crate::testing::variants() {
-        let ctx = theme.ctx();
+    for theme in crate::look::Theme::ALL {
+        let ctx = crate::testing::in_theme(theme);
         let mut canvas = Canvas::new(0.1..=8.0, Fit::Fill);
         let (mut leading, mut trailing) = (Rect::NOTHING, Rect::NOTHING);
         frame_ctx(&ctx, Vec::new(), |ui| {
@@ -168,6 +166,10 @@ fn the_view_bar_holds_the_program_s_slots_either_side() {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "data colours a program gives a label, made from numbers as a program would"
+)]
 fn a_label_reads_on_its_colour_and_is_padded_from_the_look() {
     for tint in [Color32::YELLOW, Color32::from_rgb(20, 40, 160), Color32::from_rgba_unmultiplied(0, 200, 0, 90)] {
         let ink = ink_on(tint);
@@ -177,8 +179,15 @@ fn a_label_reads_on_its_colour_and_is_padded_from_the_look() {
     let ctx = themed(false);
     let mut chip = Rect::NOTHING;
     let anchor = Pos2::new(100.0, 100.0);
-    frame_ctx(&ctx, Vec::new(), |ui| chip = label_chip(ui.painter(), anchor, "cat".into(), 14.0, Color32::RED));
+    let output = frame_ctx(&ctx, Vec::new(), |ui| {
+        chip = label_chip(ui.painter(), anchor, "cat".into(), 14.0, [200, 40, 10, 90]);
+    });
     assert_eq!(chip.left_bottom(), anchor, "above its anchor");
+    let near = |[r, g, b, a]: [u8; 4]| r.abs_diff(200) <= 2 && g.abs_diff(40) <= 2 && b.abs_diff(10) <= 2 && a == 255;
+    assert!(
+        crate::testing::fills(&output.shapes).iter().any(|(_, fill)| near(fill.to_srgba_unmultiplied())),
+        "the class's colour, made opaque"
+    );
     assert!(chip.height() > 2.0 * CANVAS_LABEL_PAD.y + 10.0);
 }
 
@@ -190,7 +199,7 @@ fn a_canvas_fits_small_content_by_its_fit_natural_at_its_size_fill_to_the_view()
         let mut canvas = Canvas::new(IMAGE_ZOOMS, fit);
         let mut view = None;
         frame_ctx(&ctx, Vec::new(), |ui| view = Some(canvas.show(ui, small, true).1));
-        let view = view.unwrap();
+        let view = view.expect("the canvas is drawn in the frame");
         if natural {
             assert_eq!(canvas.zoom(), 1.0, "a picture looked at keeps its size");
         } else {
@@ -199,4 +208,152 @@ fn a_canvas_fits_small_content_by_its_fit_natural_at_its_size_fill_to_the_view()
         }
     }
     assert_eq!(Fit::Natural.most(0.5), 0.5, "never past the most zoom there is");
+}
+
+/// The wheel's scroll of `delta` points down the page (negative scrolls down, zooms out).
+fn wheel(delta: f32) -> egui::Event {
+    egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: Vec2::new(0.0, delta),
+        phase: egui::TouchPhase::Move,
+        modifiers: egui::Modifiers::NONE,
+    }
+}
+
+/// A page in a scroll area: a strip, a canvas 200 points tall, a long strip; the canvas and
+/// how far the page has scrolled.
+struct Page {
+    canvas: Canvas,
+    offset: f32,
+}
+
+/// The page in a harness 400 × 300, a 60th of a second a step (two clicks make a double click).
+fn page() -> egui_kittest::Harness<'static, Page> {
+    let mut harness =
+        egui_kittest::Harness::builder().with_size(Vec2::new(400.0, 300.0)).with_step_dt(1.0 / 60.0).build_ui_state(
+            |ui, page: &mut Page| {
+                let output = egui::ScrollArea::vertical().show(ui, |ui| {
+                    ui.allocate_space(Vec2::new(ui.available_width(), 100.0));
+                    ui.allocate_ui(Vec2::new(ui.available_width(), 200.0), |ui| {
+                        page.canvas.show(ui, Vec2::new(200.0, 100.0), true);
+                    });
+                    ui.allocate_space(Vec2::new(ui.available_width(), 600.0));
+                });
+                page.offset = output.state.offset.y;
+            },
+            Page { canvas: Canvas::new(IMAGE_ZOOMS, Fit::Natural), offset: 0.0 },
+        );
+    harness.run_steps(2);
+    harness
+}
+
+/// A double click of the primary button at `at`.
+fn double_click(harness: &mut egui_kittest::Harness<'static, Page>, at: Pos2) {
+    for pressed in [true, false, true, false] {
+        harness.event(egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.step();
+    }
+}
+
+#[test]
+fn the_wheel_and_a_pinch_zoom_a_canvas_in_a_scroll_area_and_the_page_stays() {
+    let mut harness = page();
+    let fitted = harness.state().canvas.zoom();
+    let over = Pos2::new(150.0, 180.0);
+    harness.hover_at(over);
+    harness.event(wheel(-120.0));
+    // egui spreads a wheel's scroll over several frames: let it settle.
+    harness.run_steps(60);
+    let wheeled = harness.state().canvas.zoom();
+    assert!(wheeled < fitted, "zoomed out: {fitted} → {wheeled}");
+    assert_eq!(harness.state().offset, 0.0, "the page does not scroll under the canvas");
+    let under = harness.state().canvas.last().map(|view| view.to_content(over));
+    harness.event(egui::Event::Zoom(2.0));
+    harness.run_steps(2);
+    assert!((harness.state().canvas.zoom() - wheeled * 2.0).abs() < 1e-4, "a pinch zooms as much");
+    let kept = harness.state().canvas.last().map(|view| view.to_content(over));
+    assert!(under.zip(kept).is_some_and(|(under, kept)| under.distance(kept) < 0.01), "about the pointer");
+    double_click(&mut harness, over);
+    harness.run_steps(2);
+    assert_eq!(harness.state().canvas.zoom(), fitted, "a double click fits again");
+    harness.hover_at(Pos2::new(150.0, 50.0));
+    harness.event(wheel(-120.0));
+    harness.run_steps(60);
+    assert!(harness.state().offset > 0.0, "off the canvas the page scrolls");
+}
+
+#[test]
+fn a_diagram_s_area_zooms_with_the_wheel_and_a_pinch() {
+    let mut harness = egui_kittest::Harness::builder().with_size(Vec2::new(400.0, 300.0)).build_ui_state(
+        |ui, (view, origin): &mut (Viewport, Vec2)| {
+            *origin = area(ui, view, &mut false, None).origin;
+        },
+        (Viewport::new(0.1..=10.0), Vec2::ZERO),
+    );
+    harness.run();
+    let over = Pos2::new(100.0, 100.0);
+    let content = |(view, origin): &(Viewport, Vec2)| view.to_content(over, *origin);
+    let under = content(harness.state());
+    harness.hover_at(over);
+    harness.event(egui::Event::Zoom(2.0));
+    harness.run_steps(2);
+    assert_eq!(harness.state().0.zoom, 2.0);
+    assert!((content(harness.state()) - under).length() < 1e-3, "about the pointer");
+    harness.event(wheel(120.0));
+    harness.run_steps(60);
+    assert!(harness.state().0.zoom > 2.0, "the wheel up zooms in");
+}
+
+#[test]
+fn the_zoom_buttons_mean_the_same_to_a_viewport_and_a_canvas() {
+    let ctx = themed(false);
+    let size = Vec2::new(2000.0, 1000.0);
+    let mut canvas = Canvas::new(IMAGE_ZOOMS, Fit::Fill);
+    let mut shown = None;
+    frame_ctx(&ctx, Vec::new(), |ui| shown = Some(canvas.show(ui, size, true).1));
+    canvas.set_view(0.5, Some(Pos2::new(300.0, 200.0)));
+    frame_ctx(&ctx, Vec::new(), |ui| shown = Some(canvas.show(ui, size, true).1));
+    let before = shown.expect("the canvas is drawn in the frame");
+    let middle = before.to_content(before.rect.center());
+    // A viewport where the canvas is, asked the same.
+    let mut viewport = Viewport::new(IMAGE_ZOOMS).with_pan(before.origin - before.rect.min);
+    viewport.zoom = before.zoom;
+    assert!(!viewport.apply(ZoomAsk::Actual, before.rect.size()));
+    canvas.apply(ZoomAsk::Actual);
+    frame_ctx(&ctx, Vec::new(), |ui| shown = Some(canvas.show(ui, size, true).1));
+    let after = shown.expect("the canvas is drawn in the frame");
+    assert_eq!(after.zoom, 1.0);
+    assert!((after.to_content(after.rect.center()) - middle).length() < 0.01, "what was in the middle stays");
+    assert_eq!(viewport.zoom, 1.0);
+    let done = viewport.view(after.rect, size);
+    assert!((done.origin - after.origin).length() < 0.01, "the viewport does the same");
+}
+
+#[test]
+fn a_fitted_view_holds_content_whole_and_maps_both_ways() {
+    let rect = Rect::from_min_size(Pos2::new(10.0, 5.0), Vec2::new(100.0, 80.0));
+    let view = View::fitted(rect, Vec2::new(200.0, 100.0));
+    assert_eq!(view.zoom, 0.5);
+    assert_eq!(view.content_rect(), Rect::from_min_size(Pos2::new(10.0, 20.0), Vec2::new(100.0, 50.0)));
+    let point = Pos2::new(37.0, 81.0);
+    assert!((view.to_content(view.to_screen(point)) - point).length() < 1e-4);
+    assert_eq!(view.to_content_clamped(Pos2::new(0.0, 200.0)), Pos2::new(0.0, 100.0), "held inside");
+}
+
+#[test]
+fn the_standard_bar_has_the_icon_set_s_zoom_icons_and_the_standard_keys() {
+    let bar = ViewBar::standard();
+    let words = |id: &str| crate::words().text(id);
+    assert_eq!(bar.zoom_in.keys, Some(crate::shortcuts::keys_text(&ZOOM_IN, words)));
+    assert_eq!(bar.zoom_out.keys, Some(crate::shortcuts::keys_text(&ZOOM_OUT, words)));
+    assert_eq!(bar.fit.keys, Some(crate::shortcuts::keys_text(&ZOOM_FIT, words)));
+    assert_eq!(format!("{:?}", bar.zoom_in.icon), format!("{:?}", egui::ImageSource::from(crate::icons::Icon::ZoomIn)));
+    for shortcut in [&ZOOM_IN, &ZOOM_OUT, &ZOOM_FIT] {
+        assert!(!crate::words().text(shortcut.action).starts_with("trellis-"), "{} has words", shortcut.action);
+    }
 }

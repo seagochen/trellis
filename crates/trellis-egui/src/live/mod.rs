@@ -1,4 +1,4 @@
-//! A live picture (issue #10): video, a camera, a stream already decoded, or what a program's
+//! A live picture: video, a camera, a stream already decoded, or what a program's
 //! 3D renderer draws, shown in one view with its status.
 //!
 //! Two sources share the view ([`Live`]):
@@ -28,14 +28,13 @@ mod tests;
 
 use std::time::Instant;
 
-use egui::{Align2, Pos2, Rect, Response, Sense, TextureId, TextureOptions, Ui, Vec2, WidgetInfo, WidgetType};
+use egui::{Align2, Rect, Response, Sense, TextureId, TextureOptions, Ui, Vec2, WidgetInfo, WidgetType};
 
 use crate::canvas::{Canvas, View};
 use crate::layout::{OverlayCorner, overlay_badge};
 use crate::look::{BODY_SIZE, NO_TINT, Palette, SPACE_L, Tone, ink_on};
-use crate::texture::Texture;
+use crate::texture::{Texture, WHOLE};
 
-pub use crate::texture::PixelError as FrameError;
 pub use input::SceneInput;
 pub use rate::{FrameRate, RATE_WINDOW};
 pub use slot::{Frame, FrameSlot, SlotStats};
@@ -220,19 +219,9 @@ impl Live {
         self
     }
 
-    /// How it is looked at.
-    pub fn current_mode(&self) -> Mode {
-        self.mode
-    }
-
     /// Look at it as `mode` from the next frame.
     pub fn set_mode(&mut self, mode: Mode) {
         self.mode = mode;
-    }
-
-    /// Its pace.
-    pub fn current_pace(&self) -> Pace {
-        self.pace
     }
 
     /// Draw new frames at `pace` from the next frame.
@@ -327,11 +316,12 @@ impl Live {
                 // Opaque in every theme, glass included: the picture's ground.
                 ui.painter_at(rect).rect_filled(rect, 0.0, palette.canvas);
                 let size = picture.map_or(rect.size(), |picture| picture.size);
-                let content = letterbox(rect, size);
+                // As large as fits, keeping its shape.
+                let fitted = View::fitted(rect, size);
                 if let Some(picture) = picture {
-                    paint(ui, rect, content, picture.id);
+                    paint(ui, rect, fitted.content_rect(), picture.id);
                 }
-                let input = input::read(ui, &response, content, size);
+                let input = input::read(ui, &response, &fitted);
                 (response, None, Some(input))
             }
         };
@@ -395,13 +385,5 @@ impl Live {
 
 /// The texture `id` drawn whole at `content`, clipped to the view at `rect`.
 fn paint(ui: &Ui, rect: Rect, content: Rect, id: TextureId) {
-    let uv = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
-    ui.painter_at(rect).image(id, content, uv, NO_TINT);
-}
-
-/// A picture of `size` as large as fits in `rect` keeping its shape, centred.
-fn letterbox(rect: Rect, size: Vec2) -> Rect {
-    let size = size.max(Vec2::splat(1.0));
-    let scale = (rect.width() / size.x).min(rect.height() / size.y).max(0.0);
-    Rect::from_center_size(rect.center(), size * scale)
+    ui.painter_at(rect).image(id, content, WHOLE, NO_TINT);
 }

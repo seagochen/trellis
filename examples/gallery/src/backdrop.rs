@@ -41,7 +41,7 @@ enum Ink {
 impl Ink {
     fn of(self, palette: &Palette) -> egui::Color32 {
         match self {
-            Ink::Accent => palette.accent,
+            Ink::Accent => palette.accent_ink,
             Ink::Warning => palette.warning,
             Ink::Success => palette.success,
             Ink::Danger => palette.danger,

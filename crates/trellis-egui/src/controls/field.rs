@@ -2,7 +2,7 @@
 //! a search box, a help icon, and path fields whose file picker is the program's.
 //! The words a program shows are its own; the few Trellis says are in `locales/`.
 
-use crate::look::{FIELD_MARGIN, ICON_SIZE, Palette, RADIUS, SEARCH_MARGIN, SPACE_XXS, mix};
+use crate::look::{FIELD_MARGIN, ICON_SIZE, INFO_BOX, MIX_RESTING, Palette, RADIUS, SEARCH_MARGIN, SPACE_XXS, mix};
 use egui::{ImageSource, Response, RichText, TextBuffer, TextEdit, Ui, Vec2};
 
 use super::button::{ButtonVariant, icon_button};
@@ -54,9 +54,9 @@ pub fn field_error(ui: &mut Ui, rect: egui::Rect, message: &str) {
 
 /// A help `icon` saying `text` on hover, in the information ink (softer until hovered).
 pub fn info<'a>(ui: &mut Ui, icon: impl Into<ImageSource<'a>>, text: &str) {
-    let (rect, response) = ui.allocate_exact_size(egui::vec2(ICON_SIZE + 4.0, ICON_SIZE + 8.0), egui::Sense::hover());
+    let (rect, response) = ui.allocate_exact_size(INFO_BOX, egui::Sense::hover());
     let colours = Palette::of(ui);
-    let ink = if response.hovered() { colours.info_ink } else { mix(colours.info_ink, colours.surface, 0.18) };
+    let ink = if response.hovered() { colours.info_ink } else { mix(colours.info_ink, colours.surface, MIX_RESTING) };
     crate::icons::paint(
         ui.painter(),
         egui::Rect::from_center_size(rect.center(), Vec2::splat(ICON_SIZE)),
@@ -139,8 +139,6 @@ pub fn browse_field(
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::unwrap_used, reason = "tests")]
-
     use super::*;
     use crate::testing::{click, frame_ctx, themed};
     use egui::Rect;
@@ -159,8 +157,8 @@ mod tests {
 
     #[test]
     fn a_label_marks_a_required_field_and_a_hint_says_a_problem_in_red() {
-        for theme in crate::testing::variants() {
-            let ctx = theme.ctx();
+        for theme in crate::look::Theme::ALL {
+            let ctx = crate::testing::in_theme(theme);
             let output = frame_ctx(&ctx, Vec::new(), |ui| {
                 let plain = field_label(ui, "Name", false);
                 let required = field_label(ui, "Name", true);

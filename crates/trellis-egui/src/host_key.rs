@@ -94,6 +94,10 @@ pub fn body_ui(ui: &mut Ui, facts: &HostKeyFacts) {
 }
 
 /// A fingerprint under its label, in a box people can select it from.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a Trellis surface: egui's Frame made here in the look's colours and margins"
+)]
 fn fingerprint_row(ui: &mut Ui, colours: &Palette, label: &str, fingerprint: &str) {
     ui.label(RichText::new(label).small().color(colours.text_muted));
     egui::Frame::new().fill(colours.muted).corner_radius(RADIUS_SMALL).inner_margin(SPACE_S).show(ui, |ui| {
@@ -106,6 +110,7 @@ fn fingerprint_row(ui: &mut Ui, colours: &Palette, label: &str, fingerprint: &st
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testing::texts;
 
     fn facts(changed: bool) -> HostKeyFacts {
         HostKeyFacts {
@@ -141,20 +146,6 @@ mod tests {
         trellis_i18n::set_thread_language(Some("en"));
         assert_eq!(title_text(&facts(false)), "First connection to gpu:2222");
         assert_eq!(go_label(&facts(true)), "Replace the key and connect");
-    }
-
-    /// Every text `shapes` draw, in the order drawn.
-    fn texts(shapes: &[egui::epaint::ClippedShape]) -> Vec<String> {
-        fn collect(shape: &egui::Shape, found: &mut Vec<String>) {
-            match shape {
-                egui::Shape::Text(text) => found.push(text.galley.text().to_string()),
-                egui::Shape::Vec(shapes) => shapes.iter().for_each(|shape| collect(shape, found)),
-                _ => {}
-            }
-        }
-        let mut found = Vec::new();
-        shapes.iter().for_each(|clipped| collect(&clipped.shape, &mut found));
-        found
     }
 
     /// The body shows the fingerprints to compare, each whole in a text of its own under the

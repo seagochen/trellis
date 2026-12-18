@@ -2,19 +2,9 @@
 //! cut to a width with the rest on hover, or wrapped inside a width.
 use std::sync::Arc;
 
-use crate::look::{Palette, RADIUS_SMALL, TAG_MARGIN as MARGIN};
+use crate::look::{CHIP_ICON_GAP, CHIP_ICON_SIZE, CHIP_PAD_X, CHIP_PAD_Y, CHIP_RADIUS, Palette, TAG_MARGIN};
+use crate::text::elided_galley;
 use egui::{Color32, Galley, ImageSource, Rect, Response, Sense, Ui, Vec2};
-
-/// Corner radius of a chip.
-pub const CHIP_RADIUS: u8 = RADIUS_SMALL;
-/// Total horizontal padding.
-pub const CHIP_PAD_X: f32 = 2.0 * MARGIN.left as f32;
-/// Total vertical padding.
-pub const CHIP_PAD_Y: f32 = 2.0 * MARGIN.top as f32;
-/// Leading icon side.
-pub const CHIP_ICON_SIZE: f32 = 11.0;
-/// Space between the icon and the caption.
-pub const CHIP_ICON_GAP: f32 = 3.0;
 
 /// The tinted background fill of a chip in `colour`, tuned for the active theme.
 pub fn chip_fill(ui: &Ui, colour: Color32) -> Color32 {
@@ -22,8 +12,12 @@ pub fn chip_fill(ui: &Ui, colour: Color32) -> Color32 {
 }
 
 /// The frame of a small tag filled with `fill`: a [`chip`], a key cap.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a Trellis surface: egui's Frame made here in the look's colours and margins"
+)]
 pub fn tag_frame(fill: Color32) -> egui::Frame {
-    egui::Frame::new().fill(fill).corner_radius(CHIP_RADIUS).inner_margin(MARGIN)
+    egui::Frame::new().fill(fill).corner_radius(CHIP_RADIUS).inner_margin(TAG_MARGIN)
 }
 
 /// A small rounded tag, tinted with `colour`, with `icon` before its text: as tall as its
@@ -53,13 +47,7 @@ pub fn chip_fitted(
     let natural = ui.painter().layout_no_wrap(text.clone(), font.clone(), colour);
     let max_text = (max_width - CHIP_PAD_X - icon_space(icon.is_some())).max(0.0);
     let truncated = natural.size().x > max_text + 0.5;
-    let galley = if truncated {
-        let mut job = egui::text::LayoutJob::single_section(text.clone(), egui::TextFormat::simple(font, colour));
-        job.wrap = egui::text::TextWrapping::truncate_at_width(max_text);
-        ui.painter().layout_job(job)
-    } else {
-        natural
-    };
+    let galley = if truncated { elided_galley(ui.painter(), &text, max_text, font, colour) } else { natural };
     let response = paint_bounded(ui, galley, colour, icon, max_width);
     if truncated { response.on_hover_text(text) } else { response }
 }
@@ -115,15 +103,12 @@ fn paint_bounded(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn icon() -> ImageSource<'static> {
-        ImageSource::Texture(egui::load::SizedTexture::new(egui::TextureId::default(), [CHIP_ICON_SIZE; 2]))
-    }
+    use crate::testing::icon;
 
     #[test]
     fn bounded_chips_keep_to_their_width_and_wrap_or_cut_their_caption() {
-        for theme in crate::testing::variants() {
-            let ctx = theme.ctx();
+        for theme in crate::look::Theme::ALL {
+            let ctx = crate::testing::in_theme(theme);
             crate::testing::frame_ctx(&ctx, Vec::new(), |ui| {
                 let long = "A caption far too long for the narrow column it sits in";
                 let fitted = chip_fitted(ui, long, Color32::RED, Some(icon()), 80.0);
@@ -135,7 +120,7 @@ mod tests {
                 let short = chip_fitted(ui, "ok", Color32::RED, None, 80.0);
                 assert!(short.rect.width() < 80.0, "a short one keeps its size");
                 let frame = tag_frame(chip_fill(ui, Color32::RED));
-                assert_eq!(frame.inner_margin, MARGIN);
+                assert_eq!(frame.inner_margin, TAG_MARGIN);
             });
         }
     }
@@ -144,9 +129,9 @@ mod tests {
     /// height, and centred on that row, in both themes.
     #[test]
     fn a_chip_is_as_tall_as_its_caption_not_a_control() {
-        for theme in crate::testing::variants() {
+        for theme in crate::look::Theme::ALL {
             let dark = theme.dark;
-            let ctx = theme.ctx();
+            let ctx = crate::testing::in_theme(theme);
             crate::testing::frame_ctx(&ctx, Vec::new(), |ui| {
                 let plain = chip(ui, "Object detection", Color32::RED, None);
                 let bounded = chip_fitted(ui, "Object detection", Color32::RED, None, 400.0);

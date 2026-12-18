@@ -3,7 +3,7 @@
 //!
 //! Past [`MAX_LEVELS`] levels a categorical semantic does not cycle its hues or markers: its
 //! eighth level onwards fold into one "Other" entry, drawn in the look's grey
-//! ([`ChartColors::other`](crate::ChartColors)), so no two series ever share a colour. A level keeps
+//! ([`ChartColours::other`](trellis_egui::look::ChartColours::other)), so no two series ever share a colour. A level keeps
 //! its slot whatever the rows hold (the slot is its place in the column's levels), so hiding or
 //! filtering series never recolours the others.
 
@@ -12,6 +12,7 @@ use trellis_egui::look::chart::{CHART_MARKER, CHART_MARKER_MAX};
 use crate::frame::{Column, Frame};
 use crate::scene::{Entry, SizeKey, Tag};
 use crate::spec::{ChartError, Mapping, Spec};
+use crate::stats::extent;
 use crate::words::{number, word};
 
 /// The most entries a categorical semantic shows: seven levels and "Other", or eight levels.
@@ -112,18 +113,17 @@ impl Sizes {
     }
 
     fn numeric(name: &str, values: &[f64]) -> Sizes {
-        let finite = values.iter().copied().filter(|value| value.is_finite());
-        let (low, high) = finite.fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), v| (lo.min(v), hi.max(v)));
+        let range = extent(values);
+        let (low, high) = range.unwrap_or((0.0, 0.0));
         let spread = if high > low { high - low } else { 1.0 };
         let diameter = |value: f64| diameter_at(value - low, spread);
         let rows = values.iter().map(|value| value.is_finite().then(|| diameter(*value))).collect();
-        let steps = if low.is_finite() {
-            (0..SIZE_STEPS)
+        let steps = match range {
+            Some(_) => (0..SIZE_STEPS)
                 .map(|step| low + (high - low) * step as f64 / (SIZE_STEPS - 1) as f64)
                 .map(|value| (number(value), diameter(value)))
-                .collect()
-        } else {
-            Vec::new()
+                .collect(),
+            None => Vec::new(),
         };
         Sizes { rows, key: SizeKey { title: name.to_owned(), steps } }
     }
@@ -152,8 +152,8 @@ mod tests {
     /// Nine levels fold into seven kept and "Other"; rows of the eighth and ninth go to it.
     #[test]
     fn levels_past_eight_fold_into_other() {
-        let frame = Frame::default().with_categorical("c", letters(9)).unwrap_or_default();
-        let levels = Levels::of(&frame, "c").unwrap_or_else(|_| Levels::single(0));
+        let frame = Frame::default().with_categorical("c", letters(9)).expect("nine letters");
+        let levels = Levels::of(&frame, "c").expect("the levels of c");
         assert_eq!(levels.entries.len(), MAX_LEVELS);
         assert_eq!(levels.entries[6].slot, Some(6));
         assert_eq!(levels.entries[7].slot, None);
@@ -164,17 +164,17 @@ mod tests {
     /// Eight levels stay eight, each its slot.
     #[test]
     fn eight_levels_keep_their_slots() {
-        let frame = Frame::default().with_categorical("c", letters(8)).unwrap_or_default();
-        let levels = Levels::of(&frame, "c").unwrap_or_else(|_| Levels::single(0));
+        let frame = Frame::default().with_categorical("c", letters(8)).expect("eight letters");
+        let levels = Levels::of(&frame, "c").expect("the levels of c");
         assert!(levels.entries.iter().enumerate().all(|(i, entry)| entry.slot == Some(i)));
     }
 
     /// A level's slot is its place in the column's order, whether or not its rows are there.
     #[test]
     fn slots_follow_the_level_not_the_rows() {
-        let ordered = Categorical::with_order(["b", "b"], ["a", "b", "c"]).unwrap_or_default();
-        let frame = Frame::from_columns([("c", Column::Categorical(ordered))]).unwrap_or_default();
-        let levels = Levels::of(&frame, "c").unwrap_or_else(|_| Levels::single(0));
+        let ordered = Categorical::with_order(["b", "b"], ["a", "b", "c"]).expect("an order with a repeated value");
+        let frame = Frame::from_columns([("c", Column::Categorical(ordered))]).expect("one categorical column");
+        let levels = Levels::of(&frame, "c").expect("the levels of c");
         assert_eq!(levels.rows, [Some(1), Some(1)]);
         assert_eq!(levels.entries[1], Entry { label: "b".into(), slot: Some(1) });
     }

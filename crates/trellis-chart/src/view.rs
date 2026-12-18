@@ -6,7 +6,7 @@ use egui::{Pos2, Rect};
 use trellis_egui::data::TableState;
 
 use crate::scene::{Axis, Scene};
-use crate::ticks::{Ticks, nice_ticks};
+use crate::ticks::{Ticks, nice_ticks, ticks_within};
 
 /// A range of an axis in the data's units, low to high.
 pub(crate) type Range = (f64, f64);
@@ -151,12 +151,7 @@ impl AxisView {
         match axis {
             Axis::Categorical(levels) => AxisView { range: (-0.5, levels.len() as f64 - 0.5), ticks: None },
             Axis::Continuous { low, high } => match window {
-                Some((low, high)) => {
-                    let mut ticks = nice_ticks(low, high, target);
-                    let slack = (high - low).abs() * 1e-9;
-                    ticks.values.retain(|value| *value >= low - slack && *value <= high + slack);
-                    AxisView { range: (low, high), ticks: Some(ticks) }
-                }
+                Some((low, high)) => AxisView { range: (low, high), ticks: Some(ticks_within(low, high, target)) },
                 None => {
                     let ticks = nice_ticks(*low, *high, target);
                     AxisView { range: (ticks.low(), ticks.high()), ticks: Some(ticks) }

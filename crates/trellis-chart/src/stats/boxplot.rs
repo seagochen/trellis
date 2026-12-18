@@ -60,11 +60,11 @@ mod tests {
     // Reference: matplotlib.cbook.boxplot_stats(x, whis=1.5), as seaborn 0.13.2 uses it.
     #[test]
     fn boxes_match_matplotlib() {
-        let b = box_stats(&[1.0, 2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0, 12.0, -6.0, 3.2]).unwrap();
+        let b = box_stats(&[1.0, 2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0, 12.0, -6.0, 3.2]).expect("eleven values");
         assert_eq!((b.q1, b.median, b.q3), (2.25, 3.2, 4.25));
         assert_eq!((b.whisker_low, b.whisker_high), (1.0, 5.0));
         assert_eq!(b.outliers, vec![-6.0, 12.0]);
-        let a = box_stats(&A).unwrap();
+        let a = box_stats(&A).expect("A has 30 values");
         assert!((a.q1 - 7.80675).abs() < 1e-12 && (a.median - 10.7545).abs() < 1e-12);
         assert!((a.q3 - 12.8545).abs() < 1e-12);
         assert_eq!((a.whisker_low, a.whisker_high, a.outliers.len()), (5.271, 16.603, 0));
@@ -73,12 +73,12 @@ mod tests {
     #[test]
     fn degenerate_boxes_do_not_panic() {
         assert_eq!(box_stats(&[]), Err(StatError::TooFew { needed: 1, found: 0 }));
-        let one = box_stats(&[f64::NAN, 7.0]).unwrap();
+        let one = box_stats(&[f64::NAN, 7.0]).expect("one value is finite");
         assert_eq!((one.q1, one.q3, one.whisker_low, one.whisker_high, one.n), (7.0, 7.0, 7.0, 7.0, 1));
-        let flat = box_stats(&[2.0, 2.0, 2.0, 9.0]).unwrap();
+        let flat = box_stats(&[2.0, 2.0, 2.0, 9.0]).expect("four values");
         assert_eq!((flat.q3, flat.whisker_low, flat.whisker_high), (3.75, 2.0, 3.75), "pulled back to the box");
         assert_eq!(flat.outliers, vec![9.0]);
-        let none = box_stats_with(&[1.0, 2.0, 3.0, 4.0, 100.0], 0.0).unwrap();
+        let none = box_stats_with(&[1.0, 2.0, 3.0, 4.0, 100.0], 0.0).expect("five values");
         assert_eq!((none.whisker_low, none.whisker_high), (none.q1, none.q3), "reach 0: whiskers at the box");
         assert_eq!(box_stats_with(&A, -1.0), Err(StatError::InvalidParameter("reach")));
     }

@@ -23,6 +23,8 @@ egui-wgpu = { version = "0.36", optional = true }
 default = []
 # The live view's GPU source: a target texture rendered with the program's wgpu device.
 wgpu = ["dep:egui-wgpu"]
+# What components' tests share (`testing`): for other crates' and programs' `[dev-dependencies]` only.
+testing = []
 
 [dev-dependencies]
 egui_kittest = "0.36"

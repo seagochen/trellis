@@ -1,24 +1,24 @@
 //! Annotate: trellis::annotate over a canvas showing a synthetic picture. Shapes of every kind
-//! (a polygon, a quadrilateral, boxes upright and turned, a point), a mask painted on a pixel
-//! layer, a pixel selection, and the tools that make and edit them: select, polygon, box,
-//! brush, eraser and marquee. The page holds the shapes and layers, as a program would; a tool
+//! (a polygon, a quadrilateral, boxes upright and turned, a point) and the tools that make and
+//! edit them: select, polygon and box. The page holds the shapes, as a program would; a tool
 //! hands over what it made and the page stores it. A PNG shows a turned box selected with its
-//! handles, a polygon being placed and the brush's circle.
+//! handles and a polygon being placed.
+//!
+//! Under it, [`pixels`]: a pixel brush a program builds itself on the canvas and the texture.
 
-use egui::{Pos2, Rect, TextureOptions, Ui, Vec2, pos2};
+mod pixels;
+
+use egui::{Rect, TextureOptions, Ui, Vec2, pos2};
+use trellis::annotate::ClassColour;
 use trellis::annotate::geometry::Geometry;
-use trellis::annotate::paint::{
-    Emphasis, paint_brush_cursor, paint_drawing, paint_marquee, paint_placing, paint_selection_marks, paint_shape,
-};
-use trellis::annotate::tools::{
-    BrushTool, Edit, Event, MarqueeTool, Modifiers, PolygonTool, RectTool, SelectTool, read_events,
-};
-use trellis::annotate::{ClassColour, PixelLayer, Raster, ValueColours, selection};
+use trellis::annotate::paint::{Emphasis, paint_drawing, paint_placing, paint_selection_marks, paint_shape};
+use trellis::annotate::tools::{Edit, Event, Modifiers, PolygonTool, RectTool, SelectTool, read_events};
 use trellis::egui::canvas::{Canvas, View};
 use trellis::egui::look::{NO_TINT, Palette};
 use trellis::egui::nav;
-use trellis::egui::texture::{Texture, rgba_image};
+use trellis::egui::texture::{Texture, WHOLE, rgba_image};
 
+use self::pixels::Brush;
 use super::{boxed, caption, group};
 
 /// The picture's size in pixels.
@@ -28,30 +28,17 @@ const HEIGHT: usize = 200;
 const SYNTHETIC: &str = "Synthetic picture: a sky, hills and a sun computed from each pixel's place, not a photo. The \
                          class colours are the look's first chart hues, standing in for a program's own.";
 
-/// A texture's whole extent, to show it over a rect.
-const WHOLE: Rect = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
-
 /// The tool in hand.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Tool {
     Select,
     Polygon,
     Box,
-    Brush,
-    Eraser,
-    Marquee,
 }
 
 impl Tool {
     /// Every tool, in the bar's order, with its label.
-    const ALL: [(Tool, &'static str); 6] = [
-        (Tool::Select, "Select"),
-        (Tool::Polygon, "Polygon"),
-        (Tool::Box, "Box"),
-        (Tool::Brush, "Brush"),
-        (Tool::Eraser, "Eraser"),
-        (Tool::Marquee, "Marquee"),
-    ];
+    const ALL: [(Tool, &'static str); 3] = [(Tool::Select, "Select"), (Tool::Polygon, "Polygon"), (Tool::Box, "Box")];
 
     /// What it does, under the bar.
     fn help(self) -> &'static str {
@@ -65,39 +52,28 @@ impl Tool {
                  back, Escape gives up."
             }
             Tool::Box => "Drag out a box.",
-            Tool::Brush => "Paint the mask (one undo step per stroke in a program).",
-            Tool::Eraser => "Erase the mask.",
-            Tool::Marquee => "Drag a rect to select pixels; Shift adds, Alt takes away.",
         }
     }
 }
 
-/// The page's picture, shapes, layers and tools.
+/// The page's picture, shapes and tools, and the pixel brush under them.
 pub struct State {
-    /// Drawn for a PNG: a polygon half placed, the brush's circle where no pointer is.
+    /// Drawn for a PNG: a polygon half placed.
     shot: bool,
     seeded: bool,
     canvas: Canvas,
     picture: Texture,
     /// The shapes and their class (an index into the class colours).
     shapes: Vec<(Geometry, usize)>,
-    mask: PixelLayer,
-    selection: PixelLayer,
     tool: Tool,
     select: SelectTool,
     polygon: PolygonTool,
     rect: RectTool,
-    brush: BrushTool,
-    marquee: MarqueeTool,
+    brush: Brush,
 }
 
 impl Default for State {
     fn default() -> Self {
-        let mut mask = Raster::new(WIDTH, HEIGHT, 0);
-        for (x, y, radius) in [(250.0, 128.0, 18.0), (268.0, 140.0, 16.0), (238.0, 146.0, 12.0)] {
-            mask.stamp(pos2(x, y), radius, &mut |pixel| *pixel = 1);
-        }
-        let selected = selection::rect(WIDTH, HEIGHT, Rect::from_min_max(pos2(12.0, 150.0), pos2(70.0, 190.0)));
         let mut select = SelectTool::default();
         select.select(Some(2));
         Self {
@@ -115,14 +91,11 @@ impl Default for State {
                 (Geometry::Quad([pos2(20.0, 20.0), pos2(70.0, 26.0), pos2(64.0, 52.0), pos2(16.0, 44.0)]), 1),
                 (Geometry::Point(pos2(160.0, 60.0)), 0),
             ],
-            mask: PixelLayer::new(mask, "gallery-annotate-mask"),
-            selection: PixelLayer::new(selected, "gallery-annotate-selection"),
             tool: Tool::Select,
             select,
             polygon: PolygonTool::default(),
             rect: RectTool::default(),
-            brush: BrushTool::default(),
-            marquee: MarqueeTool::default(),
+            brush: Brush::default(),
         }
     }
 }
@@ -130,7 +103,7 @@ impl Default for State {
 impl State {
     /// The page as a PNG shows it.
     pub fn for_shot() -> Self {
-        Self { shot: true, ..Self::default() }
+        Self { shot: true, brush: Brush::for_shot(), ..Self::default() }
     }
 
     /// The picture's texture, made once.
@@ -178,14 +151,6 @@ impl State {
                     let made = self.rect.event(view, event).done();
                     self.add(made, 1);
                 }
-                Tool::Brush | Tool::Eraser => {
-                    self.brush.erase = self.tool == Tool::Eraser;
-                    // A program keeps the patch as its undo step.
-                    let _patch = self.brush.event(view, event, &mut self.mask).done();
-                }
-                Tool::Marquee => {
-                    self.marquee.event(view, event, &mut self.selection);
-                }
             }
         }
     }
@@ -202,21 +167,19 @@ impl State {
         self.select.cancel();
         self.polygon.cancel();
         self.rect.cancel();
-        self.brush.cancel(&mut self.mask);
-        self.marquee.cancel();
         self.tool = tool;
     }
 }
 
 /// The class colours: the look's first chart hues, standing in for a program's own.
-fn classes(ui: &Ui) -> [ClassColour; 4] {
+fn classes(ui: &Ui) -> [ClassColour; 3] {
     let hues = Palette::of(ui).chart().categorical;
-    [hues[0], hues[1], hues[2], hues[4]].map(ClassColour::from)
+    [hues[0], hues[1], hues[2]].map(ClassColour::from)
 }
 
 /// Draw the page.
 pub fn show(ui: &mut Ui, state: &mut State) {
-    group(ui, "Shapes, masks and selections over a canvas", |ui| {
+    group(ui, "Shapes over a canvas", |ui| {
         caption(ui, SYNTHETIC);
         if let Some(tool) = nav::segmented(ui, state.tool, &Tool::ALL) {
             state.choose(tool);
@@ -224,9 +187,10 @@ pub fn show(ui: &mut Ui, state: &mut State) {
         caption(ui, state.tool.help());
         boxed(ui, 440.0, |ui| canvas(ui, state));
     });
+    pixels::show(ui, &mut state.brush);
 }
 
-/// The canvas: the picture, the mask and the selection, the shapes, and what the tool shows.
+/// The canvas: the picture, the shapes, and what the tool shows.
 fn canvas(ui: &mut Ui, state: &mut State) {
     let picture = state.picture(ui);
     let (response, view) = state.canvas.show(ui, Vec2::new(WIDTH as f32, HEIGHT as f32), false);
@@ -237,8 +201,6 @@ fn canvas(ui: &mut Ui, state: &mut State) {
     if let Some(id) = picture {
         painter.image(id, view.content_rect(), WHOLE, NO_TINT);
     }
-    state.mask.paint(ui, &view, &ValueColours::binary(colours[3]));
-    state.selection.paint_selection(ui, &view);
     let selecting = state.tool == Tool::Select;
     for (index, (geometry, class)) in state.shapes.iter().enumerate() {
         let selected = selecting && state.select.selected() == Some(index);
@@ -252,15 +214,6 @@ fn canvas(ui: &mut Ui, state: &mut State) {
     }
     paint_placing(&painter, &view, &state.polygon, colours[0]);
     paint_drawing(&painter, &view, &state.rect, colours[1]);
-    paint_marquee(&painter, &view, &state.marquee);
-    let cursor = match (state.shot, state.tool) {
-        (true, _) => Some(view.to_screen(pos2(296.0, 110.0))),
-        (false, Tool::Brush | Tool::Eraser) => response.hover_pos(),
-        _ => None,
-    };
-    if let Some(at) = cursor {
-        paint_brush_cursor(&painter, at, state.brush.radius * view.zoom);
-    }
 }
 
 /// The synthetic picture, RGBA row by row: a sky darkening upwards, a sun, two hills.

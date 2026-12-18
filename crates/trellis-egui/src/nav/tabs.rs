@@ -8,11 +8,12 @@ use crate::icons;
 use crate::icons::Icon;
 use crate::look::{
     BODY_SIZE, CARD_RADIUS, CONTROL_HEIGHT, DISMISS_SIZE, ICON_SIZE, ICON_SMALL, Palette, RADIUS, SEGMENT_MIN_WIDTH,
-    SPACE_M, SPACE_S, SPACE_XS, SPACE_XXS, STEP_MIN_WIDTH, TAB_HEIGHT, TAB_MIN_WIDTH,
+    SPACE_M, SPACE_S, SPACE_XS, SPACE_XXS, STEP_MIN_WIDTH, TAB_HEIGHT, TAB_MIN_WIDTH, VEIL_CLOSE,
 };
 
 /// A segmented control: a pill of options, the current one raised; the option clicked (never
 /// the current one).
+#[expect(clippy::disallowed_methods, reason = "a Trellis control: egui's Button made here and styled from the look")]
 pub fn segmented<T: Copy + PartialEq>(ui: &mut Ui, current: T, options: &[(T, impl AsRef<str>)]) -> Option<T> {
     let palette = Palette::of(ui);
     let mut clicked = None;
@@ -63,6 +64,10 @@ pub(super) fn step_widths<T>(ui: &Ui, steps: &[(T, impl AsRef<str>)], available:
 }
 
 /// The same pill showing where a flow is, not a way to jump: `faint` steps do not apply yet.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a Trellis surface: egui's Frame made here in the look's colours and margins"
+)]
 pub fn steps<T: Copy + PartialEq>(ui: &mut Ui, current: T, steps: &[(T, impl AsRef<str>)], faint: impl Fn(T) -> bool) {
     let palette = Palette::of(ui);
     let available = (ui.available_width() - SPACE_XS).max(0.0);
@@ -90,6 +95,10 @@ pub fn steps<T: Copy + PartialEq>(ui: &mut Ui, current: T, steps: &[(T, impl AsR
 }
 
 /// The pill segments and steps sit in.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a Trellis surface: egui's Frame made here in the look's colours and margins"
+)]
 fn track(ui: &mut Ui, palette: &Palette, add_contents: impl FnOnce(&mut Ui)) {
     // Under high contrast the track shows its edge too.
     let edge = if palette.is_high_contrast() { palette.line(palette.border) } else { Stroke::NONE };
@@ -130,7 +139,7 @@ fn segment_text(palette: &Palette, label: &str, selected: bool, faint_step: bool
 /// keyboard (a tab that keeps the focus of a click once another is chosen is not outlined).
 pub fn tab(ui: &mut Ui, label: &str, selected: bool, count: Option<usize>) -> Response {
     let palette = Palette::of(ui);
-    let ink = if selected { palette.accent } else { palette.text_muted };
+    let ink = if selected { palette.accent_ink } else { palette.text_muted };
     let galley = line(ui, label, BODY_SIZE, ink);
     let count = count.filter(|count| *count > 0);
     let badge_room = count.map_or(0.0, |count| badge_width(ui, count) + SPACE_XS);
@@ -142,9 +151,9 @@ pub fn tab(ui: &mut Ui, label: &str, selected: bool, count: Option<usize>) -> Re
         super::paint_chosen_underline(ui, rect);
     }
     if response.has_focus() && selected {
-        crate::look::paint_focus_ring(ui.painter(), rect, &palette);
+        crate::look::focus_ring_for(ui, &response, rect);
     } else if response.hovered() {
-        ui.painter().rect_stroke(rect, RADIUS, palette.line(palette.accent), egui::StrokeKind::Inside);
+        ui.painter().rect_stroke(rect, RADIUS, palette.line(palette.accent_ink), egui::StrokeKind::Inside);
     }
     let text_width = galley.size().x;
     paint_line(ui, galley, rect.left() + SPACE_M, rect, ink);
@@ -217,7 +226,7 @@ pub fn editor_tab(ui: &mut Ui, tab: &EditorTab<'_>) -> TabResponse {
     let over_tab = ui.rect_contains_pointer(rect);
     let close = ui.interact(close_rect, response.id.with("close"), Sense::click());
     if close.hovered() {
-        ui.painter().rect_filled(close_rect, RADIUS, palette.veil(0x1F));
+        ui.painter().rect_filled(close_rect, RADIUS, palette.veil(VEIL_CLOSE));
     }
     let mark = Rect::from_center_size(close_rect.center(), Vec2::splat(ICON_SMALL));
     if tab.dirty && !close.hovered() {
@@ -253,7 +262,7 @@ fn paint_editor_tab_ground(ui: &Ui, rect: Rect, tab: &EditorTab<'_>, hovered: bo
     let border = palette.line(palette.border);
     ui.painter().vline(rect.right() - 0.5, rect.y_range(), border);
     if tab.selected {
-        let top = if tab.pane_chosen { palette.accent } else { palette.border };
+        let top = if tab.pane_chosen { palette.accent_ink } else { palette.border };
         ui.painter().hline(rect.x_range(), rect.top() + 0.5, palette.line(top));
     } else {
         ui.painter().hline(rect.x_range(), rect.bottom() - 0.5, border);

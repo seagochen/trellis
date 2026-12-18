@@ -69,22 +69,22 @@ mod tests {
     #[test]
     fn steps_match_seaborn_with_ties_as_one_step() {
         let values = [3.0, 1.0, 2.0, 2.0, 5.0];
-        let e = ecdf(&values, EcdfStat::Proportion, false).unwrap();
+        let e = ecdf(&values, EcdfStat::Proportion, false).expect("five values");
         assert_eq!((e.start, e.x.clone()), (0.0, vec![1.0, 2.0, 3.0, 5.0]));
         assert_eq!(e.y, vec![0.2, 0.6, 0.8, 1.0]);
-        let c = ecdf(&values, EcdfStat::Proportion, true).unwrap();
+        let c = ecdf(&values, EcdfStat::Proportion, true).expect("five values");
         assert_eq!(c.start, 1.0);
         assert!(c.y.iter().zip([0.8, 0.4, 0.2, 0.0]).all(|(a, b)| (a - b).abs() < 1e-15), "{:?}", c.y);
-        let n = ecdf(&values, EcdfStat::Count, false).unwrap();
+        let n = ecdf(&values, EcdfStat::Count, false).expect("five values");
         assert_eq!(n.y, vec![1.0, 3.0, 4.0, 5.0]);
-        let nc = ecdf(&values, EcdfStat::Count, true).unwrap();
+        let nc = ecdf(&values, EcdfStat::Count, true).expect("five values");
         assert_eq!((nc.start, nc.y), (5.0, vec![4.0, 2.0, 1.0, 0.0]));
     }
 
     #[test]
     fn missing_values_are_dropped_and_none_left_is_an_error() {
         assert_eq!(ecdf(&[f64::NAN], EcdfStat::Proportion, false), Err(StatError::TooFew { needed: 1, found: 0 }));
-        let e = ecdf(&[f64::NAN, 4.0], EcdfStat::Proportion, false).unwrap();
+        let e = ecdf(&[f64::NAN, 4.0], EcdfStat::Proportion, false).expect("one value is finite");
         assert_eq!((e.x, e.y), (vec![4.0], vec![1.0]));
     }
 }

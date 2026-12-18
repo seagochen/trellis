@@ -8,7 +8,11 @@
 //! its source is shown instead.
 
 use egui::{FontId, Pos2, Rect, Sense, Stroke, Ui, Vec2};
-use trellis_egui::look::{LABEL_SIZE, Palette, RADIUS_SMALL, SMALL_SIZE};
+use trellis_egui::look::{
+    LABEL_SIZE, MARKDOWN_FLOW_ARROW, MARKDOWN_FLOW_BEND, MARKDOWN_FLOW_BOX_PAD, MARKDOWN_FLOW_DASH,
+    MARKDOWN_FLOW_DASH_GAP, MARKDOWN_FLOW_DIAMOND_PAD, MARKDOWN_FLOW_EDGE, MARKDOWN_FLOW_LAYER_GAP, MARKDOWN_FLOW_LINE,
+    MARKDOWN_FLOW_LINE_HIGH, MARKDOWN_FLOW_NODE_GAP, Palette, RADIUS_SMALL, SMALL_SIZE, SPACE_XXS,
+};
 
 /// A node's outline.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -231,12 +235,6 @@ struct Arrangement {
     margin: f32,
 }
 
-/// The gap between layers, and between nodes in a layer.
-const GAPS: (f32, f32) = (48.0, 16.0);
-
-/// How far a link bends out for each layer it passes over.
-const BEND: f32 = 26.0;
-
 /// Mermaid `source` drawn as a widget, or `None` when it is not a
 /// flowchart this reads.
 pub fn show(ui: &mut Ui, source: &str) -> Option<egui::Response> {
@@ -254,15 +252,15 @@ pub fn show(ui: &mut Ui, source: &str) -> Option<egui::Response> {
         .iter()
         .zip(&galleys)
         .map(|(node, galley)| {
-            let pad = if node.shape == Shape::Diamond { egui::vec2(28.0, 18.0) } else { egui::vec2(20.0, 12.0) };
+            let pad = if node.shape == Shape::Diamond { MARKDOWN_FLOW_DIAMOND_PAD } else { MARKDOWN_FLOW_BOX_PAD };
             galley.size() + pad
         })
         .collect();
     let arrangement = arrange(&chart, &layer, &sizes);
     let total = if chart.down {
-        egui::vec2(arrangement.widest + 2.0 * arrangement.margin, arrangement.along + 8.0)
+        egui::vec2(arrangement.widest + 2.0 * arrangement.margin, arrangement.along + 2.0 * MARKDOWN_FLOW_EDGE)
     } else {
-        egui::vec2(arrangement.along + 8.0, arrangement.widest + 2.0 * arrangement.margin)
+        egui::vec2(arrangement.along + 2.0 * MARKDOWN_FLOW_EDGE, arrangement.widest + 2.0 * arrangement.margin)
     };
     let (rect, response) = ui.allocate_exact_size(total, Sense::hover());
     let centres = centres(&chart, &arrangement, &sizes, rect);
@@ -271,7 +269,7 @@ pub fn show(ui: &mut Ui, source: &str) -> Option<egui::Response> {
         link_ui(ui, &painter, link, &layer, &centres, &sizes, palette);
     }
     let fill = palette.accent_soft;
-    let border = palette.line(palette.accent);
+    let border = palette.line(palette.accent_ink);
     for (index, node) in chart.nodes.iter().enumerate() {
         node_ui(&painter, node.shape, Rect::from_center_size(centres[index], sizes[index]), fill, border);
         let galley = galleys[index].clone();
@@ -287,7 +285,7 @@ fn arrange(chart: &Chart, layer: &[usize], sizes: &[Vec2]) -> Arrangement {
     for (index, &at) in layer.iter().enumerate() {
         members[at].push(index);
     }
-    let (gap_layers, gap_nodes) = GAPS;
+    let (gap_layers, gap_nodes) = (MARKDOWN_FLOW_LAYER_GAP, MARKDOWN_FLOW_NODE_GAP);
     let thickness: Vec<f32> = members
         .iter()
         .map(|nodes| nodes.iter().map(|&n| if chart.down { sizes[n].y } else { sizes[n].x }).fold(0.0, f32::max))
@@ -302,16 +300,16 @@ fn arrange(chart: &Chart, layer: &[usize], sizes: &[Vec2]) -> Arrangement {
     let widest = breadth.iter().copied().fold(0.0, f32::max);
     let along: f32 = thickness.iter().sum::<f32>() + gap_layers * count.saturating_sub(1) as f32;
     let longest = chart.links.iter().map(|link| layer[link.to].abs_diff(layer[link.from])).max().unwrap_or(0);
-    let margin = 2.0 * BEND * longest.saturating_sub(1) as f32 + 4.0;
+    let margin = 2.0 * MARKDOWN_FLOW_BEND * longest.saturating_sub(1) as f32 + MARKDOWN_FLOW_EDGE;
     Arrangement { members, thickness, breadth, widest, along, margin }
 }
 
 /// Each node's centre, the chart drawn in `rect`.
 fn centres(chart: &Chart, arrangement: &Arrangement, sizes: &[Vec2], rect: Rect) -> Vec<Pos2> {
-    let (gap_layers, gap_nodes) = GAPS;
+    let (gap_layers, gap_nodes) = (MARKDOWN_FLOW_LAYER_GAP, MARKDOWN_FLOW_NODE_GAP);
     let Arrangement { members, thickness, breadth, widest, along, margin } = arrangement;
     let mut centres = vec![Pos2::ZERO; chart.nodes.len()];
-    let mut offset = 4.0;
+    let mut offset = MARKDOWN_FLOW_EDGE;
     for (at, nodes) in members.iter().enumerate() {
         let layer_at = if chart.reversed { along - offset - thickness[at] } else { offset } + thickness[at] / 2.0;
         let mut across = margin + (widest - breadth[at]) / 2.0;
@@ -319,9 +317,9 @@ fn centres(chart: &Chart, arrangement: &Arrangement, sizes: &[Vec2], rect: Rect)
             let extent = if chart.down { sizes[n].x } else { sizes[n].y };
             let centre_across = across + extent / 2.0;
             centres[n] = if chart.down {
-                rect.min + egui::vec2(centre_across, layer_at + 4.0)
+                rect.min + egui::vec2(centre_across, layer_at + MARKDOWN_FLOW_EDGE)
             } else {
-                rect.min + egui::vec2(layer_at + 4.0, centre_across)
+                rect.min + egui::vec2(layer_at + MARKDOWN_FLOW_EDGE, centre_across)
             };
             across += extent + gap_nodes;
         }
@@ -341,10 +339,10 @@ fn link_ui(
     sizes: &[Vec2],
     palette: &Palette,
 ) {
-    let line = Stroke::new(1.3, palette.text_muted);
+    let line = Stroke::new(palette.by_contrast(MARKDOWN_FLOW_LINE, MARKDOWN_FLOW_LINE_HIGH), palette.text_muted);
     let (from, to) = (centres[link.from], centres[link.to]);
     let span = layer[link.to].abs_diff(layer[link.from]);
-    let bend = if span > 1 { BEND * (span - 1) as f32 } else { 0.0 };
+    let bend = if span > 1 { MARKDOWN_FLOW_BEND * (span - 1) as f32 } else { 0.0 };
     let side = (to - from).normalized().rot90() * bend;
     let start = edge_point(from, to + side, sizes[link.from]);
     let end = edge_point(to, from + side, sizes[link.to]);
@@ -361,7 +359,7 @@ fn link_ui(
         vec![start, end]
     };
     if link.dotted {
-        painter.add(egui::Shape::dashed_line(&points, line, 5.0, 4.0));
+        painter.add(egui::Shape::dashed_line(&points, line, MARKDOWN_FLOW_DASH, MARKDOWN_FLOW_DASH_GAP));
     } else {
         painter.add(egui::Shape::line(points.clone(), line));
     }
@@ -369,7 +367,8 @@ fn link_ui(
         let before_end = points[points.len().saturating_sub(2)];
         let direction = (end - before_end).normalized();
         let side = egui::vec2(-direction.y, direction.x);
-        let tip = [end, end - direction * 8.0 + side * 4.0, end - direction * 8.0 - side * 4.0];
+        let (length, half) = (MARKDOWN_FLOW_ARROW.x, MARKDOWN_FLOW_ARROW.y);
+        let tip = [end, end - direction * length + side * half, end - direction * length - side * half];
         painter.add(egui::Shape::convex_polygon(tip.to_vec(), palette.text_muted, Stroke::NONE));
     }
     if let Some(text) = link.text.as_deref().filter(|text| !text.is_empty()) {
@@ -378,7 +377,7 @@ fn link_ui(
         });
         let middle =
             if bend > 0.0 { points[points.len() / 2] } else { start + (end - start) / 2.0 } - galley.size() / 2.0;
-        painter.rect_filled(Rect::from_min_size(middle, galley.size()).expand(2.0), RADIUS_SMALL, palette.page);
+        painter.rect_filled(Rect::from_min_size(middle, galley.size()).expand(SPACE_XXS), RADIUS_SMALL, palette.page);
         painter.galley(middle, galley, palette.text_muted);
     }
 }
@@ -425,8 +424,8 @@ mod tests {
 
     #[test]
     fn nodes_links_and_their_texts_are_read() {
-        let chart =
-            parse("flowchart LR\n  A[开始] --> B(模型) -->|训练| C{好吗?}\n  C -.-> A\n  C -- 是 --> D((完))").unwrap();
+        let chart = parse("flowchart LR\n  A[开始] --> B(模型) -->|训练| C{好吗?}\n  C -.-> A\n  C -- 是 --> D((完))")
+            .expect("the flowchart is valid mermaid");
         let texts: Vec<&str> = chart.nodes.iter().map(|node| node.text.as_str()).collect();
         assert_eq!(texts, ["开始", "模型", "好吗?", "完"]);
         assert_eq!(chart.nodes[2].shape, Shape::Diamond);
@@ -452,20 +451,19 @@ mod tests {
 
 #[cfg(test)]
 mod drawn {
+    use trellis_egui::look::Theme;
+    use trellis_egui::testing;
+
     #[test]
-    fn a_flowchart_is_drawn_in_either_theme_and_another_diagram_is_not() {
-        for dark in [false, true] {
-            let ctx = egui::Context::default();
-            trellis_egui::look::install(&ctx);
-            ctx.set_theme(if dark { egui::Theme::Dark } else { egui::Theme::Light });
+    fn a_flowchart_is_drawn_in_every_theme_and_another_diagram_is_not() {
+        for theme in Theme::ALL {
+            let ctx = testing::in_theme(theme);
             let mut drawn = Vec::new();
-            ctx.run_ui(egui::RawInput::default(), |ui| {
+            testing::frame_ctx(&ctx, Vec::new(), |ui| {
                 drawn.push(super::show(ui, "graph TD\n A[a] --> B((b)) --> C{c}\n A -.-> C\n C -- no --> A"));
                 drawn.push(super::show(ui, "flowchart RL\n x(x) ==> y([y])"));
                 drawn.push(super::show(ui, "pie\n \"a\": 1"));
-            })
-            .textures_delta
-            .clear();
+            });
             let down = drawn[0].as_ref().map(|response| response.rect.size());
             assert!(down.is_some_and(|size| size.y > size.x), "{down:?}");
             assert!(drawn[1].is_some());

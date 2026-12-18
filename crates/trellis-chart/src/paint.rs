@@ -12,16 +12,17 @@ use trellis_egui::look::chart::data_colour;
 use trellis_egui::look::chart::{
     CHART_BAR_MAX, CHART_BAR_RADIUS, CHART_BOX_MAX, CHART_GAP, CHART_LINE, CHART_MARKER, CHART_RULE, CHART_WASH,
 };
-use trellis_egui::look::{ChartColors, MarkerShape, Palette};
+use trellis_egui::look::{ChartColours, MarkerShape, Palette};
 
 use crate::scene::{At, ColourScale, Mark, Scene, Span, Tag};
+use crate::spec::Kind;
 use crate::stats::boxplot::BoxStats;
 use crate::view::{Shown, Transform};
 
 /// What marks are painted with: the theme's chart colours and inks.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Ink {
-    pub colours: ChartColors,
+    pub colours: ChartColours,
     /// Text, error bars and the hovered mark's outline.
     pub text: Color32,
     /// Axis ticks' and titles' text, the legend's hidden entries.
@@ -44,7 +45,7 @@ impl Ink {
     /// contrast, else a circle.
     pub fn marker(&self, scene: &Scene, tag: Tag) -> MarkerShape {
         match self.style_index(scene, tag) {
-            Some(index) => ChartColors::marker(index),
+            Some(index) => ChartColours::marker(index),
             None => MarkerShape::Circle,
         }
     }
@@ -52,7 +53,7 @@ impl Ink {
     /// The dash of `tag`'s series, as [`Ink::marker`] chooses.
     pub fn dash(&self, scene: &Scene, tag: Tag) -> &'static [f32] {
         match self.style_index(scene, tag) {
-            Some(index) => ChartColors::dash(index),
+            Some(index) => ChartColours::dash(index),
             None => &[],
         }
     }
@@ -77,6 +78,42 @@ impl Ink {
     }
 }
 
+/// `colours` as even bands across `rect`, the first at the side `direction` starts from (a
+/// colour bar: a heatmap's scale, a range picker's map).
+pub(crate) fn gradient(painter: &Painter, rect: Rect, direction: egui::Direction, colours: &[Color32]) {
+    for (band, colour) in bands(rect, direction, colours.len()).into_iter().zip(colours) {
+        painter.rect_filled(band, 0, *colour);
+    }
+}
+
+/// `count` even bands across `rect` from the side `direction` starts from. Each reaches half a
+/// point past its far side, kept inside `rect`, so no seam shows between neighbours at any
+/// scale.
+fn bands(rect: Rect, direction: egui::Direction, count: usize) -> Vec<Rect> {
+    let vertical = matches!(direction, egui::Direction::TopDown | egui::Direction::BottomUp);
+    let (start, end) = match direction {
+        egui::Direction::LeftToRight => (rect.left(), rect.right()),
+        egui::Direction::RightToLeft => (rect.right(), rect.left()),
+        egui::Direction::TopDown => (rect.top(), rect.bottom()),
+        egui::Direction::BottomUp => (rect.bottom(), rect.top()),
+    };
+    let step = (end - start) / count.max(1) as f32;
+    let seam = 0.5 * step.signum();
+    (0..count)
+        .map(|index| {
+            let from = start + step * index as f32;
+            let to = from + step + seam;
+            let to = if step >= 0.0 { to.min(end) } else { to.max(end) };
+            let along = egui::Rangef::new(from.min(to), from.max(to));
+            if vertical {
+                Rect::from_x_y_ranges(rect.x_range(), along)
+            } else {
+                Rect::from_x_y_ranges(along, rect.y_range())
+            }
+        })
+        .collect()
+}
+
 /// The colour `place` (0 to 1) along `stops`, between its two nearest stops.
 pub(crate) fn ramp(stops: &[Color32], place: f32) -> Color32 {
     let Some(last) = stops.len().checked_sub(1) else {
@@ -95,67 +132,86 @@ pub(crate) fn ramp(stops: &[Color32], place: f32) -> Color32 {
 pub(crate) fn marks(painter: &Painter, scene: &Scene, transform: &Transform, ink: &Ink, shown: &Shown) {
     let visible = |mark: &&Mark| shown.tag(mark.tag());
     for layer in 0..LAYERS {
-        for mark in scene.marks.iter().filter(visible).filter(|mark| layer_of(mark) == layer) {
-            mark_shape(painter, scene, transform, ink, mark);
+        for mark in scene.marks.iter().filter(visible).filter(|mark| mark.layer() == layer) {
+            mark.paint(painter, scene, transform, ink);
         }
+    }
+}
+
+/// The widest a slot's glyph is drawn in a chart of `kind`: a box's or a violin's, else a
+/// bar's. Painting and hovering both take it here.
+pub(crate) fn slot_most(kind: Kind) -> f32 {
+    match kind {
+        Kind::Box | Kind::Violin => CHART_BOX_MAX,
+        _ => CHART_BAR_MAX,
     }
 }
 
 /// How many layers marks are painted in.
 const LAYERS: usize = 7;
 
-/// The layer `mark` is painted in, bottom first.
-fn layer_of(mark: &Mark) -> usize {
-    match mark {
-        Mark::Area { .. } => 0,
-        Mark::Cell { .. } => 1,
-        Mark::Bar { .. } => 2,
-        Mark::Box { .. } | Mark::Violin { .. } => 3,
-        Mark::ErrorBar { .. } => 4,
-        Mark::Path { .. } => 5,
-        Mark::Point { .. } => 6,
+impl Mark {
+    /// The layer it is painted in, bottom first.
+    fn layer(&self) -> usize {
+        match self {
+            Mark::Area { .. } => 0,
+            Mark::Cell { .. } => 1,
+            Mark::Bar { .. } => 2,
+            Mark::Box { .. } | Mark::Violin { .. } => 3,
+            Mark::ErrorBar { .. } => 4,
+            Mark::Path { .. } => 5,
+            Mark::Point { .. } => 6,
+        }
     }
-}
 
-/// Paint one mark.
-fn mark_shape(painter: &Painter, scene: &Scene, transform: &Transform, ink: &Ink, mark: &Mark) {
-    match mark {
-        Mark::Point { tag, at, size } => {
-            marker(painter, transform.pos(*at), *size, ink.marker(scene, *tag), ink.hue(scene, *tag), ink.colours.plot);
-        }
-        Mark::Path { tag, points, steps } => {
-            path(painter, transform, points, *steps, ink.hue(scene, *tag), ink.dash(scene, *tag))
-        }
-        Mark::Area { tag, x, low, high } => {
-            let lows: Vec<Pos2> = x.iter().zip(low).map(|(x, y)| transform.pos([*x, *y])).collect();
-            let highs: Vec<Pos2> = x.iter().zip(high).map(|(x, y)| transform.pos([*x, *y])).collect();
-            painter.add(strip(&lows, &highs, ink.hue(scene, *tag).gamma_multiply(CHART_WASH)));
-        }
-        Mark::Bar { tag, span, base, tip } => {
-            bar(painter, bar_rect(transform, *span, *base, *tip), *tip < *base, ink.hue(scene, *tag))
-        }
-        Mark::ErrorBar { x, low, high } => {
-            let (a, b) = (transform.pos([*x, *low]), transform.pos([*x, *high]));
-            painter.line_segment([a, b], Stroke::new(CHART_RULE, ink.text));
-        }
-        Mark::Box { tag, centre, width, stats } => {
-            box_glyph(
-                painter,
-                transform,
-                slot_px(transform, *centre, *width, CHART_BOX_MAX),
-                stats,
-                ink.hue(scene, *tag),
-                ink,
-            );
-        }
-        Mark::Violin { tag, centre, width, support, half, inner } => {
-            let (mid, room) = slot_px(transform, *centre, *width, CHART_BOX_MAX);
-            violin(painter, transform, (mid, room / 2.0), support, half, ink.hue(scene, *tag));
-            inner_box(painter, transform, mid, inner, ink.hue(scene, *tag), ink.colours.plot);
-        }
-        Mark::Cell { x, y, place, label } => {
-            if let Some(scale) = scene.scale {
-                cell(painter, cell_rect(transform, *x, *y), ink.scale_colour(*place, scale), label);
+    /// Paint it.
+    fn paint(&self, painter: &Painter, scene: &Scene, transform: &Transform, ink: &Ink) {
+        let most = slot_most(scene.kind);
+        match self {
+            Mark::Point { tag, at, size } => {
+                marker(
+                    painter,
+                    transform.pos(*at),
+                    *size,
+                    ink.marker(scene, *tag),
+                    ink.hue(scene, *tag),
+                    ink.colours.plot,
+                );
+            }
+            Mark::Path { tag, points, steps } => {
+                path(painter, transform, points, *steps, ink.hue(scene, *tag), ink.dash(scene, *tag))
+            }
+            Mark::Area { tag, x, low, high } => {
+                let lows: Vec<Pos2> = x.iter().zip(low).map(|(x, y)| transform.pos([*x, *y])).collect();
+                let highs: Vec<Pos2> = x.iter().zip(high).map(|(x, y)| transform.pos([*x, *y])).collect();
+                painter.add(strip(&lows, &highs, ink.hue(scene, *tag).gamma_multiply(CHART_WASH)));
+            }
+            Mark::Bar { tag, span, base, tip } => {
+                bar(painter, bar_rect(transform, *span, *base, *tip, most), *tip < *base, ink.hue(scene, *tag))
+            }
+            Mark::ErrorBar { x, low, high } => {
+                let (a, b) = (transform.pos([*x, *low]), transform.pos([*x, *high]));
+                painter.line_segment([a, b], Stroke::new(CHART_RULE, ink.text));
+            }
+            Mark::Box { tag, centre, width, stats } => {
+                box_glyph(
+                    painter,
+                    transform,
+                    slot_px(transform, *centre, *width, most),
+                    stats,
+                    ink.hue(scene, *tag),
+                    ink,
+                );
+            }
+            Mark::Violin { tag, centre, width, support, half, inner } => {
+                let (mid, room) = slot_px(transform, *centre, *width, most);
+                violin(painter, transform, (mid, room / 2.0), support, half, ink.hue(scene, *tag));
+                inner_box(painter, transform, mid, inner, ink.hue(scene, *tag), ink.colours.plot);
+            }
+            Mark::Cell { x, y, place, label } => {
+                if let Some(scale) = scene.scale {
+                    cell(painter, cell_rect(transform, *x, *y), ink.scale_colour(*place, scale), label);
+                }
             }
         }
     }
@@ -170,9 +226,9 @@ pub(crate) fn slot_px(transform: &Transform, centre: f64, width: f64, most: f32)
 }
 
 /// A bar's rectangle on the screen: between its edges less the surface gap, or in its slot no
-/// thicker than the look allows; from its base to its tip.
-pub(crate) fn bar_rect(transform: &Transform, span: Span, base: f64, tip: f64) -> Rect {
-    let (left, right) = span_px(transform, span, CHART_BAR_MAX);
+/// wider than `most`; from its base to its tip.
+pub(crate) fn bar_rect(transform: &Transform, span: Span, base: f64, tip: f64, most: f32) -> Rect {
+    let (left, right) = span_px(transform, span, most);
     let (a, b) = (transform.y.place(base), transform.y.place(tip));
     Rect::from_x_y_ranges(left..=right, a.min(b)..=a.max(b))
 }
@@ -399,6 +455,22 @@ mod tests {
         assert_eq!(ramp(&stops, 1.0), Color32::WHITE);
         assert_eq!(ramp(&stops, 2.0), Color32::WHITE);
         assert_eq!(ramp(&[], 0.5), Color32::TRANSPARENT);
+    }
+
+    /// Bands start at their side, overlap their next neighbour by half a point and never leave
+    /// the bar.
+    #[test]
+    fn bands_cover_the_bar_from_their_side_and_stay_inside() {
+        let rect = Rect::from_min_max(Pos2::new(0.0, 0.0), Pos2::new(10.0, 40.0));
+        let up = bands(rect, egui::Direction::BottomUp, 4);
+        assert_eq!(up.len(), 4);
+        assert_eq!((up[0].bottom(), up[0].top()), (40.0, 29.5));
+        assert_eq!((up[3].bottom(), up[3].top()), (10.0, 0.0), "kept inside at the far end");
+        let across = bands(rect, egui::Direction::LeftToRight, 2);
+        assert_eq!((across[0].left(), across[0].right()), (0.0, 5.5));
+        assert_eq!((across[1].left(), across[1].right()), (5.0, 10.0));
+        assert!(up.iter().chain(&across).all(|band| rect.contains_rect(*band)));
+        assert!(bands(rect, egui::Direction::TopDown, 0).is_empty());
     }
 
     /// A strip of n pairs is 2(n − 1) triangles.

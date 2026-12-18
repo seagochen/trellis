@@ -7,22 +7,19 @@ use egui::{ImageSource, Popup, Rect, Response, RichText, Sense, Ui, Vec2};
 
 use crate::icons;
 use crate::look::{
-    BODY_SIZE, ICON_SIZE, MENU_MAX_WIDTH, Palette, ROW_HEIGHT, SPACE_M, SPACE_S, SPACE_XL, SPACE_XXL,
-    WELCOME_MAX_WIDTH, WELCOME_SECTION_SIZE, WELCOME_SUBTITLE_SIZE, WELCOME_TITLE_SIZE, mix,
+    BODY_SIZE, ICON_SIZE, MENU_MAX_WIDTH, MIX_FAINT, Palette, ROW_HEIGHT, SPACE_M, SPACE_S, SPACE_XL, SPACE_XXL,
+    WELCOME_MAX_WIDTH, WELCOME_SECTION_SIZE, WELCOME_SUBTITLE_SIZE, WELCOME_TITLE_SIZE, WELCOME_TOP_MAX, mix,
 };
 use crate::nav;
 
 /// How many entries the recent list shows before its "more": VS Code's five.
 pub const RECENT_SHOWN: usize = 5;
 
-/// The most room above the column, however tall the page.
-const TOP_MOST: f32 = 200.0;
-
 /// The page: a column at most [`WELCOME_MAX_WIDTH`] wide, centred, scrolled when taller than
 /// the page, starting `top_share` of the page's height down (at least [`SPACE_XL`], at most
-/// 200 points); `contents` draws it.
+/// [`WELCOME_TOP_MAX`]); `contents` draws it.
 pub fn page(ui: &mut Ui, id: &str, top_share: f32, contents: impl FnOnce(&mut Ui)) {
-    let top = (ui.available_height() * top_share).clamp(SPACE_XL, TOP_MOST);
+    let top = (ui.available_height() * top_share).clamp(SPACE_XL, WELCOME_TOP_MAX);
     egui::ScrollArea::vertical().id_salt(id).auto_shrink([false, false]).show(ui, |ui| {
         let width = ui.available_width().min(WELCOME_MAX_WIDTH);
         let side = ((ui.available_width() - width) / 2.0).max(SPACE_XL);
@@ -58,7 +55,7 @@ pub fn section(ui: &mut Ui, text: &str) {
 /// the pointer; `hint` on hover. Faint and inert unless `enabled`.
 pub fn link(ui: &mut Ui, icon: ImageSource<'_>, text: &str, hint: &str, enabled: bool) -> Response {
     let palette = Palette::of(ui);
-    let ink = if enabled { palette.accent } else { mix(palette.accent, palette.page, 0.5) };
+    let ink = if enabled { palette.accent_ink } else { mix(palette.accent_ink, palette.page, MIX_FAINT) };
     let sense = if enabled { Sense::click() } else { Sense::hover() };
     let galley = nav::line(ui, text, BODY_SIZE, ink);
     let size = egui::vec2(ICON_SIZE + SPACE_S + galley.size().x, ROW_HEIGHT);
@@ -80,15 +77,15 @@ pub fn link(ui: &mut Ui, icon: ImageSource<'_>, text: &str, hint: &str, enabled:
 /// An entry of the recent list: a name as a link, then where it is, faint.
 pub fn recent(ui: &mut Ui, name: &str, place: &str) -> Response {
     let palette = Palette::of(ui);
-    let name_galley = nav::line(ui, name, BODY_SIZE, palette.accent);
+    let name_galley = nav::line(ui, name, BODY_SIZE, palette.accent_ink);
     let place_galley = nav::line(ui, place, BODY_SIZE, palette.text_muted);
     let width = (name_galley.size().x + SPACE_M + place_galley.size().x).min(ui.available_width());
     let (rect, response) = ui.allocate_exact_size(egui::vec2(width, ROW_HEIGHT), Sense::click());
     let at = egui::pos2(rect.left(), rect.center().y - name_galley.size().y / 2.0);
     let name_rect = Rect::from_min_size(at, name_galley.size());
-    ui.painter().galley(at, name_galley, palette.accent);
+    ui.painter().galley(at, name_galley, palette.accent_ink);
     if response.hovered() {
-        ui.painter().hline(name_rect.x_range(), name_rect.bottom(), palette.line(palette.accent));
+        ui.painter().hline(name_rect.x_range(), name_rect.bottom(), palette.line(palette.accent_ink));
     }
     let after = egui::pos2(name_rect.right() + SPACE_M, at.y);
     ui.painter().with_clip_rect(rect).galley(after, place_galley, palette.text_muted);

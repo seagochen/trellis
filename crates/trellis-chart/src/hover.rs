@@ -7,16 +7,14 @@
 //! what it is follows, quieter, after a short stroke of its series' hue.
 
 use egui::{Color32, Pos2, Rect, RichText, Stroke, Ui, Vec2};
-use trellis_egui::look::chart::{
-    CHART_BAR_MAX, CHART_BOX_MAX, CHART_GAP, CHART_GRID, CHART_HIT, CHART_KEY, CHART_LINE,
-};
+use trellis_egui::look::chart::{CHART_GAP, CHART_GRID, CHART_HIT, CHART_KEY, CHART_LINE};
 use trellis_egui::look::{Palette, SPACE_XS};
 
-use crate::paint::{Ink, cell_rect, marker, span_px};
+use crate::paint::{Ink, cell_rect, marker, slot_most, span_px};
 use crate::scene::{At, Hit, HitArea, Hover, Scene, Tag, Tip, TipRow};
 use crate::spec::Kind;
 use crate::view::{Shown, Transform};
-use crate::words::number;
+use crate::words::{number, pair_words, word_with};
 
 /// What the pointer is over.
 #[derive(Clone, Debug, PartialEq)]
@@ -69,7 +67,7 @@ fn nearest(points: &[At], x: f64) -> Option<At> {
 /// The hover target under `pointer`: of the targets that hold it, the one whose mark is
 /// nearest.
 fn find_item(kind: Kind, hits: &[Hit], transform: &Transform, shown: &Shown, pointer: Pos2) -> Option<Found> {
-    let most = if matches!(kind, Kind::Box | Kind::Violin) { CHART_BOX_MAX } else { CHART_BAR_MAX };
+    let most = slot_most(kind);
     hits.iter()
         .enumerate()
         .filter(|(_, hit)| shown.tag(hit.tag))
@@ -149,7 +147,7 @@ pub(crate) fn tip(scene: &Scene, found: &Found) -> Tip {
             _ => Tip::default(),
         },
         Found::Cross { x, points } => Tip {
-            title: format!("{} {}", scene.x_title, number(*x)),
+            title: word_with("trellis-chart-at", &[("axis", &scene.x_title), ("value", &number(*x))]),
             rows: points
                 .iter()
                 .map(|(tag, at)| {
@@ -159,7 +157,7 @@ pub(crate) fn tip(scene: &Scene, found: &Found) -> Tip {
                         (true, None) => scene.y_title.clone(),
                         (true, Some(style)) => style,
                         (false, None) => name,
-                        (false, Some(style)) => format!("{name} · {style}"),
+                        (false, Some(style)) => pair_words(&name, &style),
                     };
                     TipRow { key: Some(*tag), value: number(at[1]), label }
                 })

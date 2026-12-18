@@ -3,15 +3,12 @@
 //! anything is drawn, so the program can choose it first; what each pane shows is the
 //! program's.
 
-use egui::{Rect, Stroke, Ui};
+use egui::{Rect, Ui};
 
 use crate::look::Palette;
 
 /// The most panes a split has.
 pub const MOST_PANES: usize = 4;
-
-/// The width of the line between panes, which is also the gap between them.
-const LINE: f32 = 1.0;
 
 /// How the editing area is split.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -87,9 +84,10 @@ impl Panes {
         if split == Split::One {
             return Self { split, rects: vec![area], pressed: None };
         }
-        let rects = split.rects(area, LINE);
+        // The line between panes is also the gap between them: bolder under high contrast.
         let palette = Palette::of(ui);
-        let line = Stroke::new(LINE.max(palette.line_width()), palette.border);
+        let rects = split.rects(area, palette.line_width());
+        let line = palette.line(palette.border);
         ui.painter().vline(area.center().x, area.y_range(), line);
         if split == Split::Four {
             ui.painter().hline(area.x_range(), area.center().y, line);

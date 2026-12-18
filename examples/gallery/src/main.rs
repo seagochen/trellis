@@ -24,7 +24,7 @@ enum Run {
     /// The window.
     Window,
     /// The pages as PNG files in a folder, all or one, in the themes named.
-    Shots { folder: PathBuf, only: Option<String>, themes: Vec<shots::Variant> },
+    Shots { folder: PathBuf, only: Option<String>, themes: Vec<trellis::egui::look::Theme> },
 }
 
 /// What the command line asks for, or why it is not understood.
@@ -42,7 +42,7 @@ fn read_args(mut args: impl Iterator<Item = String>) -> Result<Run, String> {
     }
     match (folder, only, themes) {
         (Some(folder), only, themes) => {
-            let themes = shots::variants(themes.as_deref().unwrap_or(shots::DEFAULT_THEMES))?;
+            let themes = shots::themes(themes.as_deref().unwrap_or(shots::DEFAULT_THEMES))?;
             Ok(Run::Shots { folder: PathBuf::from(folder), only, themes })
         }
         (None, Some(_), _) => Err("--only goes with --shots".to_string()),

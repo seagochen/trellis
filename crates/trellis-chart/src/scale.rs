@@ -6,7 +6,7 @@
 //!   numbers ([`Range::Manual`]), resolved over the values by [`Range::resolve`];
 //! - [`place`]: where a value falls on a resolved range: invalid (`NaN`), under, over, or a
 //!   position 0..=1;
-//! - [`Histogram`]: how many valid values fall in each of a fixed number of equal bins from
+//! - [`ValueHistogram`]: how many valid values fall in each of a fixed number of equal bins from
 //!   their least to their greatest, to see where the information is before setting a range
 //!   (the [`crate::RangePicker`] draws one).
 //!
@@ -23,11 +23,13 @@
 //! Everything here is a pure function of numbers: no egui type in a signature, so a renderer
 //! that has no UI can use it as is.
 
+use crate::stats::{extent, finite};
+
 /// The percentiles a [`Range::Percentile`] takes when none are given: 2 and 98, so a few
 /// outliers do not stretch the range.
 pub const DEFAULT_PERCENTILE: (f64, f64) = (2.0, 98.0);
 
-/// The bins of a histogram made with [`Histogram::of`].
+/// The bins of a histogram made with [`ValueHistogram::of`].
 pub const HISTOGRAM_BINS: usize = 128;
 
 /// The values mapped onto a colour map's 0..=1.
@@ -61,7 +63,7 @@ impl Range {
         if let Range::Manual(low, high) = *self {
             return (low, high);
         }
-        let finite: Vec<f64> = values.iter().copied().filter(|value| value.is_finite()).collect();
+        let finite = finite(values);
         resolve_finite(self, &finite)
     }
 }
@@ -83,13 +85,6 @@ fn resolve_finite(range: &Range, finite: &[f64]) -> (f64, f64) {
             (at(low), at(high))
         }
     }
-}
-
-/// The least and greatest of `values`; `None` for none.
-fn extent(values: &[f64]) -> Option<(f64, f64)> {
-    let (low, high) =
-        values.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), value| (lo.min(*value), hi.max(*value)));
-    (low <= high).then_some((low, high))
 }
 
 /// Where a value falls on a resolved range.
@@ -135,9 +130,11 @@ pub fn position(value: f64, (low, high): (f64, f64)) -> f64 {
 }
 
 /// How many finite values fall in each of a number of equal bins from their least to their
-/// greatest (one bin when those are equal, none when there is no finite value).
+/// greatest (one bin when those are equal, none when there is no finite value): a picture's
+/// values at a glance, for setting its range. A chart's histogram, seaborn's binned statistic,
+/// is [`crate::stats::hist::Histogram`].
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct Histogram {
+pub struct ValueHistogram {
     /// The least finite value (0 when there is none).
     pub min: f64,
     /// The greatest finite value (0 when there is none).
@@ -146,18 +143,18 @@ pub struct Histogram {
     pub counts: Vec<u64>,
 }
 
-impl Histogram {
+impl ValueHistogram {
     /// The histogram of `values` in [`HISTOGRAM_BINS`] bins.
-    pub fn of(values: &[f64]) -> Histogram {
-        Histogram::with_bins(values, HISTOGRAM_BINS)
+    pub fn of(values: &[f64]) -> ValueHistogram {
+        ValueHistogram::with_bins(values, HISTOGRAM_BINS)
     }
 
     /// The histogram of `values` in `bins` bins (at least one); `NaN` and the infinities are
     /// left out.
-    pub fn with_bins(values: &[f64], bins: usize) -> Histogram {
-        let finite: Vec<f64> = values.iter().copied().filter(|value| value.is_finite()).collect();
+    pub fn with_bins(values: &[f64], bins: usize) -> ValueHistogram {
+        let finite = finite(values);
         let Some((min, max)) = extent(&finite) else {
-            return Histogram::default();
+            return ValueHistogram::default();
         };
         let bins = if max > min { bins.max(1) } else { 1 };
         let mut counts = vec![0; bins];
@@ -167,7 +164,7 @@ impl Histogram {
                 *count += 1;
             }
         }
-        Histogram { min, max, counts }
+        ValueHistogram { min, max, counts }
     }
 
     /// Whether it counts no value.
@@ -218,7 +215,7 @@ mod tests {
         {
             assert_eq!(Range::Auto.resolve(nothing), (0.0, 0.0), "{nothing:?}");
             assert_eq!(Range::default_percentile().resolve(nothing), (0.0, 0.0), "{nothing:?}");
-            assert_eq!(Histogram::of(nothing), Histogram { min: 0.0, max: 0.0, counts: Vec::new() });
+            assert_eq!(ValueHistogram::of(nothing), ValueHistogram { min: 0.0, max: 0.0, counts: Vec::new() });
         }
     }
 
@@ -253,19 +250,19 @@ mod tests {
 
     #[test]
     fn the_histogram_counts_finite_values_between_their_ends() {
-        let histogram = Histogram::of(&VALUES);
+        let histogram = ValueHistogram::of(&VALUES);
         assert_eq!((histogram.min, histogram.max, histogram.counts.len()), (0.0, 1000.0, HISTOGRAM_BINS));
         assert_eq!(histogram.total(), 3);
         assert_eq!(
             (histogram.counts[0], histogram.counts[HISTOGRAM_BINS / 2], histogram.counts[HISTOGRAM_BINS - 1]),
             (1, 1, 1)
         );
-        assert_eq!(Histogram::of(&[7.0, 7.0]).counts, [2]);
-        assert!(Histogram::of(&[]).is_empty());
-        let infinite = Histogram::of(&[0.0, 1.0, f64::INFINITY, f64::NEG_INFINITY, f64::NAN]);
+        assert_eq!(ValueHistogram::of(&[7.0, 7.0]).counts, [2]);
+        assert!(ValueHistogram::of(&[]).is_empty());
+        let infinite = ValueHistogram::of(&[0.0, 1.0, f64::INFINITY, f64::NEG_INFINITY, f64::NAN]);
         assert_eq!((infinite.min, infinite.max, infinite.total()), (0.0, 1.0, 2));
-        let four = Histogram::with_bins(&[0.0, 0.24, 0.25, 0.5, 0.99, 1.0], 4);
+        let four = ValueHistogram::with_bins(&[0.0, 0.24, 0.25, 0.5, 0.99, 1.0], 4);
         assert_eq!(four.counts, [2, 1, 1, 2]);
-        assert_eq!(Histogram::with_bins(&VALUES, 0).counts, [3], "at least one bin");
+        assert_eq!(ValueHistogram::with_bins(&VALUES, 0).counts, [3], "at least one bin");
     }
 }

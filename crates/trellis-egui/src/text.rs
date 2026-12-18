@@ -2,7 +2,10 @@
 //! a long name cut in the middle or shortened to fit a narrow row, a size in bytes as
 //! people write it, a label fitted to the room its English text takes.
 
-use egui::{Color32, FontId, Rect, RichText, Ui};
+use std::sync::Arc;
+
+use egui::text::{LayoutJob, LayoutSection, TextWrapping};
+use egui::{Color32, FontId, Galley, Painter, Rect, RichText, Ui};
 use trellis_i18n::{Arg, Catalog, Fitted};
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -108,8 +111,58 @@ pub fn abbreviated(text: &str) -> String {
     short
 }
 
+/// `text` on one line in `font`, cut short with `…` to `width` points when longer (whole when
+/// `width` is not finite). The single owner of eliding one line of text; see [`elided_job`].
+pub fn elided_galley(painter: &Painter, text: &str, width: f32, font: FontId, ink: Color32) -> Arc<Galley> {
+    elided_job(painter, LayoutJob::simple_singleline(text.to_owned(), font, ink), width)
+}
+
+/// `job` on one line, cut short with `…` to `width` points when longer (whole when `width` is
+/// not finite): for a line of several styles, such as a name followed by a fainter detail.
+/// egui fits the cut by the glyphs' widths; where that cut falls inside a grapheme (a letter
+/// and its combining marks, an emoji sequence), it moves back to the grapheme's start, so no
+/// character is shown half.
+pub fn elided_job(painter: &Painter, mut job: LayoutJob, width: f32) -> Arc<Galley> {
+    if !width.is_finite() {
+        return painter.layout_job(job);
+    }
+    job.wrap = TextWrapping::truncate_at_width(width.max(0.0));
+    let galley = painter.layout_job(job);
+    if !galley.elided {
+        return galley;
+    }
+    // A row has a glyph a character, the overflow character last.
+    let kept = galley.rows.first().map_or(0, |row| row.glyphs.len().saturating_sub(1));
+    let text = galley.job.text.as_str();
+    let cut = text.char_indices().nth(kept).map_or(text.len(), |(at, _)| at);
+    let start = text.grapheme_indices(true).map(|(at, _)| at).take_while(|at| *at <= cut).last().unwrap_or(0);
+    if start == cut {
+        return galley;
+    }
+    painter.layout_job(cut_at(&galley.job, start))
+}
+
+/// `job`'s text up to byte `at` and `…` after it, in the style of the section it ends in, on
+/// one line without wrapping.
+fn cut_at(job: &LayoutJob, at: usize) -> LayoutJob {
+    let text = format!("{}…", job.text.get(..at).unwrap_or_default());
+    let mut sections: Vec<LayoutSection> = job
+        .sections
+        .iter()
+        .filter(|section| section.byte_range.start.0 < at || (at == 0 && section.byte_range.start.0 == 0))
+        .cloned()
+        .collect();
+    for section in &mut sections {
+        section.byte_range.end = section.byte_range.end.0.min(at).into();
+    }
+    if let Some(last) = sections.last_mut() {
+        last.byte_range.end = text.len().into();
+    }
+    LayoutJob { text, sections, wrap: TextWrapping::default(), ..job.clone() }
+}
+
 /// Paint `galley` at `rect`'s left, centred on its height, clipped inside it; its width.
-fn paint_in(ui: &Ui, galley: std::sync::Arc<egui::Galley>, rect: Rect, ink: Color32) -> f32 {
+fn paint_in(ui: &Ui, galley: Arc<Galley>, rect: Rect, ink: Color32) -> f32 {
     let width = galley.size().x.min(rect.width()).max(0.0);
     let at = egui::pos2(rect.left(), rect.center().y - galley.size().y / 2.0);
     ui.painter().with_clip_rect(ui.clip_rect().intersect(rect)).galley(at, galley, ink);
@@ -130,9 +183,7 @@ pub fn paint_name(ui: &Ui, text: &str, rect: Rect, size: f32, ink: Color32) -> f
 /// Paint as much of `text` as fits `rect`, ending in `…` when cut short; the width painted.
 /// For names whose readable start matters more than a short form.
 pub fn paint_elided(ui: &Ui, text: &str, rect: Rect, size: f32, ink: Color32) -> f32 {
-    let mut job = egui::text::LayoutJob::simple_singleline(text.to_owned(), FontId::proportional(size), ink);
-    job.wrap = egui::text::TextWrapping::truncate_at_width(rect.width().max(0.0));
-    let galley = ui.painter().layout_job(job);
+    let galley = elided_galley(ui.painter(), text, rect.width(), FontId::proportional(size), ink);
     paint_in(ui, galley, rect, ink)
 }
 
@@ -147,16 +198,21 @@ pub fn paint_whole(ui: &Ui, text: &str, rect: Rect, size: f32, ink: Color32) -> 
     true
 }
 
-/// `name` in `keep` characters: its start, … and its end, so the end that tells files apart
-/// (a number, the suffix) stays.
+/// `name` in `keep` visible characters (graphemes): its start, … and its end, so the end that
+/// tells files apart (a number, the suffix) stays.
 pub fn middle_cut(name: &str, keep: usize) -> String {
-    let chars: Vec<char> = name.chars().collect();
-    if chars.len() <= keep {
+    let graphemes: Vec<&str> = name.graphemes(true).collect();
+    if graphemes.len() <= keep {
         return name.to_string();
     }
     let tail = keep * 3 / 5;
     let head = keep.saturating_sub(tail + 1);
-    chars[..head].iter().chain(std::iter::once(&'…')).chain(&chars[chars.len() - tail..]).collect()
+    graphemes[..head]
+        .iter()
+        .copied()
+        .chain(std::iter::once("…"))
+        .chain(graphemes[graphemes.len() - tail..].iter().copied())
+        .collect()
 }
 
 /// A size for people: B, KB, MB, GB, TB (powers of 1024), one decimal past bytes.
@@ -220,8 +276,8 @@ mod tests {
 
     #[test]
     fn names_are_painted_whole_short_or_cut_inside_their_rect() {
-        for theme in crate::testing::variants() {
-            let ctx = theme.ctx();
+        for theme in crate::look::Theme::ALL {
+            let ctx = crate::testing::in_theme(theme);
             crate::testing::frame_ctx(&ctx, Vec::new(), |ui| {
                 let ink = Palette::of(ui).text;
                 let narrow = Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(40.0, 20.0));
@@ -234,6 +290,35 @@ mod tests {
                 assert!(paint_name(ui, long, wide, 13.0, ink) > 40.0, "whole when it fits");
             });
         }
+    }
+
+    /// However narrow, an elided line shows a start of the text that ends between graphemes:
+    /// a letter keeps its combining mark, an emoji sequence is shown whole or not at all.
+    #[test]
+    fn elision_cuts_between_graphemes() {
+        let ctx = crate::testing::in_theme(crate::look::Theme::ALL[0]);
+        crate::testing::frame_ctx(&ctx, Vec::new(), |ui| {
+            let ink = Palette::of(ui).text;
+            for text in ["cafe\u{301} cre\u{300}me bru\u{302}le\u{301}e", "go 👩‍👩‍👧 and 👍🏽 back", "plain ascii name"]
+            {
+                for width in (0..300).step_by(3) {
+                    let galley = elided_galley(ui.painter(), text, width as f32, FontId::proportional(13.0), ink);
+                    // A row has a glyph a character (a shaped cluster's continuations included).
+                    let glyphs: usize = galley.rows.iter().map(|row| row.glyphs.len()).sum();
+                    let shown: String = if galley.elided {
+                        galley.job.text.chars().take(glyphs.saturating_sub(1)).chain(std::iter::once('…')).collect()
+                    } else {
+                        galley.job.text.clone()
+                    };
+                    let kept = shown.strip_suffix('…').unwrap_or(&shown);
+                    assert!(text.starts_with(kept), "{text:?} at {width}: {shown:?}");
+                    let whole = kept.len() == text.len() || text.grapheme_indices(true).any(|(at, _)| at == kept.len());
+                    assert!(whole, "{text:?} at {width}: cut inside a grapheme ({shown:?})");
+                }
+                let wide = elided_galley(ui.painter(), text, f32::INFINITY, FontId::proportional(13.0), ink);
+                assert!(!wide.elided, "whole when the width is not finite");
+            }
+        });
     }
 
     #[test]
@@ -305,6 +390,9 @@ mod tests {
         assert_eq!(middle_cut("short.txt", 20), "short.txt");
         assert_eq!(middle_cut("a-very-long-file-name-0042.png", 15), "a-ver…-0042.png");
         assert_eq!(middle_cut("中文文件名很长很长很长.txt", 8).chars().count(), 8);
+        // A letter with its combining mark, an emoji sequence: kept or cut whole.
+        assert_eq!(middle_cut("e\u{301}e\u{301}e\u{301}e\u{301}e\u{301}-01.png", 9), "e\u{301}e\u{301}e\u{301}…1.png");
+        assert_eq!(middle_cut("👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧-1.txt", 6).graphemes(true).count(), 6);
     }
 
     /// The catalog of the fitted-label tests: French wider than English, with and without a

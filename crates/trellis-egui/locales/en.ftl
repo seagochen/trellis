@@ -43,7 +43,7 @@ trellis-view-zoom-in = Zoom in
 trellis-view-actual-size = Actual pixels (100%)
 trellis-view-fit = Fit to window
 trellis-view-navigator = Navigator
-# The live view's status and figures (#10).
+# The live view's status and figures.
 trellis-live-waiting = Waiting for frames
 trellis-live-connecting = Connecting…
 trellis-live-playing = Playing
@@ -82,8 +82,10 @@ trellis-chart-probability = Probability
 trellis-chart-proportion = Proportion
 trellis-chart-bin-start = Bin start
 trellis-chart-bin-end = Bin end
-trellis-chart-low = low
-trellis-chart-high = high
+trellis-chart-interval-low = { $interval } low
+trellis-chart-interval-high = { $interval } high
+trellis-chart-pair = { $first } · { $second }
+trellis-chart-at = { $axis } { $value }
 trellis-chart-n = Values
 trellis-chart-ci = { $level }% interval
 trellis-chart-sd = ± { $scale } SD

@@ -20,7 +20,7 @@ components:
   label: trellis-egui
   paths:
   - crates/trellis-egui
-  summary: L1 界面：共用的 egui 部件与桌面应用框架（look、text、controls、feedback、dialog、nav、layout、history、data、canvas、live（实时画面：任意线程放入 RGBA 帧的最新帧槽位，或 wgpu feature 下由程序自己的 wgpu 设备渲染进的目标纹理，经 egui-wgpu 注册为 egui 纹理；2D 复用 canvas，3D 把输入交给程序；不含解码/拉流）、texture（RGBA 校验与整帧/局部纹理上传）、shortcuts、icons（所有程序共用的唯一一套图标：24 网格线稿 SVG、名称白名单、着色与深度副本），以及外壳 shell：标题栏布局、窗口尺寸补偿、菜单栏、命令中心、工作台骨架、分栏、欢迎页、偏好窗口）；外部依赖只有 egui 与 unicode-segmentation（按字素缩写名字），可选 egui-wgpu（feature wgpu，仅 live::gpu），测试另用 egui_kittest 驱动菜单与行。
+  summary: L1 界面：共用的 egui 部件与桌面应用框架（look、text、controls、feedback、dialog、nav、layout、history、data、canvas、live（实时画面：任意线程放入 RGBA 帧的最新帧槽位，或 wgpu feature 下由程序自己的 wgpu 设备渲染进的目标纹理，经 egui-wgpu 注册为 egui 纹理；2D 复用 canvas，3D 把输入交给程序；不含解码/拉流）、texture（RGBA 校验与整帧/局部纹理上传）、shortcuts、icons（所有程序共用的唯一一套图标：24 网格线稿 SVG、名称白名单、着色与深度副本），以及外壳 shell：标题栏布局、窗口尺寸补偿、菜单栏、命令中心、工作台骨架、分栏、欢迎页、偏好窗口）；外部依赖只有 egui 与 unicode-segmentation（按字素缩写名字），可选 egui-wgpu（feature wgpu，仅 live::gpu），测试另用 egui_kittest 驱动菜单与行；测试辅助 testing 在 feature testing 后面公开（chart、annotate、markdown 只在 dev-dependencies 开启）。
 - id: markdown
   label: trellis-markdown
   paths:
@@ -40,12 +40,12 @@ components:
   label: trellis-annotate
   paths:
   - crates/trellis-annotate
-  summary: L2 界面内容：画布上的形状与像素层编辑。纯运算（只用 egui 的 Pos2/Rect/Vec2 值类型，不画不读输入）：几何（多边形、四边形、矩形与旋转矩形、点；点在多边形内、边上最近点、顶点增删移、边界内平移、旋转矩形角点与 8 手柄、面积、简单性、多边形填充、耳切三角化）、8 位栅格（盖印画笔、区域读取与交换）、mask（裁剪、闭缝、去斑点、填洞、轮廓追踪与 Douglas–Peucker 简化）、像素选区（矩形/套索/画笔，替换/加/减）；命中测试按屏幕像素触达（取 look）；工具状态机（多边形逐点放置、拖矩形、选择/移动/缩放/旋转/插删顶点、画笔/橡皮、选区），事件进、编辑结果出，数据与撤销由程序持有；像素层经 trellis-egui 的 texture 局部上传并给出区域交换的撤销片段；绘制尺寸与标记色取 look::annotate，形状与值的颜色是程序给的数据色（ClassColour、ValueColours，经 look::chart::data_colour 进 painter）。
+  summary: L2 界面内容：画布上的几何形状绘制与编辑（mask、像素层与选区属于产品需求，由程序在 trellis-egui 的 canvas 与 texture 之上自建）。纯运算（只用 egui 的 Pos2/Rect/Vec2 值类型，不画不读输入）：几何（多边形、四边形、矩形与旋转矩形、点；点在多边形内、边上最近点、顶点增删移、边界内平移、旋转矩形角点与 8 手柄、面积、简单性、多边形填充、耳切三角化）；命中测试按屏幕像素触达（取 look）；工具状态机（多边形逐点放置、拖矩形、选择/移动/缩放/旋转/插删顶点），事件进、编辑结果出，数据与撤销由程序持有；绘制尺寸与标记色取 look::annotate，形状颜色是程序给的数据色（ClassColour，经 look::chart::data_colour 进 painter）。
 - id: entry
   label: trellis
   paths:
   - crates/trellis
-  summary: 入口：每个 crate 一个模块、一个 feature，只做 re-export（另有 live-wgpu 透传 trellis-egui/wgpu）；库 crate 都不依赖它，只有画廊程序依赖它。
+  summary: 入口：每个 crate 一个模块、一个 feature，只做 re-export（另有 live-wgpu 透传 trellis-egui/wgpu，i18n-test-isolation 与 egui-testing 供程序的测试二进制使用）；库 crate 都不依赖它，只有画廊程序依赖它。
 - id: gallery
   label: trellis-gallery
   paths:
@@ -109,54 +109,54 @@ relations:
   label: re-export 为 trellis::markdown
   evidence:
   - file: crates/trellis/src/lib.rs
-    line: 34
+    line: 43
     quote: pub use trellis_markdown as markdown;
 - from: entry
   to: files
   label: re-export 为 trellis::files
   evidence:
   - file: crates/trellis/src/lib.rs
-    line: 28
+    line: 37
     quote: pub use trellis_files as files;
 - from: entry
   to: i18n
   label: re-export 为 trellis::i18n
   evidence:
   - file: crates/trellis/src/lib.rs
-    line: 32
+    line: 41
     quote: pub use trellis_i18n as i18n;
 - from: entry
   to: fonts
   label: re-export 为 trellis::fonts
   evidence:
   - file: crates/trellis/src/lib.rs
-    line: 30
+    line: 39
     quote: pub use trellis_fonts as fonts;
 - from: entry
   to: winframe
   label: re-export 为 trellis::winframe
   evidence:
   - file: crates/trellis/src/lib.rs
-    line: 36
+    line: 45
     quote: pub use trellis_winframe as winframe;
 - from: entry
   to: egui
   label: re-export 为 trellis::egui
   evidence:
   - file: crates/trellis/src/lib.rs
-    line: 26
+    line: 35
     quote: pub use trellis_egui as egui;
 - from: entry
   to: chart
   label: re-export 为 trellis::chart
   evidence:
   - file: crates/trellis/src/lib.rs
-    line: 24
+    line: 33
     quote: pub use trellis_chart as chart;
 - from: entry
   to: annotate
   label: re-export 为 trellis::annotate
   evidence:
   - file: crates/trellis/src/lib.rs
-    line: 22
+    line: 31
     quote: pub use trellis_annotate as annotate;

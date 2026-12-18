@@ -1,5 +1,6 @@
-//! Axis ticks: where a numeric axis puts its ticks ([`nice_ticks`]), how it writes their
-//! numbers ([`TickFormat`]), and a categorical axis's ticks ([`category_ticks`]).
+//! Axis ticks: where a numeric axis puts its ticks ([`nice_ticks`]) and how a chart writes its
+//! numbers ([`TickFormat`]). A categorical axis has a tick a level, its label cut to its band's
+//! width as drawn.
 //!
 //! Numeric ticks are "nice numbers" with loose labelling: the step is 1, 2 or 5 × 10^k, the
 //! first tick at or below the least value and the last at or above the greatest, so the ticks
@@ -34,13 +35,6 @@ impl Ticks {
     pub fn high(&self) -> f64 {
         self.values.last().copied().unwrap_or(1.0)
     }
-}
-
-/// Ticks for the finite `values` (see [`nice_ticks`]); 0 to 1 when there are none.
-pub fn ticks_for(values: &[f64], target: usize) -> Ticks {
-    let finite = values.iter().copied().filter(|v| v.is_finite());
-    let (low, high) = finite.fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), v| (lo.min(v), hi.max(v)));
-    nice_ticks(low, high, target)
 }
 
 /// Ticks spanning `low` to `high`, about `target` of them (at least two, at most `target + 2`;
@@ -135,9 +129,34 @@ fn scale(value: f64, exponent: i32) -> f64 {
     if exponent >= 0 { value * 10f64.powi(exponent) } else { value / 10f64.powi(-exponent) }
 }
 
-/// How an axis writes its tick numbers: every tick with the same decimals, or every tick in
-/// scientific notation when they are very large (a million or more) or their step very small
-/// (below 10^-4).
+/// The ticks of `low` to `high` that lie inside it, for a window or a colour bar whose ends are
+/// not ticks: [`nice_ticks`] kept to the range (allowing for rounding), and where fewer than
+/// two of them are left, the range's two ends themselves, so an axis always has two labels.
+/// Ends in either order; an empty or non-finite range keeps what lies inside it.
+pub(crate) fn ticks_within(low: f64, high: f64, target: usize) -> Ticks {
+    let (low, high) = (low.min(high), low.max(high));
+    let mut ticks = nice_ticks(low, high, target);
+    let slack = (high - low) * SNAP;
+    ticks.values.retain(|value| *value >= low - slack && *value <= high + slack);
+    let span = high - low;
+    if ticks.values.len() >= 2 || !(span.is_finite() && span > 0.0) {
+        return ticks;
+    }
+    // One more digit than the span's own, so the two ends are written apart.
+    Ticks { values: vec![low, high], step: span, exponent: span.log10().floor() as i32 - 1 }
+}
+
+/// Numbers from this magnitude up are written in scientific notation.
+const SCIENTIFIC_FROM: f64 = 1e6;
+/// Numbers whose last digit is below this power of ten are written in scientific notation.
+const SCIENTIFIC_BELOW: i32 = -4;
+/// The significant digits a value on its own is written with.
+const VALUE_DIGITS: i32 = 4;
+
+/// How a chart writes its numbers. An axis writes every tick with the same decimals, or every
+/// tick in scientific notation when they are very large (a million or more) or their step very
+/// small (below 10^-4); a value on its own, in a tooltip or a table cell, is written by the
+/// same rule ([`TickFormat::for_value`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TickFormat {
     /// Digits after the point (of the mantissa, in scientific notation).
@@ -153,11 +172,34 @@ impl TickFormat {
     /// be too long; thousands grouped when `thousands`.
     pub fn for_ticks(ticks: &Ticks, thousands: bool) -> TickFormat {
         let largest = ticks.values.iter().fold(0.0f64, |m, v| m.max(v.abs()));
-        let scientific = (largest >= 1e6 || ticks.exponent < -4)
+        let scientific = (largest >= SCIENTIFIC_FROM || ticks.exponent < SCIENTIFIC_BELOW)
             .then(|| if largest > 0.0 { largest.log10().floor() as i32 } else { ticks.exponent });
         let shown = scientific.unwrap_or(0);
         let decimals = usize::try_from(shown - ticks.exponent).unwrap_or(0);
         TickFormat { decimals, scientific, thousands }
+    }
+
+    /// The format for `value` on its own (a tooltip's, a table cell's): up to four significant
+    /// digits without trailing zeros, scientific by the axes' rule (a million or more, or below
+    /// 10^-4); thousands not grouped, so the text reads back as a number (a table view sorts by
+    /// it).
+    pub fn for_value(value: f64) -> TickFormat {
+        let plain = TickFormat { decimals: 0, scientific: None, thousands: false };
+        if !value.is_finite() || value == 0.0 {
+            return plain;
+        }
+        // The magnitude once rounded to its digits: 9.9996 is written 10.
+        let rounded: f64 = format!("{:.*e}", (VALUE_DIGITS - 1) as usize, value).parse().unwrap_or(value);
+        let power = rounded.abs().log10().floor() as i32;
+        let last = power - (VALUE_DIGITS - 1);
+        let scientific = (rounded.abs() >= SCIENTIFIC_FROM || power < SCIENTIFIC_BELOW).then_some(power);
+        let mut format =
+            TickFormat { decimals: usize::try_from(scientific.unwrap_or(0) - last).unwrap_or(0), scientific, ..plain };
+        while format.decimals > 0 && format.format(value).split('e').next().is_some_and(|digits| digits.ends_with('0'))
+        {
+            format.decimals -= 1;
+        }
+        format
     }
 
     /// `value` written in this format.
@@ -195,43 +237,6 @@ fn grouped(text: &str) -> String {
         out.push_str(fraction);
     }
     out
-}
-
-/// A categorical axis's tick: a level at its position.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CategoryTick {
-    /// The level's index along the axis (its position, 0, 1, 2…).
-    pub index: usize,
-    /// Its label as shown: cut short with `…` when longer than asked.
-    pub label: String,
-    /// Whether the label was cut (the whole level goes in the tooltip and the table view).
-    pub truncated: bool,
-}
-
-/// The ticks of a categorical axis: one per level, in the levels' order, each label at most
-/// `max_chars` characters (see [`truncate_label`]).
-pub fn category_ticks<S: AsRef<str>>(levels: &[S], max_chars: usize) -> Vec<CategoryTick> {
-    levels
-        .iter()
-        .enumerate()
-        .map(|(index, level)| {
-            let label = truncate_label(level.as_ref(), max_chars);
-            let truncated = label != level.as_ref();
-            CategoryTick { index, label, truncated }
-        })
-        .collect()
-}
-
-/// `label` in at most `max_chars` characters (at least one): whole when it fits, else its start
-/// and `…`. Characters, not widths: an axis that knows its font fits labels by width instead.
-pub fn truncate_label(label: &str, max_chars: usize) -> String {
-    let max_chars = max_chars.max(1);
-    if label.chars().count() <= max_chars {
-        return label.to_owned();
-    }
-    let mut short: String = label.chars().take(max_chars - 1).collect();
-    short.push('…');
-    short
 }
 
 #[cfg(test)]
@@ -298,8 +303,7 @@ mod tests {
         assert!(single.low() < 5.0 && single.high() > 5.0, "{single:?}");
         let zero = nice_ticks(0.0, 0.0, 5);
         assert!(zero.low() <= -0.5 && zero.high() >= 0.5);
-        assert_eq!(ticks_for(&[f64::NAN, f64::NAN], 5), nice_ticks(0.0, 1.0, 5), "all missing: 0 to 1");
-        assert_eq!(ticks_for(&[], 5).values.first(), Some(&0.0));
+        assert_eq!(nice_ticks(f64::NAN, f64::NAN, 5), nice_ticks(0.0, 1.0, 5), "no ends: 0 to 1");
         assert_eq!(nice_ticks(f64::NAN, 3.0, 5), nice_ticks(3.0, 3.0, 5));
         assert_eq!(nice_ticks(2.0, f64::INFINITY, 5), nice_ticks(2.0, 2.0, 5));
         let huge = nice_ticks(-f64::MAX, f64::MAX, 5);
@@ -308,6 +312,32 @@ mod tests {
         assert!(tiny.values.len() >= 2 && tiny.values.iter().all(|v| v.is_finite()));
         assert!(nice_ticks(0.0, 1.0, 0).values.len() >= 2);
         assert!(nice_ticks(f64::MIN_POSITIVE, 2.0 * f64::MIN_POSITIVE, 5).values.len() >= 2);
+    }
+
+    /// Whatever the range and the room, at least two ticks, all inside the range.
+    #[test]
+    fn ticks_within_a_range_are_at_least_two_and_inside_it() {
+        let mut state = 99u64;
+        let mut next = || {
+            state = state.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            (state >> 11) as f64 / (1u64 << 53) as f64
+        };
+        for _ in 0..5_000 {
+            let magnitude = 10f64.powf(next() * 24.0 - 12.0);
+            let low = (next() - 0.5) * magnitude * 10.0;
+            let high = low + (next() + 1e-6) * magnitude;
+            let target = (next() * 12.0) as usize;
+            let ticks = ticks_within(low, high, target);
+            let slack = (high - low) * 1e-6;
+            assert!(ticks.values.len() >= 2, "{low}..{high} target {target}: {ticks:?}");
+            assert!(ticks.values.iter().all(|v| *v >= low - slack && *v <= high + slack), "{low}..{high}: {ticks:?}");
+        }
+        assert_eq!(ticks_within(0.0, 10.0, 5).values, [0.0, 2.0, 4.0, 6.0, 8.0, 10.0], "nice ticks where they fit");
+        assert_eq!(ticks_within(0.3, 0.7, 2).values, [0.3, 0.7], "the ends where too few do");
+        let ends = ticks_within(0.3, 0.7, 2);
+        let format = TickFormat::for_ticks(&ends, true);
+        assert_eq!((format.format(0.3), format.format(0.7)), ("0.30".into(), "0.70".into()));
+        assert!(ticks_within(5.0, 5.0, 4).values.len() <= 1, "an empty range has no second tick");
     }
 
     #[test]
@@ -326,21 +356,19 @@ mod tests {
         assert_eq!(format(1.2e7, 1.3e7, false)[..2], ["1.20e7".to_owned(), "1.22e7".to_owned()]);
         assert_eq!(format(0.0, 5e-5, false), ["0", "1e-5", "2e-5", "3e-5", "4e-5", "5e-5"]);
         assert_eq!(format(-2500.0, 2500.0, true)[0], "-4,000");
+        let value = |value| TickFormat::for_value(value).format(value);
+        assert_eq!(
+            (value(25_000_000.0), value(1.2e7), value(-3_250_000.0)),
+            ("2.5e7".into(), "1.2e7".into(), "-3.25e6".into())
+        );
+        assert_eq!(
+            (value(0.00001234), value(9.99996), value(999_999.9)),
+            ("1.234e-5".into(), "10".into(), "1e6".into())
+        );
         let f = TickFormat { decimals: 1, scientific: None, thousands: true };
         assert_eq!(
             (f.format(-1234567.25), f.format(f64::NAN), f.format(-0.0)),
             ("-1,234,567.2".into(), String::new(), "0.0".into())
         );
-    }
-
-    #[test]
-    fn category_labels_keep_order_and_are_cut_with_an_ellipsis() {
-        let ticks = category_ticks(&["alpha", "a much longer name", "β-γ"], 8);
-        assert_eq!(ticks.iter().map(|t| t.index).collect::<Vec<_>>(), [0, 1, 2]);
-        assert_eq!(ticks[0].label, "alpha");
-        assert_eq!((ticks[1].label.as_str(), ticks[1].truncated), ("a much …", true));
-        assert_eq!((ticks[2].label.as_str(), ticks[2].truncated), ("β-γ", false));
-        assert_eq!(truncate_label("abc", 0), "…");
-        assert_eq!(truncate_label("数据可视化图表", 4), "数据可…");
     }
 }

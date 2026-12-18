@@ -16,3 +16,5 @@ trellis-egui.workspace = true
 
 [dev-dependencies]
 egui_kittest = "0.36"
+# The tests share Trellis's test helpers: a context in each theme, the shapes painted.
+trellis-egui = { workspace = true, features = ["testing"] }

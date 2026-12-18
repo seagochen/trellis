@@ -13,7 +13,7 @@
 //! - [`stats`]: histogram bins, kernel densities, empirical distributions, means with
 //!   bootstrap or standard-deviation error bars, box and violin summaries, linear fits with
 //!   their confidence band, each checked against numpy, scipy and seaborn;
-//! - [`ticks`]: nice axis ticks, their numbers' format, categorical ticks;
+//! - [`ticks`]: nice axis ticks and how a chart writes its numbers;
 //! - [`Chart`]: eleven kinds of chart ([`Kind`]) built from a frame, x and y and seaborn's
 //!   hue, size and style semantics, each with a legend, hover tooltips, zoom and pan on its
 //!   numeric axes, a table view of what it draws, and an AccessKit name and description;
@@ -29,7 +29,7 @@
 //!
 //! A chart has one y axis (there is no second-axis API: two scales on one plot invent
 //! correlations). Its colours, marker shapes, dashes and sizes are the look's
-//! ([`ChartColors`], from `trellis_egui::look::Palette::chart`, and the `CHART_*` sizes of
+//! ([`ChartColours`](trellis_egui::look::ChartColours), from `trellis_egui::look::Palette::chart`, and the `CHART_*` sizes of
 //! `trellis_egui::look::chart`): this crate never makes a colour or a size of its own.
 
 mod axes;
@@ -64,5 +64,4 @@ pub use spec::{
     violin,
 };
 pub use stats::StatError;
-pub use ticks::{CategoryTick, TickFormat, Ticks, category_ticks, nice_ticks, ticks_for};
-pub use trellis_egui::look::chart::{ChartColors, DASHES, MARKERS, MarkerShape};
+pub use ticks::{TickFormat, Ticks, nice_ticks};

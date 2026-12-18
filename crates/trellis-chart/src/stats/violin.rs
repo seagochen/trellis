@@ -57,8 +57,8 @@ mod tests {
     #[test]
     fn a_violin_s_density_matches_seaborn() {
         assert_eq!((KdeOptions::VIOLIN.cut, KdeOptions::VIOLIN.gridsize), (2.0, 100));
-        let v = violin(&A, KdeOptions::VIOLIN).unwrap();
-        let d = v.density.unwrap();
+        let v = violin(&A, KdeOptions::VIOLIN).expect("A has 30 values");
+        let d = v.density.expect("A has spread, so a density");
         assert!((d.support[0] - 2.061644789444392).abs() < 1e-12);
         assert!((d.support[99] - 19.81235521055561).abs() < 1e-12);
         for (i, want) in [0, 25, 50, 99]

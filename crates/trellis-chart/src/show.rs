@@ -11,7 +11,7 @@
 //! its kind, its number of series and its axes' ranges; legend entries are check boxes.
 
 use egui::{Align, Layout, Rect, Response, Sense, Ui, UiBuilder, Vec2, WidgetInfo, WidgetType};
-use trellis_egui::canvas::WHEEL_RATE;
+use trellis_egui::canvas::wheel_zoom;
 use trellis_egui::controls::{ButtonVariant, compact_button, icon_action_lit};
 use trellis_egui::icons::Icon;
 use trellis_egui::look::chart::CHART_HEIGHT;
@@ -93,7 +93,6 @@ fn problem(ui: &mut Ui, error: &ChartError, height: f32) {
 }
 
 /// The plot (or table view) of `scene`, `height` tall.
-#[allow(clippy::too_many_arguments, reason = "the body is drawn from the chart's parts, each needed once")]
 fn body(ui: &mut Ui, id: egui::Id, scene: &Scene, ink: &Ink, height: f32, name: &str, state: &mut ChartState) {
     let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), height), Sense::hover());
     let shown = Shown::of(scene, state);
@@ -103,8 +102,12 @@ fn body(ui: &mut Ui, id: egui::Id, scene: &Scene, ink: &Ink, height: f32, name: 
         table::show(&mut inside, id.with("table"), scene, &shown);
         return;
     }
+    // Laid out twice on purpose: the plot's rectangle is needed to read this frame's zoom and
+    // pan, and the axes are laid out again through the window they set, so the frame shows it.
     let axes = Axes::layout(ui, rect, scene, state);
-    let response = ui.interact(axes.transform.plot, id.with("plot"), Sense::click_and_drag());
+    // Clicks and drags, but no keyboard focus: the plot has no keys (the table view is the
+    // keyboard's way to the data).
+    let response = ui.interact(axes.transform.plot, id.with("plot"), Sense::CLICK | Sense::DRAG);
     navigate(ui, &response, scene, &axes.transform, state);
     let axes = Axes::layout(ui, rect, scene, state);
     let transform = axes.transform;
@@ -147,8 +150,9 @@ fn resume(ui: &mut Ui, id: egui::Id, plot: Rect, ink: &Ink, state: &mut ChartSta
     }
 }
 
-/// Zoom with the wheel about the pointer, pan with a drag, show all again on a double click:
-/// on the numeric axes only.
+/// Zoom with the wheel or a pinch about the pointer (the canvas's gesture,
+/// [`wheel_zoom`]), pan with a drag, show all again on a double click: on the numeric axes
+/// only.
 fn navigate(ui: &Ui, response: &Response, scene: &Scene, transform: &Transform, state: &mut ChartState) {
     let (x_moves, y_moves) = (scene.x.is_continuous(), scene.y.is_continuous());
     if !x_moves && !y_moves {
@@ -172,20 +176,17 @@ fn navigate(ui: &Ui, response: &Response, scene: &Scene, transform: &Transform, 
             changed = true;
         }
     }
-    if let Some(pointer) = response.hover_pos() {
-        let (scroll, pinch) = ui.input(|input| (input.smooth_scroll_delta.y, input.zoom_delta()));
-        let factor = f64::from((scroll * WHEEL_RATE).exp() * pinch);
-        if factor != 1.0 {
-            let centre = transform.at(pointer);
-            if x_moves {
-                window.0 = zoomed(window.0, centre[0], factor);
-            }
-            if y_moves {
-                window.1 = zoomed(window.1, centre[1], factor);
-            }
-            ui.ctx().input_mut(|input| input.smooth_scroll_delta = Vec2::ZERO);
-            changed = true;
+    if let Some(factor) = wheel_zoom(ui, response)
+        && let Some(pointer) = response.hover_pos()
+    {
+        let (centre, factor) = (transform.at(pointer), f64::from(factor));
+        if x_moves {
+            window.0 = zoomed(window.0, centre[0], factor);
         }
+        if y_moves {
+            window.1 = zoomed(window.1, centre[1], factor);
+        }
+        changed = true;
     }
     if changed {
         state.window = Some(window);

@@ -6,10 +6,7 @@ use std::ops::RangeInclusive;
 
 use egui::{Frame, Id, InnerResponse, Rect, Sense, Ui};
 
-use crate::look::SPACE_XS;
-
-/// Half the room a dragged edge can be grabbed in, either side of its line.
-pub const EDGE_GRAB: f32 = SPACE_XS - 1.0;
+use crate::look::EDGE_GRAB;
 
 /// Which edge of the space left a panel sits against.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

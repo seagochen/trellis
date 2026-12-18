@@ -43,7 +43,7 @@ trellis-view-zoom-in = 拡大
 trellis-view-actual-size = 実際のピクセル（100%）
 trellis-view-fit = ウィンドウに合わせる
 trellis-view-navigator = ナビゲーター
-# The live view's status and figures (#10).
+# The live view's status and figures.
 trellis-live-waiting = フレーム待機中
 trellis-live-connecting = 接続中…
 trellis-live-playing = 再生中
@@ -80,8 +80,10 @@ trellis-chart-probability = 確率
 trellis-chart-proportion = 割合
 trellis-chart-bin-start = 区間の始まり
 trellis-chart-bin-end = 区間の終わり
-trellis-chart-low = 下限
-trellis-chart-high = 上限
+trellis-chart-interval-low = { $interval }下限
+trellis-chart-interval-high = { $interval }上限
+trellis-chart-pair = { $first } · { $second }
+trellis-chart-at = { $axis } { $value }
 trellis-chart-n = 値の数
 trellis-chart-ci = { $level }% 区間
 trellis-chart-sd = ± { $scale } 標準偏差

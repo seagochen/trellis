@@ -5,6 +5,7 @@ use crate::frame::{ColumnKind, FrameError};
 use crate::spec::ChartError;
 use crate::stats::StatError;
 use crate::stats::estimate::ErrorBar;
+use crate::ticks::TickFormat;
 
 /// The words of `id`.
 pub(crate) fn word(id: &str) -> String {
@@ -17,30 +18,10 @@ pub(crate) fn word_with(id: &str, args: &[(&str, &str)]) -> String {
     trellis_egui::words().text_with(id, &args)
 }
 
-/// Significant digits a value is written with.
-const DIGITS: i32 = 4;
-
-/// `value` as a tooltip or a table cell writes it: up to four significant digits, no trailing
-/// zeros, in scientific notation when very large or very small; empty when not finite.
+/// `value` as a tooltip or a table cell writes it ([`TickFormat::for_value`]): up to four
+/// significant digits, no trailing zeros, scientific by the axes' rule; empty when not finite.
 pub(crate) fn number(value: f64) -> String {
-    if !value.is_finite() {
-        return String::new();
-    }
-    let magnitude = value.abs();
-    if magnitude != 0.0 && !(1e-4..1e7).contains(&magnitude) {
-        return format!("{:.*e}", (DIGITS - 1) as usize, value);
-    }
-    let decimals = if magnitude >= 1.0 {
-        (DIGITS - (magnitude.log10().floor() as i32 + 1)).max(0) as usize
-    } else if magnitude > 0.0 {
-        // The zeros after the point before the first digit, then the digits.
-        (-magnitude.log10()).floor() as usize + DIGITS as usize
-    } else {
-        0
-    };
-    let text = format!("{:.*}", decimals, value + 0.0);
-    let text = if text.contains('.') { text.trim_end_matches('0').trim_end_matches('.').to_owned() } else { text };
-    if text == "-0" { "0".to_owned() } else { text }
+    TickFormat::for_value(value).format(value)
 }
 
 /// What an error bar is called in a tooltip and the table view.
@@ -50,6 +31,29 @@ pub(crate) fn interval_word(error: crate::stats::estimate::ErrorBar) -> String {
         ErrorBar::Sd { scale } => word_with("trellis-chart-sd", &[("scale", &number(scale))]),
         ErrorBar::None => String::new(),
     }
+}
+
+/// The values `low` to `high`, as a tooltip writes a range (a bin, an interval).
+pub(crate) fn range_words(low: f64, high: f64) -> String {
+    word_with("trellis-chart-range-value", &[("low", &number(low)), ("high", &number(high))])
+}
+
+/// The words of a pair of names, `first` then `second` (a category and a series, two
+/// categories).
+pub(crate) fn pair_words(first: &str, second: &str) -> String {
+    word_with("trellis-chart-pair", &[("first", first), ("second", second)])
+}
+
+/// The table view's titles of an interval's two ends, `interval` naming it; none when it is
+/// unnamed (no error bar).
+pub(crate) fn interval_titles(interval: &str) -> Vec<String> {
+    if interval.is_empty() {
+        return Vec::new();
+    }
+    ["trellis-chart-interval-low", "trellis-chart-interval-high"]
+        .iter()
+        .map(|id| word_with(id, &[("interval", interval)]))
+        .collect()
 }
 
 /// Why a chart cannot be drawn, in words.
@@ -102,7 +106,8 @@ mod tests {
         assert_eq!(number(-12.5), "-12.5");
         assert_eq!(number(0.012346), "0.01235");
         assert_eq!(number(0.5), "0.5");
-        assert_eq!(number(25_000_000.0), "2.500e7");
+        assert_eq!(number(25_000_000.0), "2.5e7", "as an axis writes it");
+        assert_eq!(number(1_234_567.0), "1.235e6");
         assert_eq!(number(0.00001234), "1.234e-5");
         assert_eq!(number(f64::NAN), "");
     }
