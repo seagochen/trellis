@@ -15,11 +15,14 @@ pub(super) static OVERRIDES: RwLock<BTreeMap<String, Chord>> = RwLock::new(BTree
 
 /// Use `overrides` from now on: what the settings hold, or what the table just changed. A
 /// thread that panicked while holding the bindings leaves them as they were, still in use.
+///
+/// The bindings are the whole process's, not one egui `Context`'s: a process serves one
+/// program, so two programs in one process share them.
 pub fn use_overrides(overrides: &BTreeMap<String, Chord>) {
     *OVERRIDES.write().unwrap_or_else(PoisonError::into_inner) = overrides.clone();
 }
 
-/// The user's bindings in use.
+/// The user's bindings in use, the whole process's ([`use_overrides`]).
 pub fn overrides() -> BTreeMap<String, Chord> {
     OVERRIDES.read().unwrap_or_else(PoisonError::into_inner).clone()
 }

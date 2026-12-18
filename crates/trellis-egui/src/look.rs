@@ -2,7 +2,9 @@
 //! light and dark themes ([`Palette`]), the spacing, radius, height and type scales, the
 //! line widths, and egui's styles made from them ([`install`]). Nothing else makes a colour
 //! or a size: the parts of this crate and the programs read them here, so a change of look
-//! is a change of this file alone.
+//! is a change of this file alone. Controls take no colour; a drawing function (text, an
+//! icon, a border, a label, a chip) takes a palette slot or a data colour, one the program
+//! gives at run time (a colour map's, a class's) entering through [`chart::data_colour`].
 //!
 //! A theme is light or dark × a [`Material`] × a [`Contrast`]. egui's own light and dark
 //! themes carry the first (so following the system's theme keeps working); the other two make
@@ -15,6 +17,8 @@
 #![expect(clippy::disallowed_methods, reason = "the look: where every colour is made from numbers, once")]
 
 use egui::{Color32, CornerRadius, FontFamily, FontId, Margin, Shadow, Stroke, TextStyle, Ui, Vec2};
+/// What [`Look::with_system`] takes, re-exported so a program with only the egui feature can
+/// name it: the one item this crate re-exports from another Trellis crate.
 pub use trellis_winframe::SystemLook;
 
 pub mod annotate;

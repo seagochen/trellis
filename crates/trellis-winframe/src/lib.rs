@@ -74,7 +74,9 @@ struct Regions {
 /// Most controls over the caption [`set_regions_with_holes`] takes.
 pub const MOST_HOLES: usize = 4;
 
-/// The regions [`set_regions`] gave, read on each `WM_NCHITTEST`.
+/// The regions [`set_regions`] gave, read on each `WM_NCHITTEST`. Its critical
+/// sections only copy a value in or out, so a panic never poisons it; were it
+/// poisoned, reads fall back to no regions and writes are dropped.
 static REGIONS: Mutex<Regions> = Mutex::new(Regions { caption: None, maximize: None, holes: [None; MOST_HOLES] });
 /// Whether [`install`] took over the caption.
 static INSTALLED: AtomicBool = AtomicBool::new(false);
@@ -86,8 +88,14 @@ static HOVERED: AtomicBool = AtomicBool::new(false);
 /// How to ask the UI to draw again, given to [`install`].
 static REPAINT: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
 
-/// Take over `window`'s caption, once; `repaint` asks the UI to draw again
-/// (the maximize button's highlight changed). Whether it is taken.
+/// Take over `window`'s caption; `repaint` asks the UI to draw again
+/// (the maximize button's highlight changed).
+///
+/// The state is the whole process's: a process serves one program, and only
+/// the first window installed is taken over. The answer is whether the
+/// process has a window taken over ([`installed`]), not whether it is
+/// `window`: once one is, a later call with any window changes nothing and
+/// answers `true`. Elsewhere than Windows it answers `false`.
 pub fn install(window: &impl HasWindowHandle, repaint: impl Fn() + Send + Sync + 'static) -> bool {
     if INSTALLED.load(Ordering::SeqCst) {
         return true;
@@ -107,18 +115,21 @@ pub fn install(window: &impl HasWindowHandle, repaint: impl Fn() + Send + Sync +
 }
 
 /// The program's window as a Win32 `HWND`, once [`install`] has seen it:
-/// what a system dialog would be shown over.
+/// what a system dialog would be shown over. One for the whole process: the
+/// first window [`install`] was given.
 pub fn window() -> Option<isize> {
     Some(WINDOW.load(Ordering::SeqCst)).filter(|hwnd| *hwnd != 0)
 }
 
-/// Whether the system's frame is kept and asks the app where the caption is.
+/// Whether the system's frame is kept and asks the app where the caption is,
+/// for the one window of the process [`install`] took over.
 pub fn installed() -> bool {
     INSTALLED.load(Ordering::SeqCst)
 }
 
 /// Where the caption (the menu bar's empty space) and the maximize button
-/// are now.
+/// are now, in the window [`install`] took over: one set for the whole
+/// process.
 pub fn set_regions(caption: Option<Area>, maximize: Option<Area>) {
     set_regions_with_holes(caption, maximize, &[]);
 }

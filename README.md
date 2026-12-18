@@ -9,8 +9,8 @@ A program depends only on the entry crate `trellis`. Every feature is off by def
 | Module | What it gives |
 |---|---|
 | i18n | Fluent messages in eight languages with fallback, one language state per process, the system locale, wording chosen to fit the English text's width, language-pack checks |
-| fonts | System font lookup, CJK font ordering and baselines |
-| winframe | The native Windows window frame and hit testing |
+| fonts | System font lookup, CJK font ordering and baselines; files are read through the source the program passes (`LocalFiles` reads this computer's disk, each file once per process) |
+| winframe | The window's ties to the system: the native Windows frame around a drawn title bar and its hit testing (one window per process, the first one installed), the system material behind a window (Mica, Acrylic, vibrancy) and the system's settings about a window's look (high contrast, reduce transparency) |
 | egui | The single look `look` (light and dark palettes in solid or glass material and standard or high contrast; spacing, radius, height and type scales), components (controls, feedback, dialog, text, nav, layout, data, canvas, shortcuts, history), the one icon set `icons`, the application shell `shell` (title bar, menu bar, command centre, workbench, split panes, welcome page, preferences window), the host-key dialog, and `conventions`, a source check each repository's tests call |
 | egui · live | A live picture in one view with its status: CPU frames that any thread puts into a slot keeping the newest, or (feature `live-wgpu`) a wgpu target texture the program's own renderer draws into, shown without a copy; 2D mode pans and zooms it on a canvas, 3D mode hands the pointer, wheel and keys to the program's camera. Decoding and streaming stay the program's |
 | markdown | Markdown rendering: tables, code blocks, formulas, Mermaid flowcharts; the host supplies link opening and code colouring |
@@ -18,7 +18,7 @@ A program depends only on the entry crate `trellis`. Every feature is off by def
 | chart | Statistical charts after seaborn's statistics and declarative mapping, drawn with egui's painter: a columnar `Frame`; eleven kinds (scatter, line, hist, kde, ecdf, bar, count, box, violin, heatmap, reg) with hue, size and style semantics, legend, hover tips, zoom and pan, a table view; live data (rows pushed into a rolling frame with `Frame::push_row` and `Frame::set_max_rows`, `Chart::revision`, `Chart::follow_x`); numeric images: `colormap` (grayscale, viridis, inferno, turbo, jet, ironbow, hot), `scale` (auto, percentile and manual display ranges) and the `RangePicker` control. One y axis |
 | annotate | Shapes edited over a canvas: polygons, quadrilaterals, upright and turned boxes, points, their hit tests and handles; tools that place and edit them. The program keeps the data and the undo history. Pixel editing (masks, brushes) is the program's own, built on `canvas` and `texture`: their module docs show where the canvas is, how to read the pointer, and how to draw and upload pixels |
 
-Components take their colours and sizes only from `look`; public parameters accept no colours or radii. Shared wording is in `crates/trellis-egui/locales/`, its message ids prefixed `trellis-`.
+A look's colours and sizes come only from `look`. Controls (buttons, fields, navigation and the like) take no colours or radii; the drawing functions (text, icons, borders, labels and chips) take a palette slot or a data colour: a colour the program gives at run time (one a colour map computes, an annotation's or a chip's class colour) enters through `look::chart::data_colour`, never a control's look made up by the program, and the `clippy.toml` list that `conventions` recommends refuses colours made from numbers. A colour scheme that enforces this is planned (see #38). Shared wording is in `crates/trellis-egui/locales/`, its message ids prefixed `trellis-`.
 
 ## Themes
 

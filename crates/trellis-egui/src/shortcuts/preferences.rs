@@ -38,7 +38,8 @@ impl Rebinding {
 /// A key is being recorded: no shortcut fires on it.
 static RECORDING: AtomicBool = AtomicBool::new(false);
 
-/// Whether a key is being recorded for a new binding.
+/// Whether a key is being recorded for a new binding, anywhere in the process: while one is,
+/// no shortcut fires in any egui `Context` of it (a process serves one program).
 pub fn recording() -> bool {
     RECORDING.load(Ordering::Relaxed)
 }

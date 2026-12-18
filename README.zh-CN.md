@@ -9,8 +9,8 @@ Trellis 是基于 [egui](https://github.com/emilk/egui) 的桌面应用框架：
 | 模块 | 用途 |
 |---|---|
 | i18n | 八种语言的 Fluent 文案与回退、进程唯一的语言状态、系统 locale、按英文宽度选写法、语言包检查 |
-| fonts | 系统字体查找、CJK 字体排序和基线 |
-| winframe | Windows 原生窗口框架和命中测试 |
+| fonts | 系统字体查找、CJK 字体排序和基线；文件经程序传入的来源读取（`LocalFiles` 读本机磁盘，每个文件每个进程只读一次） |
+| winframe | 窗口与系统的接口：自绘标题栏下保留的 Windows 原生窗口框架与命中测试（每个进程一个窗口，即第一个接管的窗口）、窗口背后的系统材质（Mica、Acrylic、vibrancy），以及系统关于窗口外观的设置（高对比、减少透明度） |
 | egui | 统一外观 `look`（深浅两套色板，各有实色/玻璃两种材质与标准/高对比两种对比度；间距/圆角/高度/字号刻度）、组件（controls、feedback、dialog、text、nav、layout、data、canvas、shortcuts、history）、唯一一套图标 `icons`、程序外壳 `shell`（标题栏、菜单栏、命令中心、工作台骨架、分栏、欢迎页、偏好窗口）、主机密钥对话框，以及供各仓库测试调用的源码约定检查 `conventions` |
 | egui · live | 带状态的实时画面：任意线程把 CPU 帧放进只留最新一帧的槽位，或（feature `live-wgpu`）由程序自己的渲染器画进 wgpu 目标纹理、不经拷贝显示；2D 模式在画布上平移缩放，3D 模式把指针、滚轮和按键交给程序的相机。解码与拉流归程序 |
 | markdown | Markdown 渲染：表格、代码块、公式、Mermaid 流程图，宿主注入打开链接与代码着色 |
@@ -18,7 +18,7 @@ Trellis 是基于 [egui](https://github.com/emilk/egui) 的桌面应用框架：
 | chart | 参考 seaborn 的统计与声明式映射、用 egui painter 自绘的统计图表：列式数据 `Frame`；十一种图（scatter、line、hist、kde、ecdf、bar、count、box、violin、heatmap、reg），hue/size/style 语义、图例、悬停提示、缩放平移、表格视图；实时数据（`Frame::push_row` 与 `Frame::set_max_rows` 的滚动窗口、`Chart::revision`、`Chart::follow_x` 跟随）；数值图像：色图 `colormap`（grayscale、viridis、inferno、turbo、jet、ironbow、hot）、范围映射 `scale`（自动、百分位、手动显示范围）与范围选择控件 `RangePicker`。只有一个 y 轴 |
 | annotate | 画布上的形状编辑：多边形、四边形、正/旋转矩形、点及其命中测试与手柄；放置与编辑它们的工具。数据与撤销历史由程序持有。像素编辑（mask、画笔）由程序在 `canvas` 与 `texture` 之上自建：这两个模块的文档说明画布在哪里、怎么读取指针、怎么绘制与上传像素 |
 
-组件的颜色和尺寸只取自 `look`，公开参数不接收颜色或圆角；通用词以 `trellis-` 为前缀放在 `crates/trellis-egui/locales/`。
+外观的颜色和尺寸只来自 `look`。控件（按钮、输入框、导航等）不接收颜色或圆角；基础绘制函数（文字、图标、边框、标签与 chip）只接收色板槽位或数据色：程序运行时传入的颜色（色图算出的颜色、标注或 chip 的类别色）一律经 `look::chart::data_colour` 进入，不自造控件外观色，按数值造颜色由 `conventions` 推荐的 `clippy.toml` 列表拦截。由配色方案强制这一点的计划见 #38。通用词以 `trellis-` 为前缀放在 `crates/trellis-egui/locales/`。
 
 ## 主题
 

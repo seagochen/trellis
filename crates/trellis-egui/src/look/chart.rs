@@ -106,10 +106,12 @@ pub const CHART_RANGE_FADE: f32 = 0.6;
 /// How many steps a range picker's colour bar is drawn in between its edges.
 pub const CHART_RANGE_BAR_STEPS: usize = 64;
 
-/// A colour computed from data by a colour map (RGBA, not premultiplied), as egui paints it.
-/// The one door from a colour map's numbers into the painter: a chart that shows data in a
-/// colour map's colours makes no colour of its own.
-#[expect(clippy::disallowed_methods, reason = "the one door from a colour map's data into the painter")]
+/// A colour the program's data gives (RGBA, not premultiplied), as egui paints it: one a
+/// colour map computes, or a class's colour (an annotation's shapes, a canvas label, a
+/// [`chip`](crate::controls::chip())). The one door from data's numbers into the painter: a
+/// part that shows data in the data's colours makes no colour of its own, and no control's
+/// look comes through here.
+#[expect(clippy::disallowed_methods, reason = "the one door from the data's colours into the painter")]
 pub fn data_colour([r, g, b, a]: [u8; 4]) -> Color32 {
     Color32::from_rgba_unmultiplied(r, g, b, a)
 }

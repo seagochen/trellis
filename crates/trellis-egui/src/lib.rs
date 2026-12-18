@@ -44,7 +44,11 @@
 //!   context in each [`look::Theme`], frames with pointer and key events, the shapes painted.
 //!
 //! Every colour and size comes from [`look`]; a program adds its pages, its words and its
-//! logo and illustrations, never a look or icons of its own. The gallery
+//! logo and illustrations, never a look or icons of its own. Where it gives colours at run
+//! time (a class's, a colour map's), they enter through [`look::chart::data_colour`].
+//! Some state is the whole process's, not one egui `Context`'s, as a process serves one
+//! program: the user's shortcut bindings and the shortcut sheet ([`shortcuts`]), and what
+//! `trellis-i18n`, `trellis-fonts` and `trellis-winframe` keep. The gallery
 //! (`examples/gallery`) shows every module's parts in both themes.
 //! Trellis's own words for these parts are in `locales/` ([`words`]).
 

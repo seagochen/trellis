@@ -33,8 +33,10 @@ pub struct Choice<'a> {
     pub files: &'a dyn FontFiles,
 }
 
-/// How the program reads the system's font files: the library does no
-/// input or output of its own.
+/// How the program reads the system's font files: the lookup itself reads
+/// nothing but through this, so a program may pass its own source (an
+/// archive, a test's fixtures). [`LocalFiles`] is the one that reads this
+/// computer's disk.
 pub trait FontFiles {
     /// The bytes of the file at `path`, when it can be read. They are kept for as long as
     /// the program runs (an interface library holds fonts that long anyway), so a source
@@ -249,7 +251,8 @@ pub fn baseline_shift(primary: (f32, f32), fallback: (f32, f32)) -> f32 {
 }
 
 /// The files of this computer, read with the standard library: what a program passes as
-/// [`Choice::files`] when it reads fonts itself.
+/// [`Choice::files`] to read the system's fonts from disk. The files it has read are kept
+/// for the whole process, shared by every caller.
 pub struct LocalFiles;
 
 /// The files [`LocalFiles`] has read: each once, however often the language changes.

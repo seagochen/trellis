@@ -109,7 +109,9 @@ fn start() -> &'static str {
     "en"
 }
 
-/// The language in effect for the process; none until set, which is [`start`].
+/// The language in effect for the process; none until set, which is [`start`]. Its critical
+/// sections only copy a value in or out, so a panic never poisons it; were it poisoned, reads
+/// fall back to [`start`] and writes are dropped.
 static CURRENT: RwLock<Option<&str>> = RwLock::new(None);
 
 thread_local! {

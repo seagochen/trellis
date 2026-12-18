@@ -14,7 +14,8 @@ use crate::text::note;
 /// The shortcut sheet is open.
 static SHEET: AtomicBool = AtomicBool::new(false);
 
-/// Open the shortcut sheet, or close it.
+/// Open the shortcut sheet, or close it. There is one sheet in the whole process, not one
+/// per egui `Context`: a process serves one program and its one window.
 pub fn set_sheet_open(open: bool) {
     SHEET.store(open, Ordering::Relaxed);
 }

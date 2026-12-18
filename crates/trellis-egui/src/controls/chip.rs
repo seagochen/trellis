@@ -2,6 +2,10 @@
 //! cut to a width with the rest on hover, or wrapped inside a width. A tag writes in the ink
 //! the look picks from its colour ([`Palette::tag_ink`]), which reads on its tint in every
 //! theme, not in the colour itself.
+//!
+//! The colour is a palette slot (a state: `palette.success`, `palette.warning` …) or a data
+//! colour: a class's colour, as the program's data says it, enters through
+//! [`data_colour`](crate::look::chart::data_colour), never a colour the program makes up.
 use std::sync::Arc;
 
 use crate::look::{CHIP_ICON_GAP, CHIP_ICON_SIZE, CHIP_PAD_X, CHIP_PAD_Y, CHIP_RADIUS, Palette, TAG_MARGIN};
@@ -157,14 +161,15 @@ mod tests {
     }
 
     /// The text a chip paints reads on the fill it paints, whatever colour it is given (a
-    /// fill slot, an ink, a class's colour), in every theme: the chip picks its ink from the
-    /// colour, it does not write in the colour itself.
+    /// fill slot, an ink, a class's colour through `data_colour`), in every theme: the chip
+    /// picks its ink from the colour, it does not write in the colour itself.
     #[test]
     fn a_chip_s_text_reads_on_its_fill_in_every_theme() {
         for theme in crate::look::Theme::ALL {
             let palette = theme.palette();
             let ctx = crate::testing::in_theme(theme);
-            for colour in [palette.accent, palette.success, palette.warning, palette.danger, Color32::YELLOW] {
+            let class = crate::look::chart::data_colour([240, 220, 40, 255]);
+            for colour in [palette.accent, palette.success, palette.warning, palette.danger, class] {
                 let mut tag = Rect::NOTHING;
                 let output = crate::testing::frame_ctx(&ctx, Vec::new(), |ui| {
                     tag = chip(ui, "needs review", colour, Some(icon())).rect;
