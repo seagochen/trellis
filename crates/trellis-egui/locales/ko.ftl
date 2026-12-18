@@ -61,6 +61,7 @@ trellis-shortcut-press = 키를 누르세요…
 trellis-shortcut-change = 이 키 변경
 trellis-shortcut-reset = 기본값으로
 trellis-markdown-diagram-unsupported = flowchart만 그립니다. 다이어그램의 원문:
+trellis-markdown-diagram-too-large = flowchart가 너무 커서 그리지 않습니다. 다이어그램의 원문:
 
 trellis-chart-scatter = 산점도
 trellis-chart-line = 선 그래프

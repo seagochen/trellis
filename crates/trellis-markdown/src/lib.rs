@@ -12,6 +12,18 @@
 //!
 //! The host injects what is its own through [`Host`]: opening a link, colouring code, drawing
 //! a diagram. Every colour and size comes from `trellis_egui::look`.
+//!
+//! The source may come from anyone (a model's reply, a user's file), so what it costs to draw
+//! is bounded where it is read, and what goes past a bound is shown as written rather than
+//! drawn:
+//!
+//! - quotes and lists nest at most [`NESTING_LIMIT`] deep ([`parse`]), and maths' groups and
+//!   arguments as deep ([`math`]): deeper, the block or the formula is shown as its source;
+//! - a formula is at most [`math::SOURCE_LIMIT`] bytes long, and its size is held between the
+//!   look's least and greatest maths size;
+//! - a flowchart has at most [`mermaid::NODE_LIMIT`] nodes and [`mermaid::LINK_LIMIT`] links,
+//!   more and its source is shown under a note saying it is too large;
+//! - a document and a flowchart are read once while their source stays the same, not every frame.
 
 pub mod math;
 pub mod mermaid;
@@ -21,12 +33,20 @@ mod render;
 mod tests;
 
 use std::hash::Hash;
+use std::sync::Arc;
 
 use egui::text::LayoutJob;
 use egui::{FontId, Ui};
 
 pub use parse::{Block, Inline, ListItem, Row, Style, heading_level, parse};
 pub use render::{code_frame, code_header, heading_size};
+
+/// How deep quotes and lists may nest in a document, and groups and arguments in a formula
+/// (`{…}`, a script, the argument of `\frac`, `\sqrt` or an accent each one level): a quote or
+/// a list nested deeper is shown as its source, as written, in a code block ([`parse`]); a
+/// formula nested deeper is shown as its source ([`math::show`]). Drawing a document then needs
+/// a bounded stack whatever its source, well within a thread's 2 MiB.
+pub const NESTING_LIMIT: usize = 32;
 
 /// What the program showing Markdown adds: how links open, code is coloured, diagrams are
 /// drawn. Every method but [`Host::open_link`] has a
@@ -93,11 +113,28 @@ impl<'s> Markdown<'s> {
         self
     }
 
-    /// Draw the document in `ui`, `host` adding what is its own.
+    /// Draw the document in `ui`, `host` adding what is its own. The source is read once while
+    /// it stays the same from frame to frame ([`parse`] bounds what it reads).
     pub fn show(self, ui: &mut Ui, host: &mut dyn Host) {
-        let blocks = parse(self.source);
+        let blocks = read(ui.ctx(), self.source);
         render::show(ui, &blocks, &mut render::Context::new(host, self.salt, self.streaming));
     }
+}
+
+/// Reads a document's source for [`read`].
+#[derive(Default)]
+struct Reading;
+
+impl egui::cache::ComputerMut<&str, Arc<[Block]>> for Reading {
+    fn compute(&mut self, source: &str) -> Arc<[Block]> {
+        parse(source).into()
+    }
+}
+
+/// The blocks of `source`, read the first frame it is drawn and kept in `ctx`'s memory while it
+/// is drawn every frame.
+fn read(ctx: &egui::Context, source: &str) -> Arc<[Block]> {
+    ctx.memory_mut(|memory| memory.caches.cache::<egui::cache::FrameCache<Arc<[Block]>, Reading>>().get(source).clone())
 }
 
 /// Whether a link may be opened: a web page or a mail address, not a file, a

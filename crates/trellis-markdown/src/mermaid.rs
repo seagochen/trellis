@@ -6,6 +6,14 @@
 //! the longest path to each node and painted with egui: no JavaScript.
 //! Another kind of diagram, or a flowchart it cannot read, is `None`, and
 //! its source is shown instead.
+//!
+//! Bounded where it is read: a flowchart of more than [`NODE_LIMIT`] nodes or [`LINK_LIMIT`]
+//! links is not drawn either (its source is shown under a note saying it is too large), and
+//! reading and laying one out in layers takes time in proportion to its nodes and links, once
+//! while its source stays the same.
+
+use std::collections::HashMap;
+use std::sync::Arc;
 
 use egui::{FontId, Pos2, Rect, Sense, Stroke, Ui, Vec2};
 use trellis_egui::look::{
@@ -13,6 +21,20 @@ use trellis_egui::look::{
     MARKDOWN_FLOW_DASH_GAP, MARKDOWN_FLOW_DIAMOND_PAD, MARKDOWN_FLOW_EDGE, MARKDOWN_FLOW_LANE, MARKDOWN_FLOW_LAYER_GAP,
     MARKDOWN_FLOW_LINE, MARKDOWN_FLOW_LINE_HIGH, MARKDOWN_FLOW_NODE_GAP, Palette, RADIUS_SMALL, SMALL_SIZE, SPACE_XXS,
 };
+
+/// The most nodes a flowchart drawn here has: one with more is shown as its source.
+pub const NODE_LIMIT: usize = 500;
+/// The most links a flowchart drawn here has: one with more is shown as its source.
+pub const LINK_LIMIT: usize = 1000;
+
+/// Why a Mermaid block is not drawn as a flowchart.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Undrawn {
+    /// It is another kind of diagram, or a flowchart this cannot read.
+    Unsupported,
+    /// It is a flowchart of more than [`NODE_LIMIT`] nodes or [`LINK_LIMIT`] links.
+    TooLarge,
+}
 
 /// A node's outline.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -54,36 +76,47 @@ struct Chart {
     reversed: bool,
     nodes: Vec<Node>,
     links: Vec<Link>,
+    /// Each node's index by its id.
+    index: HashMap<String, usize>,
 }
 
 impl Chart {
     /// The index of node `id`, made with `text` and `shape` when new, or
     /// given them when it is named again with them.
     fn node(&mut self, id: &str, text: Given) -> usize {
-        if let Some(index) = self.nodes.iter().position(|node| node.id == id) {
-            if let Some((text, shape)) = text {
-                self.nodes[index].text = text;
-                self.nodes[index].shape = shape;
+        if let Some(&index) = self.index.get(id) {
+            if let Some((text, shape)) = text
+                && let Some(node) = self.nodes.get_mut(index)
+            {
+                node.text = text;
+                node.shape = shape;
             }
             return index;
         }
         let (text, shape) = text.unwrap_or_else(|| (id.to_string(), Shape::Box));
         self.nodes.push(Node { id: id.to_string(), text, shape });
+        self.index.insert(id.to_string(), self.nodes.len() - 1);
         self.nodes.len() - 1
+    }
+
+    /// Whether it has more nodes or links than are drawn.
+    fn too_large(&self) -> bool {
+        self.nodes.len() > NODE_LIMIT || self.links.len() > LINK_LIMIT
     }
 }
 
-/// `source` read as a flowchart, or `None` for another diagram.
-fn parse(source: &str) -> Option<Chart> {
+/// `source` read as a flowchart, or why it is not drawn: another diagram, or too large. Read
+/// no further than past the limits.
+fn parse(source: &str) -> Result<Chart, Undrawn> {
     let mut statements = source
         .lines()
         .flat_map(|line| line.split(';'))
         .map(str::trim)
         .filter(|line| !line.is_empty() && !line.starts_with("%%"));
-    let header = statements.next()?;
+    let header = statements.next().ok_or(Undrawn::Unsupported)?;
     let mut words = header.split_whitespace();
-    if !matches!(words.next()?, "flowchart" | "graph") {
-        return None;
+    if !matches!(words.next(), Some("flowchart" | "graph")) {
+        return Err(Undrawn::Unsupported);
     }
     let direction = words.next().unwrap_or("TD");
     let mut chart = Chart {
@@ -96,9 +129,15 @@ fn parse(source: &str) -> Option<Chart> {
         if matches!(first, "subgraph" | "end" | "classDef" | "class" | "style" | "linkStyle" | "click" | "direction") {
             continue;
         }
-        read_statement(&mut chart, statement)?;
+        read_statement(&mut chart, statement).ok_or(Undrawn::Unsupported)?;
+        if chart.too_large() {
+            return Err(Undrawn::TooLarge);
+        }
     }
-    (!chart.nodes.is_empty()).then_some(chart)
+    if chart.nodes.is_empty() {
+        return Err(Undrawn::Unsupported);
+    }
+    Ok(chart)
 }
 
 /// One statement: a node, or nodes chained by links.
@@ -176,10 +215,32 @@ fn read_link(text: &str) -> Option<(LinkKind, &str)> {
 /// Each node's layer: the longest chain of links into it, the links that
 /// close a cycle (back to a node on the way to them) left out.
 fn layers(chart: &Chart) -> Vec<usize> {
+    let mut outgoing = vec![Vec::new(); chart.nodes.len()];
+    for (index, link) in chart.links.iter().enumerate() {
+        outgoing[link.from].push(index);
+    }
+    let (back, finished) = walk(chart, &outgoing);
+    // Every link left runs from a node finished later to one finished earlier: taken in the
+    // reverse of that order, a node's layer is final before its links are followed.
+    let mut layer = vec![0; chart.nodes.len()];
+    for &node in finished.iter().rev() {
+        for &link in &outgoing[node] {
+            let to = chart.links[link].to;
+            if !back[link] {
+                layer[to] = layer[to].max(layer[node] + 1);
+            }
+        }
+    }
+    layer
+}
+
+/// The links that close a cycle, found walking depth first from each node in order (each
+/// node's `outgoing` links), and the order the walk finished the nodes in.
+fn walk(chart: &Chart, outgoing: &[Vec<usize>]) -> (Vec<bool>, Vec<usize>) {
     let count = chart.nodes.len();
-    // The links that close a cycle, found walking from each node in order.
     let mut back = vec![false; chart.links.len()];
     let mut state = vec![0u8; count]; // 0 not seen, 1 on the way, 2 done
+    let mut finished = Vec::with_capacity(count);
     for start in 0..count {
         if state[start] != 0 {
             continue;
@@ -187,37 +248,24 @@ fn layers(chart: &Chart) -> Vec<usize> {
         let mut stack: Vec<(usize, usize)> = vec![(start, 0)];
         state[start] = 1;
         while let Some((node, next)) = stack.pop() {
-            let outgoing: Vec<usize> = (0..chart.links.len()).filter(|&link| chart.links[link].from == node).collect();
-            if let Some(&link) = outgoing.get(next) {
-                stack.push((node, next + 1));
-                let to = chart.links[link].to;
-                match state[to] {
-                    0 => {
-                        state[to] = 1;
-                        stack.push((to, 0));
-                    }
-                    1 => back[link] = true,
-                    _ => {}
-                }
-            } else {
+            let Some(&link) = outgoing[node].get(next) else {
                 state[node] = 2;
+                finished.push(node);
+                continue;
+            };
+            stack.push((node, next + 1));
+            let to = chart.links[link].to;
+            match state[to] {
+                0 => {
+                    state[to] = 1;
+                    stack.push((to, 0));
+                }
+                1 => back[link] = true,
+                _ => {}
             }
         }
     }
-    let mut layer = vec![0; count];
-    for _ in 0..count {
-        let mut changed = false;
-        for (index, link) in chart.links.iter().enumerate() {
-            if !back[index] && link.from != link.to && layer[link.to] < layer[link.from] + 1 {
-                layer[link.to] = layer[link.from] + 1;
-                changed = true;
-            }
-        }
-        if !changed {
-            break;
-        }
-    }
-    layer
+    (back, finished)
 }
 
 /// The layers laid out: each one's nodes in the order they were named,
@@ -235,12 +283,45 @@ struct Arrangement {
     margin: f32,
 }
 
+/// A flowchart read and laid in layers: what drawing it needs of its source.
+struct Flowchart {
+    chart: Chart,
+    /// Each node's layer ([`layers`]).
+    layer: Vec<usize>,
+    /// Each link's lane ([`lanes`]).
+    lanes: Vec<f32>,
+}
+
+/// Reads a flowchart's source for [`read`].
+#[derive(Default)]
+struct Reading;
+
+impl egui::cache::ComputerMut<&str, Result<Arc<Flowchart>, Undrawn>> for Reading {
+    fn compute(&mut self, source: &str) -> Result<Arc<Flowchart>, Undrawn> {
+        let chart = parse(source)?;
+        Ok(Arc::new(Flowchart { layer: layers(&chart), lanes: lanes(&chart), chart }))
+    }
+}
+
+/// The flowchart `source` is, or why it is not drawn: read the first frame it is drawn and kept
+/// in `ctx`'s memory while it is drawn every frame.
+fn read(ctx: &egui::Context, source: &str) -> Result<Arc<Flowchart>, Undrawn> {
+    ctx.memory_mut(|memory| {
+        memory.caches.cache::<egui::cache::FrameCache<Result<Arc<Flowchart>, Undrawn>, Reading>>().get(source).clone()
+    })
+}
+
 /// Mermaid `source` drawn as a widget, or `None` when it is not a
-/// flowchart this reads.
+/// flowchart this reads or has more than [`NODE_LIMIT`] nodes or [`LINK_LIMIT`] links.
 pub fn show(ui: &mut Ui, source: &str) -> Option<egui::Response> {
-    let chart = parse(source)?;
+    draw(ui, source).ok()
+}
+
+/// Mermaid `source` drawn as a widget, or why it is not drawn.
+pub(crate) fn draw(ui: &mut Ui, source: &str) -> Result<egui::Response, Undrawn> {
+    let flowchart = read(ui.ctx(), source)?;
+    let Flowchart { chart, layer, lanes } = flowchart.as_ref();
     let palette = &Palette::of(ui);
-    let layer = layers(&chart);
     let font = FontId::proportional(SMALL_SIZE);
     let galleys: Vec<_> = chart
         .nodes
@@ -256,18 +337,17 @@ pub fn show(ui: &mut Ui, source: &str) -> Option<egui::Response> {
             galley.size() + pad
         })
         .collect();
-    let lanes = lanes(&chart);
-    let arrangement = arrange(&chart, &layer, &sizes, &lanes);
+    let arrangement = arrange(chart, layer, &sizes, lanes);
     let total = if chart.down {
         egui::vec2(arrangement.widest + 2.0 * arrangement.margin, arrangement.along + 2.0 * MARKDOWN_FLOW_EDGE)
     } else {
         egui::vec2(arrangement.along + 2.0 * MARKDOWN_FLOW_EDGE, arrangement.widest + 2.0 * arrangement.margin)
     };
     let (rect, response) = ui.allocate_exact_size(total, Sense::hover());
-    let centres = centres(&chart, &arrangement, &sizes, rect);
+    let centres = centres(chart, &arrangement, &sizes, rect);
     let painter = ui.painter_at(rect);
-    for (link, lane) in chart.links.iter().zip(lanes) {
-        link_ui(ui, &painter, link, &route(&chart, link, lane, &layer, &centres, &sizes), palette);
+    for (link, &lane) in chart.links.iter().zip(lanes) {
+        link_ui(ui, &painter, link, &route(chart, link, lane, layer, &centres, &sizes), palette);
     }
     let fill = palette.accent_soft;
     let border = palette.line(palette.accent_ink);
@@ -276,7 +356,7 @@ pub fn show(ui: &mut Ui, source: &str) -> Option<egui::Response> {
         let galley = galleys[index].clone();
         painter.galley(centres[index] - galley.size() / 2.0, galley, palette.text);
     }
-    Some(response)
+    Ok(response)
 }
 
 /// Each link's lane: how far across its way its middle runs from the straight line between its
@@ -285,19 +365,20 @@ pub fn show(ui: &mut Ui, source: &str) -> Option<egui::Response> {
 /// opposite sides; a link alone between its nodes runs straight.
 fn lanes(chart: &Chart) -> Vec<f32> {
     let pair = |link: &Link| (link.from.min(link.to), link.from.max(link.to));
+    let mut joining: HashMap<(usize, usize), usize> = HashMap::new();
+    for link in &chart.links {
+        *joining.entry(pair(link)).or_default() += 1;
+    }
+    let mut placed: HashMap<(usize, usize), usize> = HashMap::new();
     chart
         .links
         .iter()
-        .enumerate()
-        .map(|(index, link)| {
-            let joining: Vec<usize> =
-                (0..chart.links.len()).filter(|&other| pair(&chart.links[other]) == pair(link)).collect();
-            let place = joining.iter().position(|&other| other == index).unwrap_or_default();
-            if link.from == link.to {
-                0.0
-            } else {
-                (place as f32 - (joining.len() - 1) as f32 / 2.0) * MARKDOWN_FLOW_LANE
-            }
+        .map(|link| {
+            let place = placed.entry(pair(link)).or_default();
+            let at = *place;
+            *place += 1;
+            let count = joining.get(&pair(link)).copied().unwrap_or(1);
+            if link.from == link.to { 0.0 } else { (at as f32 - (count - 1) as f32 / 2.0) * MARKDOWN_FLOW_LANE }
         })
         .collect()
 }
@@ -530,19 +611,57 @@ mod tests {
         }
     }
 
+    /// Each node's layer is the longest chain of links into it, whatever order they are named in.
+    #[test]
+    fn layers_are_the_longest_chain_into_each_node() {
+        let chart = parse("graph TD\n C --> D\n A --> B\n B --> C\n A --> C").expect("a flowchart");
+        assert_eq!(layers(&chart), [2, 3, 0, 1]);
+    }
+
+    /// A flowchart of as many nodes and links as are drawn is read; one more of either is too
+    /// large.
+    #[test]
+    fn a_flowchart_past_the_limits_is_too_large() {
+        let chain = |nodes: usize| -> String {
+            "graph TD\n".to_string()
+                + &(1..nodes).map(|node| format!("N{} --> N{node}\n", node - 1)).collect::<String>()
+        };
+        assert!(parse(&chain(NODE_LIMIT)).is_ok_and(|chart| chart.nodes.len() == NODE_LIMIT));
+        assert_eq!(parse(&chain(NODE_LIMIT + 1)), Err(Undrawn::TooLarge));
+        assert!(parse(&("graph TD\n".to_string() + &"A --> B\n".repeat(LINK_LIMIT))).is_ok());
+        assert_eq!(parse(&("graph TD\n".to_string() + &"A --> B\n".repeat(LINK_LIMIT + 1))), Err(Undrawn::TooLarge));
+    }
+
     #[test]
     fn other_diagrams_and_nonsense_are_not_drawn() {
-        assert!(parse("sequenceDiagram\nA->>B: hi").is_none());
-        assert!(parse("").is_none());
-        assert!(parse("graph TD\n  A --> ").is_none());
-        assert!(parse("graph TD; a;b").is_some_and(|chart| chart.down && chart.nodes.len() == 2));
+        assert_eq!(parse("sequenceDiagram\nA->>B: hi"), Err(Undrawn::Unsupported));
+        assert_eq!(parse(""), Err(Undrawn::Unsupported));
+        assert_eq!(parse("graph TD\n  A --> "), Err(Undrawn::Unsupported));
+        assert!(parse("graph TD; a;b").is_ok_and(|chart| chart.down && chart.nodes.len() == 2));
     }
 }
 
 #[cfg(test)]
 mod drawn {
+    use std::sync::Arc;
+
     use trellis_egui::look::Theme;
     use trellis_egui::testing;
+
+    /// A flowchart is read the first frame it is drawn and not again while its source stays the
+    /// same.
+    #[test]
+    fn a_flowchart_is_read_once_while_its_source_stays_the_same() {
+        let ctx = testing::themed(false);
+        let mut read_in = Vec::new();
+        for _ in 0..3 {
+            testing::frame_ctx(&ctx, Vec::new(), |ui| {
+                assert!(super::show(ui, "graph TD\n A --> B").is_some());
+                read_in.push(super::read(ui.ctx(), "graph TD\n A --> B").expect("a flowchart"));
+            });
+        }
+        assert!(Arc::ptr_eq(&read_in[0], &read_in[1]) && Arc::ptr_eq(&read_in[1], &read_in[2]));
+    }
 
     #[test]
     fn a_flowchart_is_drawn_in_every_theme_and_another_diagram_is_not() {

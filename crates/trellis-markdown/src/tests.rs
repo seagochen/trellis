@@ -361,3 +361,132 @@ fn a_link_or_a_formula_wider_than_the_column_stays_within_it() {
         assert!(found.iter().any(|(row, y)| row.contains("a link") && (y - row_of_then).abs() <= 0.5), "{found:?}");
     }
 }
+
+/// Each kind of nesting a document can hold, `depth` levels deep: quotes, lists (bulleted and
+/// numbered), lists in quotes, and maths in braces, roots, fractions, scripts and accents.
+fn nested(depth: usize) -> Vec<String> {
+    let mut sources: Vec<String> =
+        ["> ", "- ", "1. ", "> - "].iter().map(|level| format!("{}x\n", level.repeat(depth))).collect();
+    sources.push(format!("$${}x{}$$", "{".repeat(depth), "}".repeat(depth)));
+    for command in ["\\sqrt", "\\frac", "\\hat", "x^"] {
+        sources.push(format!("$${}x$$", command.repeat(depth)));
+    }
+    sources.push(format!("$${}x$$", "x^{".repeat(depth)));
+    sources
+}
+
+/// The body of [`every_nesting_is_drawn_on_a_small_stack`], run in a process of its own so a
+/// stack overflowing aborts that process, not the tests: each kind of nesting 100 000 levels
+/// deep drawn on a thread with a 2 MiB stack, as a program's other threads have.
+#[test]
+#[ignore = "run in a child process by every_nesting_is_drawn_on_a_small_stack"]
+fn nesting_drawn_on_a_small_stack() {
+    let drawn = std::thread::Builder::new()
+        .stack_size(2 * 1024 * 1024)
+        .spawn(|| {
+            let ctx = themed(false);
+            for source in nested(100_000) {
+                frame_ctx(&ctx, Vec::new(), |ui| Markdown::new(&source).show(ui, &mut Recorder::default()));
+            }
+        })
+        .expect("a thread for the document");
+    assert!(drawn.join().is_ok(), "drawn without a panic");
+}
+
+/// However deeply quotes, lists and maths nest, the document is drawn on a thread with a 2 MiB
+/// stack: past the nesting limit the rest is shown as written.
+#[test]
+fn every_nesting_is_drawn_on_a_small_stack() {
+    let child = std::process::Command::new(std::env::current_exe().expect("the test binary"))
+        .args(["--exact", "tests::nesting_drawn_on_a_small_stack", "--ignored", "--test-threads=1"])
+        .output()
+        .expect("the test binary runs");
+    assert!(child.status.success(), "{:?}: {}", child.status, String::from_utf8_lossy(&child.stderr));
+}
+
+/// A flowchart of 20 000 or 100 000 linked nodes and a formula of 20 000 nested roots are each
+/// drawn within a second, a generous budget for one frame of a debug build (they took from
+/// 1.7 s to 56 s); and while they stay the same, a document holding one is drawn again within it.
+#[test]
+fn a_huge_flowchart_or_formula_is_drawn_within_a_frame_s_budget() {
+    let budget = std::time::Duration::from_secs(1);
+    let chains = [20_000, 100_000].map(|nodes| {
+        let links: String = (0..nodes).map(|node| format!("N{node} --> N{}\n", node + 1)).collect();
+        format!("flowchart TD\n{links}")
+    });
+    let roots = format!("{}x", r"\sqrt ".repeat(20_000));
+    let ctx = themed(false);
+    let timed = |draw: &mut dyn FnMut(&mut Ui)| {
+        let started = std::time::Instant::now();
+        frame_ctx(&ctx, Vec::new(), draw);
+        started.elapsed()
+    };
+    for chain in &chains {
+        let took = timed(&mut |ui| assert!(mermaid::show(ui, chain).is_none(), "too large to draw"));
+        assert!(took < budget, "{took:?} for a flowchart of {} bytes", chain.len());
+    }
+    let took = timed(&mut |ui| {
+        math::show(ui, &roots, BODY_SIZE);
+    });
+    assert!(took < budget, "{took:?} for the roots");
+    for source in [format!("```mermaid\n{}```\n", chains[0]), format!("$${roots}$$")] {
+        let mut draw = |ui: &mut Ui| Markdown::new(&source).show(ui, &mut Recorder::default());
+        timed(&mut draw);
+        let took = timed(&mut draw);
+        assert!(took < budget, "{took:?} for a document of {} bytes drawn again", source.len());
+    }
+}
+
+/// How deep `blocks` nest, quotes and lists followed through each first block, and the blocks
+/// innermost.
+fn innermost(mut blocks: &[Block]) -> (usize, &[Block]) {
+    let mut depth = 0;
+    loop {
+        blocks = match blocks.first() {
+            Some(Block::Quote(inner)) => inner,
+            Some(Block::List { items, .. }) if !items.is_empty() => &items[0].blocks,
+            _ => return (depth, blocks),
+        };
+        depth += 1;
+    }
+}
+
+/// Quotes and lists nest as deep as the limit; one deeper is shown as its source, as written,
+/// in a code block where it stands.
+#[test]
+fn quotes_and_lists_past_the_nesting_limit_are_shown_as_written() {
+    for level in ["> ", "- ", "1. ", "> - "] {
+        let at_limit = format!("{}x\n", level.repeat(NESTING_LIMIT / level.split_whitespace().count()));
+        let blocks = parse(&at_limit);
+        let (depth, inner) = innermost(&blocks);
+        assert_eq!(depth, NESTING_LIMIT, "{level:?}");
+        assert!(matches!(inner, [Block::Paragraph(_)]), "{level:?}: {inner:?}");
+
+        let past = format!("{}x\n", level.repeat(NESTING_LIMIT + 3));
+        let blocks = parse(&past);
+        let (depth, inner) = innermost(&blocks);
+        assert_eq!(depth, NESTING_LIMIT, "{level:?}");
+        let [Block::Code { language, code, closed: true }] = inner else { panic!("{level:?}: {inner:?}") };
+        assert!(language.is_empty() && code.ends_with('x') && past.contains(code.as_str()), "{level:?}: {code:?}");
+    }
+}
+
+/// A document is read the first frame it is drawn and not again while its source stays the
+/// same; another source is read anew.
+#[test]
+fn a_document_is_read_once_while_its_source_stays_the_same() {
+    use egui::cache::{CacheTrait, FrameCache};
+    let ctx = themed(false);
+    let mut read_in = Vec::new();
+    let mut kept = Vec::new();
+    for source in ["# Title\n\nText", "# Title\n\nText", "# Title\n\nText", "# Other"] {
+        frame_ctx(&ctx, Vec::new(), |ui| {
+            Markdown::new(source).show(ui, &mut Recorder::default());
+            kept.push(ui.ctx().memory_mut(|memory| memory.caches.cache::<FrameCache<Arc<[Block]>, Reading>>().len()));
+            read_in.push(read(ui.ctx(), source));
+        });
+    }
+    assert_eq!(kept[0], 1, "drawing it kept what it read");
+    assert!(Arc::ptr_eq(&read_in[0], &read_in[1]) && Arc::ptr_eq(&read_in[1], &read_in[2]));
+    assert!(!Arc::ptr_eq(&read_in[2], &read_in[3]));
+}

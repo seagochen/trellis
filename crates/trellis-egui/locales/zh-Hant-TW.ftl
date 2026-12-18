@@ -61,6 +61,7 @@ trellis-shortcut-press = 請按下新按鍵…
 trellis-shortcut-change = 修改這個快捷鍵
 trellis-shortcut-reset = 恢復預設
 trellis-markdown-diagram-unsupported = 只繪製 flowchart 流程圖，以下是圖的原始文字：
+trellis-markdown-diagram-too-large = 流程圖過大，不予繪製，以下是圖的原始文字：
 
 trellis-chart-scatter = 散佈圖
 trellis-chart-line = 折線圖

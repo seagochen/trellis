@@ -1,10 +1,15 @@
 //! Markdown read into blocks (CommonMark with GitHub's tables, strikethrough and task lists,
 //! and `$…$` / `$$…$$` maths): the tree [`crate::Markdown`] draws. One function a kind of
 //! block or event, so each stays small (a single `parse` would have a complexity near 70).
+//!
+//! The tree is bounded where it is read: quotes and lists nest at most [`NESTING_LIMIT`] deep,
+//! so neither drawing the tree nor dropping it recurses deeper than that, whatever the source.
 
 use std::ops::Range;
 
 use pulldown_cmark::{Alignment, CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
+
+use crate::NESTING_LIMIT;
 
 /// The extensions read: tables, strikethrough, task lists and maths.
 const OPTIONS: Options = Options::ENABLE_TABLES
@@ -123,8 +128,18 @@ enum Container {
 }
 
 /// `source` read into blocks.
+///
+/// Quotes and lists nest at most [`NESTING_LIMIT`] deep: a quote or a list that would nest
+/// deeper is read as its source, as written, in a code block without a language, in the
+/// quote or list item around it.
 pub fn parse(source: &str) -> Vec<Block> {
-    let mut reader = Reader { source, stack: vec![Container::Root(Vec::new())], style: Style::default(), link: None };
+    let mut reader = Reader {
+        source,
+        stack: vec![Container::Root(Vec::new())],
+        style: Style::default(),
+        link: None,
+        verbatim: None,
+    };
     for (event, range) in Parser::new_ext(source, OPTIONS).into_offset_iter() {
         reader.event(event, range);
     }
@@ -148,11 +163,24 @@ struct Reader<'s> {
     style: Style,
     /// The link being read: its address and its text so far.
     link: Option<(String, String)>,
+    /// The block nested too deep being passed over, kept as its source once it closes.
+    verbatim: Option<Verbatim>,
+}
+
+/// A quote or a list nested deeper than [`NESTING_LIMIT`], being passed over.
+struct Verbatim {
+    /// Where its source starts.
+    start: usize,
+    /// Its tags still open, itself included.
+    open: usize,
 }
 
 impl Reader<'_> {
     /// One event read.
     fn event(&mut self, event: Event<'_>, range: Range<usize>) {
+        if self.passed_over(&event, &range) {
+            return;
+        }
         match event {
             Event::Start(tag) => self.start(tag, range),
             Event::End(tag) => self.end(tag),
@@ -174,6 +202,43 @@ impl Reader<'_> {
             }
             _ => {}
         }
+    }
+
+    /// Whether `event` belongs to a quote or a list nested deeper than [`NESTING_LIMIT`]: the
+    /// one that would open past it, and everything in it. Once it closes, its source is put
+    /// where it stands, as written.
+    fn passed_over(&mut self, event: &Event<'_>, range: &Range<usize>) -> bool {
+        if let Some(verbatim) = &mut self.verbatim {
+            match event {
+                Event::Start(_) => verbatim.open += 1,
+                Event::End(_) => verbatim.open -= 1,
+                _ => {}
+            }
+            if verbatim.open == 0 {
+                let start = verbatim.start;
+                self.verbatim = None;
+                self.put_verbatim(start..range.end);
+            }
+            return true;
+        }
+        let deepens = matches!(event, Event::Start(Tag::BlockQuote(_) | Tag::List(_)));
+        if deepens && self.nesting() >= NESTING_LIMIT {
+            self.verbatim = Some(Verbatim { start: range.start, open: 1 });
+            return true;
+        }
+        false
+    }
+
+    /// How many quotes and lists are open.
+    fn nesting(&self) -> usize {
+        self.stack.iter().filter(|open| matches!(open, Container::Quote(_) | Container::List { .. })).count()
+    }
+
+    /// The source in `range` put where it stands as a code block, as written.
+    fn put_verbatim(&mut self, range: Range<usize>) {
+        let code = self.source.get(range).unwrap_or_default().trim_end_matches('\n').to_string();
+        self.flush_item();
+        self.push_block(Block::Code { language: String::new(), code, closed: true });
     }
 
     /// A tag opened: a block, or a part of a table or of inline text.

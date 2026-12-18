@@ -61,6 +61,7 @@ trellis-shortcut-press = Press a key…
 trellis-shortcut-change = Change this key
 trellis-shortcut-reset = Reset
 trellis-markdown-diagram-unsupported = Only flowcharts are drawn; the diagram's source:
+trellis-markdown-diagram-too-large = This flowchart is too large to draw; the diagram's source:
 
 # Charts (trellis-chart): kinds, the words of tooltips and table views, the summary AccessKit
 # reads, and why a chart cannot be drawn.

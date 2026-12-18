@@ -4,10 +4,21 @@
 //! `\bar`, `\vec`, `\tilde`, `\dot`) and spacing. Laid out with egui's
 //! own fonts and painted: no TeX engine. A command it does not know is
 //! shown as written, so nothing is lost.
+//!
+//! Bounded where it is read: a formula longer than [`SOURCE_LIMIT`] bytes, or whose groups and
+//! arguments nest deeper than [`NESTING_LIMIT`], is shown as its source, as written; and it is
+//! set no smaller than [`MARKDOWN_MATH_MIN_SIZE`] and no larger than [`MARKDOWN_MATH_MAX_SIZE`],
+//! whatever size it is asked for and however deep its scripts shrink.
 
 use std::sync::Arc;
 
 use egui::{Color32, FontId, Galley, Pos2, Sense, Stroke, Ui, Vec2};
+use trellis_egui::look::{MARKDOWN_MATH_MAX_SIZE, MARKDOWN_MATH_MIN_SIZE};
+
+use crate::NESTING_LIMIT;
+
+/// The longest formula set, in bytes of its source: a longer one is shown as its source.
+pub const SOURCE_LIMIT: usize = 4096;
 
 /// A parsed piece of math.
 #[derive(Clone, Debug, PartialEq)]
@@ -60,6 +71,10 @@ const ACCENTS: &[(&str, char)] =
 /// Read math source into nodes; what it cannot read stays as text.
 struct Parser<'a> {
     chars: std::iter::Peekable<std::str::Chars<'a>>,
+    /// The groups and arguments open around the one being read.
+    depth: usize,
+    /// Whether they nested deeper than [`NESTING_LIMIT`]: the source is then shown as written.
+    too_deep: bool,
 }
 
 impl Parser<'_> {
@@ -100,15 +115,20 @@ impl Parser<'_> {
     fn atom(&mut self) -> Option<Node> {
         let c = self.chars.next()?;
         Some(match c {
-            '{' => {
-                let row = self.row();
-                self.chars.next();
-                row
-            }
+            '{' => self.group(),
             '\\' => self.command(),
             c if c.is_whitespace() => return None,
             '\'' => Node::Text("′".into()),
             c => Node::Text(c.to_string()),
+        })
+    }
+
+    /// A group's row, after its opening brace, and its closing brace.
+    fn group(&mut self) -> Node {
+        self.nested(|parser| {
+            let row = parser.row();
+            parser.chars.next();
+            row
         })
     }
 
@@ -117,7 +137,24 @@ impl Parser<'_> {
         while self.chars.peek().is_some_and(|c| c.is_whitespace()) {
             self.chars.next();
         }
-        self.atom().unwrap_or(Node::Text(String::new()))
+        if self.chars.next_if_eq(&'{').is_some() {
+            return self.group();
+        }
+        self.nested(|parser| parser.atom().unwrap_or(Node::Text(String::new())))
+    }
+
+    /// What `read` reads one level deeper; past [`NESTING_LIMIT`] nothing, the rest of the
+    /// source passed over and the formula marked [`Parser::too_deep`].
+    fn nested(&mut self, read: impl FnOnce(&mut Self) -> Node) -> Node {
+        if self.depth >= NESTING_LIMIT {
+            self.too_deep = true;
+            self.chars.by_ref().for_each(drop);
+            return Node::Row(Vec::new());
+        }
+        self.depth += 1;
+        let node = read(self);
+        self.depth -= 1;
+        node
     }
 
     /// The text of a `{…}` argument, read as it is (`\text{…}`).
@@ -206,9 +243,14 @@ fn escaped(c: char) -> Node {
     }
 }
 
-/// `source` parsed.
+/// `source` parsed; longer than [`SOURCE_LIMIT`] or nested deeper than [`NESTING_LIMIT`], the
+/// source as written.
 fn parse(source: &str) -> Node {
-    let mut parser = Parser { chars: source.chars().peekable() };
+    let as_written = || Node::Upright(source.to_string());
+    if source.len() > SOURCE_LIMIT {
+        return as_written();
+    }
+    let mut parser = Parser { chars: source.chars().peekable(), depth: 0, too_deep: false };
     let mut items = Vec::new();
     loop {
         items.push(parser.row());
@@ -217,6 +259,9 @@ fn parse(source: &str) -> Node {
             Some(c) => items.push(Node::Text(c.to_string())),
             None => break,
         }
+    }
+    if parser.too_deep {
+        return as_written();
     }
     if items.len() == 1 { items.pop().unwrap_or(Node::Row(Vec::new())) } else { Node::Row(items) }
 }
@@ -286,8 +331,15 @@ const ACCENT_GAP: f32 = 0.05;
 /// The room an accent's bar adds above its base, in ems.
 const ACCENT_ROOM: f32 = 0.1;
 
-/// Lay `node` out at `size` points.
+/// `size` held between [`MARKDOWN_MATH_MIN_SIZE`] and [`MARKDOWN_MATH_MAX_SIZE`]; a size that
+/// is not a number the least.
+fn bounded(size: f32) -> f32 {
+    if size.is_nan() { MARKDOWN_MATH_MIN_SIZE } else { size.clamp(MARKDOWN_MATH_MIN_SIZE, MARKDOWN_MATH_MAX_SIZE) }
+}
+
+/// Lay `node` out at `size` points ([`bounded`]).
 fn lay(ui: &Ui, node: &Node, size: f32, colour: Color32) -> Laid {
+    let size = bounded(size);
     match node {
         Node::Text(value) => lay_text(ui, value, false, size, colour),
         Node::Upright(value) => lay_text(ui, value, true, size, colour),
@@ -436,6 +488,7 @@ fn boxed(ui: &Ui, source: &str, size: f32, colour: Color32) -> (Laid, f32, f32) 
 
 /// How wide and tall [`show`] draws math `source` at `size` points.
 pub(crate) fn size(ui: &Ui, source: &str, size: f32) -> Vec2 {
+    let size = bounded(size);
     let (laid, above, below) = boxed(ui, source, size, trellis_egui::look::Palette::of(ui).text);
     egui::vec2(laid.width.max(1.0), above + below)
 }
@@ -443,7 +496,12 @@ pub(crate) fn size(ui: &Ui, source: &str, size: f32) -> Vec2 {
 /// Math `source` as a widget at `size` points, in the look's text colour. Its box is at least
 /// a line of text tall and its middle sits as far above its baseline as a line's does, so
 /// centred in a row beside text at `size` it shares the text's baseline.
+///
+/// `size` is held between [`MARKDOWN_MATH_MIN_SIZE`] and [`MARKDOWN_MATH_MAX_SIZE`] (a size not
+/// a number is the least); a formula longer than [`SOURCE_LIMIT`] bytes or nested deeper than
+/// [`NESTING_LIMIT`] is shown as its source, as written.
 pub fn show(ui: &mut Ui, source: &str, size: f32) -> egui::Response {
+    let size = bounded(size);
     let colour = trellis_egui::look::Palette::of(ui).text;
     let (laid, above, below) = boxed(ui, source, size, colour);
     let (rect, response) = ui.allocate_exact_size(egui::vec2(laid.width.max(1.0), above + below), Sense::hover());
@@ -502,6 +560,24 @@ mod tests {
         let _ = parsed("x^");
         let _ = parsed("\\");
     }
+
+    /// Groups and arguments nest as deep as the limit; one deeper, or a source longer than its
+    /// limit, is the source as written.
+    #[test]
+    fn nesting_or_length_past_the_limit_is_kept_as_written() {
+        let groups = |depth: usize| format!("{}x{}", "{".repeat(depth), "}".repeat(depth));
+        assert!(matches!(parsed(&groups(NESTING_LIMIT)), Node::Row(_)));
+        assert!(matches!(parsed(&(r"\sqrt ".repeat(NESTING_LIMIT) + "x")), Node::Row(_)));
+        for past in [
+            groups(NESTING_LIMIT + 1),
+            r"\sqrt ".repeat(NESTING_LIMIT + 1) + "x",
+            "x^{".repeat(NESTING_LIMIT + 1) + "x",
+            r"\hat ".repeat(NESTING_LIMIT + 1) + "x",
+            "x+".repeat(SOURCE_LIMIT / 2 + 1),
+        ] {
+            assert_eq!(parsed(&past), Node::Upright(past.clone()));
+        }
+    }
 }
 
 #[cfg(test)]
@@ -522,5 +598,31 @@ mod drawn {
             assert!(heights[1] > heights[0], "{heights:?}");
             assert!(heights.iter().all(|height| *height > 0.0));
         }
+    }
+}
+
+#[cfg(test)]
+mod extremes {
+    use trellis_egui::testing;
+
+    /// Maths at any size the caller passes, zero, negative, tiny, huge, infinite or not a
+    /// number, and nested deeply enough to shrink its scripts to nothing, is drawn without a
+    /// panic, at a finite positive size.
+    #[test]
+    fn any_size_and_deep_shrinking_draw_without_a_panic() {
+        let sizes =
+            [0.0, -0.0, -14.0, 1e-45, 1e-10, 1e4, 1e6, 1e30, f32::MAX, f32::INFINITY, f32::NEG_INFINITY, f32::NAN];
+        let deep = format!("{}x", "\\frac{1}".repeat(600));
+        let ctx = testing::themed(false);
+        testing::frame_ctx(&ctx, Vec::new(), |ui| {
+            for size in sizes {
+                for source in ["x", r"\frac{a}{b}", "x^{2^{2^{2^{2}}}}"] {
+                    let drawn = super::show(ui, source, size).rect;
+                    assert!(drawn.is_finite() && drawn.height() > 0.0, "{size}: {drawn:?}");
+                }
+            }
+            let drawn = super::show(ui, &deep, trellis_egui::look::BODY_SIZE).rect;
+            assert!(drawn.is_finite() && drawn.height() > 0.0, "{drawn:?}");
+        });
     }
 }

@@ -61,6 +61,7 @@ trellis-shortcut-press = Appuyez sur une touche…
 trellis-shortcut-change = Changer ce raccourci
 trellis-shortcut-reset = Réinitialiser
 trellis-markdown-diagram-unsupported = Seuls les organigrammes sont dessinés ; la source du diagramme :
+trellis-markdown-diagram-too-large = Organigramme trop grand pour être dessiné ; la source du diagramme :
 
 trellis-chart-scatter = Nuage de points
 trellis-chart-line = Graphique en courbes

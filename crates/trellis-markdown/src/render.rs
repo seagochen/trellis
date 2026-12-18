@@ -123,7 +123,8 @@ fn code_ui(ui: &mut Ui, language: &str, code: &str, closed: bool, cx: &mut Conte
 }
 
 /// A Mermaid block: the host's drawing, else a flowchart drawn here; `false` when neither
-/// drew it (a note says so once it is complete), for its source to be shown.
+/// drew it (a note says why once it is complete: not a flowchart, or too large), for its source
+/// to be shown.
 fn diagram_ui(ui: &mut Ui, source: &str, closed: bool, id: egui::Id, cx: &mut Context<'_>) -> bool {
     let complete = closed || !cx.streaming;
     if cx.host.diagram(ui, &Diagram { source, complete, id }) {
@@ -135,12 +136,14 @@ fn diagram_ui(ui: &mut Ui, source: &str, closed: bool, id: egui::Id, cx: &mut Co
     let drawn = egui::ScrollArea::horizontal()
         .id_salt(id.with("diagram"))
         .auto_shrink([false, true])
-        .show(ui, |ui| mermaid::show(ui, source))
+        .show(ui, |ui| mermaid::draw(ui, source))
         .inner;
-    if drawn.is_some() {
-        return true;
-    }
-    let note = trellis_egui::words().text("trellis-markdown-diagram-unsupported");
+    let key = match drawn {
+        Ok(_) => return true,
+        Err(mermaid::Undrawn::Unsupported) => "trellis-markdown-diagram-unsupported",
+        Err(mermaid::Undrawn::TooLarge) => "trellis-markdown-diagram-too-large",
+    };
+    let note = trellis_egui::words().text(key);
     ui.label(RichText::new(note).small().color(Palette::of(ui).text_muted));
     false
 }

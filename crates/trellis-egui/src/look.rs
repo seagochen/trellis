@@ -958,6 +958,12 @@ pub const MARKDOWN_QUOTE_BAR: f32 = 3.0;
 pub const MARKDOWN_STRONG_GROWTH: f32 = 0.5;
 /// How much smaller inline code is than the text around it (never below [`SMALL_SIZE`]).
 pub const MARKDOWN_CODE_SHRINK: f32 = 1.0;
+/// The least size Markdown maths is set at, however small it is asked for or its scripts
+/// shrink: a glyph still drawn.
+pub const MARKDOWN_MATH_MIN_SIZE: f32 = 4.0;
+/// The greatest size Markdown maths is set at, however large it is asked for: a glyph still
+/// fits the font atlas.
+pub const MARKDOWN_MATH_MAX_SIZE: f32 = 128.0;
 /// The gap between a Markdown flowchart's layers, and between the nodes of a layer.
 pub const MARKDOWN_FLOW_LAYER_GAP: f32 = 48.0;
 /// See [`MARKDOWN_FLOW_LAYER_GAP`].
