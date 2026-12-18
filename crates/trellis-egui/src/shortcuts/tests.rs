@@ -1,7 +1,7 @@
 //! Shortcuts: chords read and kept as text, matched against the modifiers of each press, the
 //! user's bindings and their conflicts, the table that records a key and the sheet; in both
-//! themes, sized from the look. The bindings and the recording flag are the process's, so the
-//! tests that touch them take turns.
+//! themes, sized from the look. The bindings are the process's, so the tests that touch them
+//! take turns.
 
 use std::collections::BTreeMap;
 use std::sync::Mutex;
@@ -14,7 +14,7 @@ use super::*;
 use crate::look::SHORTCUT_KEYS_WIDTH;
 use crate::testing::{frame_ctx, themed};
 
-/// One test at a time touches the bindings and the recording flag.
+/// One test at a time touches the bindings.
 static TURN: Mutex<()> = Mutex::new(());
 
 /// A message id as itself.
@@ -135,19 +135,17 @@ fn single_keys_pause_while_typing_and_every_key_while_one_is_recorded() {
     assert!(!typing_frame(vec![press(Key::V, Modifiers::NONE, false)], |ui| hit(ui, &SELECT)));
     assert!(typing_frame(vec![press(Key::Enter, Modifiers::COMMAND, false)], |ui| hit(ui, &SUBMIT)));
     ctx.memory_mut(|memory| memory.stop_text_input());
-    let mut rebinding = Rebinding::default();
-    let mut harness = egui_kittest::Harness::builder().build_ui_state(
-        |ui, rebinding: &mut Rebinding| {
-            table_ui(ui, GROUPS, said, rebinding);
-        },
-        std::mem::take(&mut rebinding),
-    );
+    let mut harness = preferences_harness();
     harness.get_by_label(&chord_text(&plain(Key::R))).click();
     harness.run();
-    assert!(recording());
-    assert!(!fired(&ctx, vec![press(Key::Z, Modifiers::COMMAND, false)], |ui| hit(ui, &UNDO)), "recording");
-    drop(harness);
-    assert!(!recording(), "the table gone, the keys work again");
+    assert!(recording(&harness.ctx));
+    assert!(!recording(&ctx), "recording is the table's context's");
+    harness.state_mut().fired.clear();
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+    harness.run();
+    assert!(harness.state().fired.is_empty(), "recording: nothing fires");
+    assert!(harness.state().saved.is_none(), "taken by the table, refused there as undo's");
+    use_overrides(&BTreeMap::new());
 }
 
 #[test]
@@ -214,7 +212,7 @@ fn the_table_records_a_new_key_refuses_a_clash_and_stops_on_escape() {
         assert!(rect_button.rect().width() <= SHORTCUT_KEYS_WIDTH, "in the keys column");
         rect_button.click();
         harness.run();
-        assert_eq!(harness.state().0.waiting(), Some(RECT.action));
+        assert_eq!(harness.state().0.waiting(&harness.ctx), Some(RECT.action));
         harness.key_press(Key::V);
         harness.run();
         assert!(harness.state().1.is_none(), "V is select's");
@@ -230,10 +228,86 @@ fn the_table_records_a_new_key_refuses_a_clash_and_stops_on_escape() {
         harness.run();
         harness.key_press(Key::Escape);
         harness.run();
-        assert_eq!(harness.state().0.waiting(), None, "Esc stops");
+        assert_eq!(harness.state().0.waiting(&harness.ctx), None, "Esc stops");
         assert!(harness.state().1.is_none());
         assert!(harness.query_by_label(&chord_text(&plain(Key::Num1))).is_none(), "1–9 is not a button");
     }
+    use_overrides(&BTreeMap::new());
+}
+
+/// A program's preferences in a harness: the table while `open`, and every kind of shortcut
+/// query each frame, what fired kept.
+struct Preferences {
+    open: bool,
+    rebinding: Rebinding,
+    saved: Option<BTreeMap<String, Chord>>,
+    fired: Vec<&'static str>,
+}
+
+/// Every kind of shortcut query in one frame: what fired.
+fn queries(ui: &egui::Ui) -> Vec<&'static str> {
+    let asked = [
+        ("hit", hit(ui, &UNDO)),
+        ("hit_once", hit_once(ui, &SUBMIT)),
+        ("chord_hit", chord_hit(ui, &DEBUG.chords[0])),
+        ("digit", digit(ui, &LABEL).is_some()),
+        ("nudge", nudge(ui).is_some()),
+    ];
+    asked.into_iter().filter_map(|(name, fired)| fired.then_some(name)).collect()
+}
+
+/// The preferences with the table open, in a harness.
+fn preferences_harness() -> egui_kittest::Harness<'static, Preferences> {
+    let mut harness = egui_kittest::Harness::builder().build_ui_state(
+        |ui, prefs: &mut Preferences| {
+            prefs.fired.extend(queries(ui));
+            if prefs.open
+                && let Some(changed) = table_ui(ui, GROUPS, said, &mut prefs.rebinding)
+            {
+                prefs.saved = Some(changed);
+            }
+        },
+        Preferences { open: true, rebinding: Rebinding::default(), saved: None, fired: Vec::new() },
+    );
+    harness.run();
+    harness
+}
+
+#[test]
+fn closing_the_table_while_a_key_is_recorded_gives_every_shortcut_back() {
+    let _turn = TURN.lock().expect("no test panics while holding the turn");
+    use_overrides(&BTreeMap::new());
+    let mut harness = preferences_harness();
+    harness.get_by_label(&chord_text(&plain(Key::R))).click();
+    harness.run();
+    assert_eq!(harness.state().rebinding.waiting(&harness.ctx), Some(RECT.action));
+    assert!(recording(&harness.ctx));
+    // The program closes its preferences and keeps the Rebinding.
+    harness.state_mut().open = false;
+    harness.run();
+    assert!(!recording(&harness.ctx), "the table gone, no key is recorded");
+    assert_eq!(harness.state().rebinding.waiting(&harness.ctx), None);
+    for (modifiers, key) in [
+        (Modifiers::COMMAND, Key::Z),
+        (Modifiers::COMMAND, Key::Enter),
+        (Modifiers::NONE, Key::F5),
+        (Modifiers::NONE, Key::Num2),
+        (Modifiers::NONE, Key::ArrowLeft),
+    ] {
+        harness.key_press_modifiers(modifiers, key);
+        harness.run();
+    }
+    let fired = std::mem::take(&mut harness.state_mut().fired);
+    for query in ["hit", "hit_once", "chord_hit", "digit", "nudge"] {
+        assert!(fired.contains(&query), "{query} fires again: {fired:?}");
+    }
+    // Opened again: the first key pressed is a shortcut, not R's new binding.
+    harness.state_mut().open = true;
+    harness.run();
+    harness.key_press(Key::G);
+    harness.run();
+    assert!(harness.state().saved.is_none(), "nothing recorded");
+    assert!(overrides().is_empty());
     use_overrides(&BTreeMap::new());
 }
 

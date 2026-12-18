@@ -41,7 +41,7 @@ pub fn hit_once(ui: &Ui, shortcut: &Shortcut) -> bool {
 /// `once`.
 fn hit_as(ui: &Ui, shortcut: &Shortcut, once: bool) -> bool {
     let ctx = ui.ctx();
-    if recording() || typing(ctx) && !shortcut.while_typing {
+    if recording(ctx) || typing(ctx) && !shortcut.while_typing {
         return false;
     }
     effective(shortcut).iter().any(|chord| pressed_as(ctx, chord, once))
@@ -50,7 +50,7 @@ fn hit_as(ui: &Ui, shortcut: &Shortcut, once: bool) -> bool {
 /// Whether `chord` was pressed this frame (its repeats too), typing or not: a code editor's
 /// keys, which no binding replaces. Never while a key is being recorded.
 pub fn chord_hit(ui: &Ui, chord: &Chord) -> bool {
-    !recording() && pressed_as(ui.ctx(), chord, false)
+    !recording(ui.ctx()) && pressed_as(ui.ctx(), chord, false)
 }
 
 /// How far the arrow keys move a selected thing this frame: one point a
@@ -58,7 +58,7 @@ pub fn chord_hit(ui: &Ui, chord: &Chord) -> bool {
 /// typing or recording a key.
 pub fn nudge(ui: &Ui) -> Option<egui::Vec2> {
     let ctx = ui.ctx();
-    if recording() || typing(ctx) {
+    if recording(ctx) || typing(ctx) {
         return None;
     }
     let mut total = egui::Vec2::ZERO;
@@ -88,7 +88,7 @@ pub fn pick(ui: &Ui, shortcut: &Shortcut, count: usize) -> Option<usize> {
 
 /// The 0-based index of the chord pressed of a shortcut of several (1–9).
 pub fn digit(ui: &Ui, shortcut: &Shortcut) -> Option<usize> {
-    if recording() || typing(ui.ctx()) && !shortcut.while_typing {
+    if recording(ui.ctx()) || typing(ui.ctx()) && !shortcut.while_typing {
         return None;
     }
     shortcut.chords.iter().position(|chord| pressed_as(ui.ctx(), chord, false))

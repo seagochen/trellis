@@ -3,7 +3,6 @@
 //! fire another one there.
 
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 use egui::{Key, Modifiers, RichText, Ui};
 
@@ -15,6 +14,11 @@ use crate::feedback::error_text;
 use crate::look::{Palette, SHORTCUT_ACTION_MIN_WIDTH, SHORTCUT_KEYS_WIDTH, SHORTCUT_RESET_WIDTH, SPACE_S, SPACE_XS};
 
 /// Changing keys: the shortcut waiting for its new key, and why the last one was refused.
+///
+/// A key is recorded only while [`table_ui`] draws the table: from the frame its key button
+/// is clicked until a key is taken, Esc stops it, or a frame passes without the table (the
+/// program closed its preferences). The program may keep its `Rebinding` across closing and
+/// opening them; nothing needs calling when they close.
 #[derive(Default)]
 pub struct Rebinding {
     recording: Option<&'static str>,
@@ -29,28 +33,28 @@ impl Rebinding {
         }
     }
 
-    /// The shortcut waiting for its new key, if one is.
-    pub fn waiting(&self) -> Option<&'static str> {
-        self.recording
+    /// The shortcut waiting for its new key in `ctx`, if one is ([`recording`]).
+    pub fn waiting(&self, ctx: &egui::Context) -> Option<&'static str> {
+        self.recording.filter(|_| recording(ctx))
     }
 }
 
-/// A key is being recorded: no shortcut fires on it.
-static RECORDING: AtomicBool = AtomicBool::new(false);
-
-/// Whether a key is being recorded for a new binding, anywhere in the process: while one is,
-/// no shortcut fires in any egui `Context` of it (a process serves one program).
-pub fn recording() -> bool {
-    RECORDING.load(Ordering::Relaxed)
+/// Where `ctx` keeps the root viewport's frame in which [`table_ui`] last drew the table
+/// recording a key.
+fn recorded_in() -> egui::Id {
+    egui::Id::new("trellis-shortcuts-recording")
 }
 
-impl Drop for Rebinding {
-    // Preferences closed while recording: the keys work again.
-    fn drop(&mut self) {
-        if self.recording.is_some() {
-            RECORDING.store(false, Ordering::Relaxed);
-        }
-    }
+/// The frame of `ctx`'s root viewport (the preferences may be drawn in another viewport).
+fn frame(ctx: &egui::Context) -> u64 {
+    ctx.cumulative_frame_nr_for(egui::ViewportId::ROOT)
+}
+
+/// Whether a key is being recorded for a new binding in `ctx`: the table recorded one in this
+/// frame or the one before. No shortcut fires meanwhile ([`super::hit`] and the other
+/// queries); once a frame has passed without the table, the keys work again.
+pub fn recording(ctx: &egui::Context) -> bool {
+    ctx.data(|data| data.get_temp::<u64>(recorded_in())).is_some_and(|drawn| drawn + 1 >= frame(ctx))
 }
 
 /// The chord a key press makes: Shift alone and Shift with Alt are what they are; Shift
@@ -87,6 +91,11 @@ pub fn table_ui(
     words: Words,
     rebinding: &mut Rebinding,
 ) -> Option<BTreeMap<String, Chord>> {
+    let ctx = ui.ctx().clone();
+    if !recording(&ctx) {
+        // The table was closed while recording: that key is no longer awaited.
+        rebinding.recording = None;
+    }
     let mut overrides = overrides();
     let mut changed = record(ui, groups, words, rebinding, &mut overrides);
     let trellis = crate::words();
@@ -112,7 +121,14 @@ pub fn table_ui(
             changed |= row_ui(ui, shortcut, words, rebinding, &mut overrides);
         }
     }
-    RECORDING.store(rebinding.recording.is_some(), Ordering::Relaxed);
+    let drawn = frame(&ctx);
+    ctx.data_mut(|data| {
+        if rebinding.recording.is_some() {
+            data.insert_temp(recorded_in(), drawn);
+        } else {
+            data.remove::<u64>(recorded_in());
+        }
+    });
     changed.then_some(overrides)
 }
 
