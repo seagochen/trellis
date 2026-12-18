@@ -24,9 +24,16 @@ pub struct HostKeyFacts {
     pub error: Option<String>,
 }
 
-/// `hostname` with `port` when it is not SSH's own (22, or 0 for none).
+/// `hostname` with `port` when it is not SSH's own (22, or 0 for none), as OpenSSH writes it:
+/// an IPv6 address (a name with a colon) in brackets before its port, `[::1]:2222`.
 pub fn host_text(hostname: &str, port: u16) -> String {
-    if matches!(port, 22 | 0) { hostname.to_string() } else { format!("{hostname}:{port}") }
+    if matches!(port, 22 | 0) {
+        hostname.to_string()
+    } else if hostname.contains(':') {
+        format!("[{hostname}]:{port}")
+    } else {
+        format!("{hostname}:{port}")
+    }
 }
 
 /// A key type as people read it: `ssh-ed25519` as `ED25519`, `ecdsa-sha2-nistp256` as it is.
@@ -132,6 +139,16 @@ mod tests {
         assert_eq!(key_name("ssh-ed25519"), "ED25519");
         assert_eq!(key_name("sk-ssh-ed25519@openssh.com"), "SK-SSH-ED25519");
         assert_eq!(key_name("ecdsa-sha2-nistp256"), "ECDSA-SHA2-NISTP256");
+    }
+
+    /// An IPv6 address with a port is bracketed as OpenSSH writes it, so the port cannot be read
+    /// as the address's last group; without a port, and for names and IPv4, nothing is added.
+    #[test]
+    fn an_ipv6_address_with_a_port_is_bracketed() {
+        assert_eq!(host_text("::1", 2222), "[::1]:2222");
+        assert_eq!(host_text("fe80::1%eth0", 2200), "[fe80::1%eth0]:2200");
+        assert_eq!(host_text("2001:db8::7", 22), "2001:db8::7");
+        assert_eq!(host_text("192.0.2.7", 2222), "192.0.2.7:2222");
     }
 
     #[test]
