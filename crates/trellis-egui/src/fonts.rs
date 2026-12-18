@@ -1,7 +1,10 @@
 //! The system's fonts installed in an egui context: what
 //! `trellis_fonts::resolve` finds, the system's interface and code fonts before egui's when
 //! the program asks for them, then the CJK fonts, each moved onto its family's baseline and
-//! placed before egui's symbol font.
+//! placed before egui's symbol font. Only files that read as fonts are installed (the rule
+//! of [`trellis_fonts::first_readable`]): a broken file, the program's named font too, is
+//! passed over for the next, and egui's own fonts draw where none is left, so a bad file
+//! never stops the first frame.
 
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::PathBuf;
@@ -16,6 +19,11 @@ pub const ICON_FONT: &str = "emoji-icon-font";
 /// The fonts for `choice` ([`definitions`]), installed in `ctx` unless the same choice is
 /// there already (its language, named font, general list and system text; a context keeps
 /// the choice it was given): the first CJK font used, when one was found.
+///
+/// A file that is no font (empty, damaged, truncated, a web font) is passed over for the next
+/// of its list. So a program learns its [`Choice::named`] font was not used when another path
+/// comes back, and that no CJK font was found when none does: egui's own fonts then draw,
+/// without CJK glyphs. The system's interface and code fonts fall back to egui's the same way.
 pub fn install(ctx: &egui::Context, choice: &Choice<'_>) -> Option<PathBuf> {
     let id = egui::Id::new("trellis-fonts");
     let key = choice_key(choice);
@@ -38,12 +46,13 @@ fn choice_key(choice: &Choice<'_>) -> u64 {
 
 /// The fonts for `choice`: the system's interface and code fonts first when it asks for
 /// them, then the CJK ones on each family's baseline, then egui's; the first CJK font used,
-/// when one was found.
+/// when one was found. Each font is one [`resolve`] gives, so it reads as a
+/// font; what comes back when one does not is as for [`install`].
 pub fn definitions(choice: &Choice<'_>) -> (egui::FontDefinitions, Option<PathBuf>) {
     with(egui::FontDefinitions::default(), &resolve(choice))
 }
 
-/// `fonts` with the `resolved` ones added.
+/// `fonts` with the `resolved` ones added: [`resolve`]'s, each a file that reads as a font.
 fn with(mut fonts: egui::FontDefinitions, resolved: &Resolved) -> (egui::FontDefinitions, Option<PathBuf>) {
     for (family, font, name) in [
         (egui::FontFamily::Proportional, &resolved.interface, "interface"),
@@ -95,16 +104,30 @@ mod tests {
     use super::*;
     use trellis_fonts::{CjkFont, Font, FontFiles};
 
-    /// Only `named.ttf` and `general.ttf` can be read, each egui's own Latin font standing in
-    /// for a CJK one.
+    /// Only `named.ttf` and `general.ttf` can be read as fonts, each egui's own Latin font
+    /// standing in for a CJK one; the [`BROKEN`] files read, but are no fonts.
     struct StandIn;
+
+    /// Files that read but are no font to draw with: empty, not a font, a web font, truncated.
+    const BROKEN: [&str; 4] = ["empty.ttf", "not-a-font.ttf", "web.woff2", "truncated.ttf"];
 
     impl FontFiles for StandIn {
         fn read(&self, path: &Path) -> Option<&'static [u8]> {
-            let known = path == Path::new("named.ttf") || path == Path::new("general.ttf");
-            known.then(|| {
-                &*Box::leak(egui::FontDefinitions::default().font_data["Ubuntu-Light"].font.to_vec().into_boxed_slice())
-            })
+            let font = || -> &'static [u8] {
+                Box::leak(egui::FontDefinitions::default().font_data["Ubuntu-Light"].font.to_vec().into_boxed_slice())
+            };
+            match path.to_str()? {
+                "named.ttf" | "general.ttf" => Some(font()),
+                "empty.ttf" => Some(b""),
+                "not-a-font.ttf" => Some(b"not a font, only text in a file of the wrong kind"),
+                // A WOFF2 header: compressed, no font as it is.
+                "web.woff2" => Some(b"wOF2\x00\x01\x00\x00\x00\x00\x00\x30\x00\x01\x00\x00\x00\x00\x00\x00"),
+                "truncated.ttf" => {
+                    let font = font();
+                    font.get(..font.len() / 2)
+                }
+                _ => None,
+            }
         }
         fn list(&self, _dir: &Path) -> Vec<PathBuf> {
             Vec::new()
@@ -158,5 +181,30 @@ mod tests {
         }
         // The same font as the primary: nothing to move.
         assert_eq!(fonts.font_data["cjk-code"].tweak.y_offset_factor, 0.0);
+    }
+
+    /// A named font that is no font, the program's own setting kept from an earlier run, is
+    /// passed over for the next, or egui's own fonts where none is left; the first frame draws.
+    #[test]
+    fn a_named_font_that_is_no_font_falls_back_and_the_first_frame_draws() {
+        for broken in BROKEN.map(Path::new) {
+            let ctx = egui::Context::default();
+            let general = ["general.ttf"];
+            assert_eq!(
+                install(&ctx, &choice(Some(broken), &general)),
+                Some(PathBuf::from("general.ttf")),
+                "{broken:?}"
+            );
+            let fresh = egui::Context::default();
+            assert_eq!(install(&fresh, &choice(Some(broken), &BROKEN)), None, "{broken:?}: egui's own fonts");
+            for ctx in [ctx, fresh] {
+                let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+                    ui.label("字 text");
+                });
+                assert!(!output.shapes.is_empty(), "{broken:?}: the first frame draws");
+                // Its glyphs' texture is there to upload; no renderer here takes it.
+                output.textures_delta.clear();
+            }
+        }
     }
 }

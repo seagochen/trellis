@@ -11,6 +11,10 @@
 //! baseline ([`line_metrics`], [`baseline_shift`]). [`resolve`] does all of it and gives the
 //! bytes; an interface library installs them (`trellis_egui::fonts` for egui). Nothing
 //! here depends on one, so a program that draws text into images uses the same fonts.
+//!
+//! A file is used only when it reads and is a font to draw with: an empty, damaged or
+//! truncated file, or a web font (WOFF, WOFF2), is passed over for the next one tried
+//! ([`first_readable`]), and where none is left the interface library's own fonts draw.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -110,7 +114,7 @@ fn mac_font_asset(file: &str, files: &dyn FontFiles) -> Vec<PathBuf> {
         })
         .collect();
     sets.sort();
-    // Where it may be, the newest set first: the first that reads is used.
+    // Where it may be, the newest set first: the first that reads as a font is used.
     sets.iter().rev().flat_map(|set| files.list(set)).map(|asset| asset.join("AssetData").join(file)).collect()
 }
 
@@ -171,12 +175,31 @@ pub fn fallbacks(choice: &Choice<'_>) -> [(&'static str, Vec<PathBuf>, String); 
     ]
 }
 
-/// The first of `paths` that `files` can read: its path and bytes.
+/// The first of `paths` that `files` can read as a font: its path and bytes. A file that
+/// cannot be read is passed over, and so is one that reads but is no font to draw with
+/// (empty, damaged, truncated, a web font): the next path is tried, and none is given when
+/// no path is left. Every font [`resolve`] gives, the program's named one too, comes from
+/// here.
 pub fn first_readable<'a>(
     paths: impl IntoIterator<Item = &'a Path>,
     files: &dyn FontFiles,
 ) -> Option<(PathBuf, &'static [u8])> {
-    paths.into_iter().find_map(|path| files.read(path).map(|bytes| (path.to_path_buf(), bytes)))
+    let font = |path: &Path| files.read(path).filter(|bytes| font_at(bytes, 0).is_some());
+    paths.into_iter().find_map(|path| font(path).map(|bytes| (path.to_path_buf(), bytes)))
+}
+
+/// Face `index` of the font file `bytes`, when it is a font to draw with: it parses as an
+/// interface library parses it (skrifa, epaint's own parser, which stops the program on a
+/// font it cannot parse), and its table directory and every table it lists are in the file,
+/// so a truncated file is not one. A web font (WOFF, WOFF2) is compressed, and is not one
+/// either.
+fn font_at(bytes: &[u8], index: u32) -> Option<skrifa::FontRef<'_>> {
+    let font = skrifa::FontRef::from_index(bytes, index).ok()?;
+    let directory = font.table_directory();
+    let records = directory.table_records();
+    let whole = records.len() == usize::from(directory.num_tables())
+        && records.iter().all(|record| font.table_data(record.tag()).is_some());
+    whole.then_some(font)
 }
 
 /// The face of the font file `bytes` to use for `language`: the first named
@@ -184,7 +207,7 @@ pub fn first_readable<'a>(
 pub fn face(bytes: &[u8], language: &str) -> u32 {
     use skrifa::MetadataProvider;
     let names: Vec<String> = (0..)
-        .map_while(|index| skrifa::FontRef::from_index(bytes, index).ok())
+        .map_while(|index| font_at(bytes, index))
         .map(|font| {
             font.localized_strings(skrifa::string::StringId::POSTSCRIPT_NAME)
                 .english_or_first()
@@ -206,10 +229,10 @@ fn pick_face(names: &[String], language: &str) -> u32 {
 }
 
 /// A font's ascent and row height (ascent − descent + line gap) in ems, as
-/// epaint reads them.
+/// epaint reads them; none when face `index` of `bytes` is no font to draw with.
 pub fn line_metrics(bytes: &[u8], index: u32) -> Option<(f32, f32)> {
     use skrifa::MetadataProvider;
-    let font = skrifa::FontRef::from_index(bytes, index).ok()?;
+    let font = font_at(bytes, index)?;
     let metrics = font.metrics(skrifa::instance::Size::unscaled(), skrifa::instance::LocationRef::default());
     let em = f32::from(metrics.units_per_em);
     (em > 0.0).then(|| (metrics.ascent / em, (metrics.ascent - metrics.descent + metrics.leading) / em))
@@ -281,7 +304,11 @@ pub struct Resolved {
 }
 
 /// The fonts for `choice`: the system's interface and code fonts when it asks for them,
-/// and the CJK fonts of [`fallbacks`] that are there, each with its face.
+/// and the CJK fonts of [`fallbacks`] that are there, each with its face. Each is the first
+/// of its list that reads as a font ([`first_readable`]): a named font that does not is
+/// passed over like any other file, so the first CJK font may be another file than
+/// [`Choice::named`]; a list with no font in it leaves its font out (`None`, or no CJK
+/// font), and the interface library's own fonts draw instead.
 pub fn resolve(choice: &Choice<'_>) -> Resolved {
     let found = |list: &[&str]| {
         first_readable(list.iter().map(Path::new), choice.files).map(|(path, bytes)| Font { path, bytes })
@@ -374,8 +401,8 @@ mod tests {
 
     #[test]
     fn a_source_never_sees_the_files_another_has_read() {
-        // Any bytes will do: only that they were read matters, not what they draw.
-        let files = OneFont(b"not a font");
+        // Any font will do: only that it was read matters, not what it draws.
+        let files = OneFont(epaint_default_fonts::HACK_REGULAR);
         let one = Choice { files: &files, ..editor("zh-Hans") };
         assert!(resolve(&one).code.is_some());
         assert_eq!(resolve(&editor("zh-Hans")), Resolved::default());
@@ -412,5 +439,69 @@ mod tests {
         let named = Path::new("/my/font.ttf");
         let plan = fallbacks(&Choice { named: Some(named), ..choice });
         assert_eq!(plan[0].1.first().map(PathBuf::as_path), Some(named));
+    }
+
+    /// A web font's header: a WOFF2 file is compressed, no font to draw with as it is.
+    const WOFF2: &[u8] = b"wOF2\x00\x01\x00\x00\x00\x00\x00\x30\x00\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\
+        \x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00";
+
+    /// Files that read but are no font to draw with, by what is wrong with them.
+    fn not_fonts() -> [(&'static str, &'static [u8]); 6] {
+        let font = epaint_default_fonts::HACK_REGULAR;
+        [
+            ("empty", b""),
+            ("not a font", b"not a font, only text in a file of the wrong kind"),
+            ("woff2", WOFF2),
+            ("cut in its header", &font[..12]),
+            ("cut in its table directory", &font[..40]),
+            ("cut in its tables", &font[..font.len() / 2]),
+        ]
+    }
+
+    /// A stand-in file system: these files, and no folders.
+    struct Files(Vec<(&'static str, &'static [u8])>);
+
+    impl FontFiles for Files {
+        fn read(&self, path: &Path) -> Option<&'static [u8]> {
+            self.0.iter().find(|(at, _)| path == Path::new(at)).map(|(_, bytes)| *bytes)
+        }
+        fn list(&self, _dir: &Path) -> Vec<PathBuf> {
+            Vec::new()
+        }
+    }
+
+    /// Whichever list a file that is no font is first in, the program's named font too, the
+    /// next file is used; and where none is left, nothing is.
+    #[test]
+    fn a_file_that_is_no_font_is_passed_over_for_the_next() {
+        let font = epaint_default_fonts::HACK_REGULAR;
+        for (what, bad) in not_fonts() {
+            let named = "/settings/named.ttf";
+            let files = Files(vec![
+                (named, bad),
+                (INTERFACE[0], bad),
+                (INTERFACE[1], font),
+                (CODE[0], bad),
+                (CODE[1], font),
+                (GENERAL[0], bad),
+                (GENERAL[1], font),
+            ]);
+            let choice = Choice {
+                language: "en",
+                named: Some(Path::new(named)),
+                general: GENERAL,
+                system_text: true,
+                files: &files,
+            };
+            assert_eq!(first_readable([Path::new(named)], &files), None, "{what}");
+            let resolved = resolve(&choice);
+            let path = |font: &Option<Font>| font.as_ref().map(|font| font.path.clone());
+            assert_eq!(path(&resolved.interface), Some(PathBuf::from(INTERFACE[1])), "{what}");
+            assert_eq!(path(&resolved.code), Some(PathBuf::from(CODE[1])), "{what}");
+            assert_eq!(resolved.cjk.first().map(|cjk| cjk.name), Some("cjk"), "{what}");
+            assert!(resolved.cjk.iter().all(|cjk| cjk.font.path == Path::new(GENERAL[1])), "{what}: {resolved:?}");
+            let only_bad = Files(files.0.iter().copied().filter(|(_, bytes)| *bytes == bad).collect());
+            assert_eq!(resolve(&Choice { files: &only_bad, ..choice }), Resolved::default(), "{what}");
+        }
     }
 }
