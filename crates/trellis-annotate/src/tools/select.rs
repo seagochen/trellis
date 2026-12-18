@@ -7,6 +7,11 @@
 //! The shapes are the program's: the tool reads them at every event, shows a drag as a preview
 //! ([`SelectTool::preview`]), and hands the shape it made over when the drag ends
 //! ([`Edit::Done`]), for the program to store as one undo step.
+//!
+//! A press or a drag is bound to the shape it began on, as it was then: when an event finds
+//! the program's shape at that index changed or gone (an undo, a redo, an edit the program
+//! made), the drag is given up ([`Edit::Cancelled`]) and nothing is handed over. The selection
+//! and the picked vertex are held within the shapes and the selected shape's vertices.
 
 use egui::{Pos2, Vec2};
 use trellis_egui::canvas::View;
@@ -37,16 +42,46 @@ enum Drag {
     Turn { from: f32, angle: f32 },
 }
 
+/// The shape a press landed on: its index in the program's list and what it was then.
+#[derive(Clone, Debug, PartialEq)]
+struct Target {
+    index: usize,
+    was: Geometry,
+}
+
+impl Target {
+    /// Shape `index` of `shapes`, as it is now.
+    fn of(shapes: &[Geometry], index: usize) -> Option<Target> {
+        Some(Target { index, was: shapes.get(index)?.clone() })
+    }
+
+    /// Whether `shapes` still hold it, unchanged, at its index.
+    fn holds(&self, shapes: &[Geometry]) -> bool {
+        shapes.get(self.index) == Some(&self.was)
+    }
+}
+
 /// What the primary button is doing.
 #[derive(Clone, Debug, PartialEq)]
 enum Phase {
     /// Up.
     Idle,
-    /// Pressed at `origin` (screen) on `hit`; not moved far yet.
-    Pressed { origin: Pos2, hit: Option<Hit> },
-    /// Dragging shape `index`: what the drag does, from `origin` (content units), on `base`
-    /// (the shape as the drag began, a vertex inserted if it began on an edge), making `now`.
-    Dragging { index: usize, drag: Drag, origin: Pos2, base: Geometry, now: Geometry },
+    /// Pressed at `origin` (screen), on `hit` of `target` if anything; not moved far yet.
+    Pressed { origin: Pos2, on: Option<(Hit, Target)> },
+    /// Dragging `target`: what the drag does, from `origin` (content units), on `base` (the
+    /// shape as the drag began, a vertex inserted if it began on an edge), making `now`.
+    Dragging { target: Target, drag: Drag, origin: Pos2, base: Geometry, now: Geometry },
+}
+
+impl Phase {
+    /// The shape the button is on, pressed or dragging.
+    fn target(&self) -> Option<&Target> {
+        match self {
+            Phase::Pressed { on, .. } => on.as_ref().map(|(_, target)| target),
+            Phase::Dragging { target, .. } => Some(target),
+            Phase::Idle => None,
+        }
+    }
 }
 
 /// Selects, moves and resizes shapes and their vertices.
@@ -97,7 +132,7 @@ impl SelectTool {
     /// The shape a drag going on is making, to draw in place of the stored one.
     pub fn preview(&self) -> Option<(usize, &Geometry)> {
         match &self.phase {
-            Phase::Dragging { index, now, .. } => Some((*index, now)),
+            Phase::Dragging { target, now, .. } => Some((target.index, now)),
             _ => None,
         }
     }
@@ -107,25 +142,56 @@ impl SelectTool {
         self.phase = Phase::Idle;
     }
 
-    /// What `event` does to the selection and to `shapes` (the program's, in drawing order).
+    /// What `event` does to the selection and to `shapes` (the program's, in drawing order:
+    /// the list as it is now, at every event). An edit handed over is of the shape at its index
+    /// in these `shapes`; if the shape a drag began on is no longer there as it was, the drag is
+    /// given up instead ([`Edit::Cancelled`]).
     pub fn event(&mut self, view: &View, shapes: &[Geometry], event: &Event) -> Edit<ShapeEdit> {
-        if self.selected.is_some_and(|index| index >= shapes.len()) {
-            self.select(None);
+        if self.follow(shapes) {
+            return Edit::Cancelled;
         }
         match *event {
             Event::Press { at, .. } => {
                 let found = hit(shapes, self.selected, self.handles, view, at);
                 self.pressed(found);
-                self.phase = Phase::Pressed { origin: at, hit: found };
+                let on = found.and_then(|found| Some((found, Target::of(shapes, self.target_of(found)?)?)));
+                self.phase = Phase::Pressed { origin: at, on };
                 Edit::Nothing
             }
-            Event::Move { at, modifiers } => self.moved(view, shapes, at, modifiers.shift),
+            Event::Move { at, modifiers } => self.moved(view, at, modifiers.shift),
             Event::Release { .. } => match std::mem::replace(&mut self.phase, Phase::Idle) {
-                Phase::Dragging { index, base, now, .. } => self.dropped(shapes, index, base, now),
-                Phase::Pressed { hit, .. } => self.click(shapes, hit),
+                Phase::Dragging { target, base, now, .. } => dropped(target, base, now),
+                Phase::Pressed { on, .. } => self.click(on),
                 Phase::Idle => Edit::Nothing,
             },
             Event::Key(key) => self.key(shapes, key),
+        }
+    }
+
+    /// Keep up with `shapes` as the program has them now: the selection and the picked vertex
+    /// held within them, and a press or a drag given up if its shape changed or went. Whether
+    /// a drag was given up.
+    fn follow(&mut self, shapes: &[Geometry]) -> bool {
+        let selected = self.selected.and_then(|index| shapes.get(index));
+        if selected.is_none() {
+            self.select(None);
+        }
+        if self.vertex.is_some_and(|vertex| selected.is_none_or(|shape| vertex >= shape.points().len())) {
+            self.vertex = None;
+        }
+        if self.phase.target().is_none_or(|target| target.holds(shapes)) {
+            return false;
+        }
+        let dragging = matches!(self.phase, Phase::Dragging { .. });
+        self.phase = Phase::Idle;
+        dragging
+    }
+
+    /// The shape `found` is part of: a handle's or an edge's is the selected one.
+    fn target_of(&self, found: Hit) -> Option<usize> {
+        match found {
+            Hit::Vertex { shape, .. } | Hit::Shape(shape) => Some(shape),
+            Hit::Handle(_) | Hit::Edge { .. } => self.selected,
         }
     }
 
@@ -143,18 +209,18 @@ impl SelectTool {
 
     /// The pointer moved to `at` (screen): a press far enough away starts a drag, a drag
     /// follows it.
-    fn moved(&mut self, view: &View, shapes: &[Geometry], at: Pos2, shift: bool) -> Edit<ShapeEdit> {
+    fn moved(&mut self, view: &View, at: Pos2, shift: bool) -> Edit<ShapeEdit> {
         let pressed = match &self.phase {
-            Phase::Pressed { origin, hit } => Some((*origin, *hit)),
+            Phase::Pressed { origin, on } => Some((*origin, on.clone())),
             Phase::Dragging { .. } => None,
             Phase::Idle => return Edit::Nothing,
         };
         let started = pressed.is_some();
-        if let Some((origin, hit)) = pressed {
+        if let Some((origin, on)) = pressed {
             if !slipped(origin, at) {
                 return Edit::Nothing;
             }
-            match self.start(view, shapes, origin, hit) {
+            match on.and_then(|(hit, target)| self.start(view, origin, hit, target)) {
                 Some(phase) => self.phase = phase,
                 None => {
                     self.phase = Phase::Idle;
@@ -168,55 +234,39 @@ impl SelectTool {
         if started { Edit::Started } else { Edit::Going }
     }
 
-    /// The drag a press at `origin` (screen) on `hit` starts, once the pointer moved.
-    fn start(&mut self, view: &View, shapes: &[Geometry], origin: Pos2, hit: Option<Hit>) -> Option<Phase> {
-        let selected = self.selected.and_then(|index| Some((index, shapes.get(index)?.clone())));
-        let (index, base, drag) = match hit? {
-            Hit::Handle(Grip::Edges(edges)) => {
-                let (index, base) = selected?;
-                (index, base, Drag::Resize(edges))
-            }
+    /// The drag a press at `origin` (screen) on `hit` of `target` starts, once the pointer
+    /// moved.
+    fn start(&mut self, view: &View, origin: Pos2, hit: Hit, target: Target) -> Option<Phase> {
+        let (base, drag) = match hit {
+            Hit::Handle(Grip::Edges(edges)) => (target.was.clone(), Drag::Resize(edges)),
             Hit::Handle(Grip::Turn) => {
-                let (index, base) = selected?;
-                let (rect, angle) = base.as_box()?;
-                (index, base, Drag::Turn { from: bearing(rect.center(), view.to_content(origin)), angle })
+                let (rect, angle) = target.was.as_box()?;
+                (target.was.clone(), Drag::Turn { from: bearing(rect.center(), view.to_content(origin)), angle })
             }
-            Hit::Vertex { shape, index } => (shape, shapes.get(shape)?.clone(), Drag::Vertex(index)),
+            Hit::Vertex { index, .. } => (target.was.clone(), Drag::Vertex(index)),
             Hit::Edge { edge, at } => {
-                let (index, base) = selected?;
                 self.vertex = Some(edge + 1);
-                (index, base.with_inserted(edge, at), Drag::Vertex(edge + 1))
+                (target.was.with_inserted(edge, at), Drag::Vertex(edge + 1))
             }
-            Hit::Shape(shape) => (shape, shapes.get(shape)?.clone(), Drag::Move),
+            Hit::Shape(_) => (target.was.clone(), Drag::Move),
         };
         let origin = view.to_content(origin);
-        Some(Phase::Dragging { index, drag, origin, now: base.clone(), base })
+        Some(Phase::Dragging { target, drag, origin, now: base.clone(), base })
     }
 
-    /// A drag of shape `index` ended, having made `now` from `base`.
-    fn dropped(&mut self, shapes: &[Geometry], index: usize, base: Geometry, now: Geometry) -> Edit<ShapeEdit> {
-        // A vertex inserted on an edge is a change even if it was not moved.
-        let changed = shapes.get(index).is_some_and(|stored| *stored != now) || base != now;
-        if changed { Edit::Done(ShapeEdit { index, geometry: now }) } else { Edit::Nothing }
-    }
-
-    /// A click on `hit`: on the selected polygon's edge it inserts a vertex; else it picks the
+    /// A click on `on`: on the selected polygon's edge it inserts a vertex; else it picks the
     /// vertex or the shape there, or clears the selection.
-    fn click(&mut self, shapes: &[Geometry], hit: Option<Hit>) -> Edit<ShapeEdit> {
-        match hit {
-            Some(Hit::Edge { edge, at }) => {
-                let Some(index) = self.selected else { return Edit::Nothing };
-                let Some(geometry) = shapes.get(index).map(|shape| shape.with_inserted(edge, at)) else {
-                    return Edit::Nothing;
-                };
+    fn click(&mut self, on: Option<(Hit, Target)>) -> Edit<ShapeEdit> {
+        match on {
+            Some((Hit::Edge { edge, at }, target)) => {
                 self.vertex = Some(edge + 1);
-                Edit::Done(ShapeEdit { index, geometry })
+                Edit::Done(ShapeEdit { index: target.index, geometry: target.was.with_inserted(edge, at) })
             }
-            Some(Hit::Shape(_)) => {
+            Some((Hit::Shape(_), _)) => {
                 self.vertex = None;
                 Edit::Nothing
             }
-            Some(Hit::Vertex { .. } | Hit::Handle(_)) => Edit::Nothing,
+            Some((Hit::Vertex { .. } | Hit::Handle(_), _)) => Edit::Nothing,
             None => {
                 self.select(None);
                 Edit::Nothing
@@ -246,6 +296,13 @@ impl SelectTool {
             Key::Close => Edit::Nothing,
         }
     }
+}
+
+/// A drag of `target` ended, having made `now` from `base`.
+fn dropped(target: Target, base: Geometry, now: Geometry) -> Edit<ShapeEdit> {
+    // A vertex inserted on an edge is a change even if it was not moved.
+    let changed = target.was != now || base != now;
+    if changed { Edit::Done(ShapeEdit { index: target.index, geometry: now }) } else { Edit::Nothing }
 }
 
 /// `base` after `drag` from `origin` (content units) to the pointer at `at` (screen); a turn

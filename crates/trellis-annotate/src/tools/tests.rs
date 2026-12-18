@@ -1,11 +1,13 @@
 //! The tools fed events directly: each state machine's transitions and what its edits make.
 
-use egui::{Pos2, Rect, pos2, vec2};
+use egui::{Pos2, Rect, Vec2, pos2, vec2};
 use trellis_egui::canvas::View;
 
 use super::*;
 use crate::geometry::{Edges, Geometry, box_handles, rotated_corners};
 use crate::hit::Handles;
+
+mod sequences;
 
 /// Content 200 × 100 at zoom 2, its origin at the screen's (100, 50).
 fn view() -> View {
@@ -282,4 +284,101 @@ fn vertices_are_inserted_on_an_edge_and_deleted_while_three_are_left() {
     tool.event(&view(), &shapes, &press(view().to_screen(shapes[0].points()[0])));
     tool.event(&view(), &shapes, &release(view().to_screen(shapes[0].points()[0])));
     assert_eq!(tool.event(&view(), &shapes, &Event::Key(Key::Delete)), Edit::Nothing, "three are kept");
+}
+
+/// Two boxes, the second at content (100, 50)–(150, 90), and a triangle to put in its place.
+fn box_box_and_triangle() -> (Geometry, Geometry, Geometry) {
+    (
+        Geometry::Rect(Rect::from_min_max(pos2(10.0, 10.0), pos2(40.0, 40.0))),
+        Geometry::Rect(Rect::from_min_max(pos2(100.0, 50.0), pos2(150.0, 90.0))),
+        Geometry::Polygon(vec![pos2(160.0, 10.0), pos2(190.0, 10.0), pos2(175.0, 40.0)]),
+    )
+}
+
+#[test]
+fn a_drag_whose_shape_is_taken_away_is_given_up() {
+    let (first, second, _) = box_box_and_triangle();
+    let mut shapes = vec![first, second];
+    let mut tool = SelectTool::default();
+    tool.event(&view(), &shapes, &press(at(120.0, 70.0)));
+    assert_eq!(tool.event(&view(), &shapes, &moved(at(130.0, 75.0))), Edit::Started);
+    // The program undid the second box's making while the button is down.
+    shapes.truncate(1);
+    assert_eq!(tool.event(&view(), &shapes, &moved(at(135.0, 80.0))), Edit::Cancelled);
+    assert_eq!(tool.preview(), None);
+    assert_eq!(tool.event(&view(), &shapes, &release(at(135.0, 80.0))), Edit::Nothing);
+    assert_eq!(tool.selected(), None, "held within the shapes");
+}
+
+#[test]
+fn a_drag_whose_shape_is_replaced_hands_nothing_over() {
+    let (first, second, triangle) = box_box_and_triangle();
+    let mut shapes = vec![first.clone(), second];
+    let mut tool = SelectTool::default();
+    tool.event(&view(), &shapes, &press(at(120.0, 70.0)));
+    tool.event(&view(), &shapes, &moved(at(130.0, 75.0)));
+    // An undo put another shape at the second's index: the release must not write over it.
+    shapes = vec![first, triangle];
+    assert_eq!(tool.event(&view(), &shapes, &release(at(135.0, 80.0))), Edit::Cancelled);
+    assert_eq!(tool.event(&view(), &shapes, &release(at(135.0, 80.0))), Edit::Nothing);
+}
+
+#[test]
+fn a_press_whose_shape_changes_before_it_moves_starts_nothing() {
+    let (first, second, triangle) = box_box_and_triangle();
+    let mut shapes = vec![first.clone(), second];
+    let mut tool = SelectTool::default();
+    tool.event(&view(), &shapes, &press(at(120.0, 70.0)));
+    shapes = vec![first, triangle];
+    assert_eq!(tool.event(&view(), &shapes, &moved(at(130.0, 75.0))), Edit::Nothing);
+    assert_eq!(tool.preview(), None);
+    assert_eq!(tool.event(&view(), &shapes, &release(at(130.0, 75.0))), Edit::Nothing);
+}
+
+#[test]
+fn a_drag_goes_on_while_other_shapes_change() {
+    let (first, second, triangle) = box_box_and_triangle();
+    let mut shapes = vec![first, second];
+    let mut tool = SelectTool::default();
+    tool.event(&view(), &shapes, &press(at(120.0, 70.0)));
+    tool.event(&view(), &shapes, &moved(at(130.0, 75.0)));
+    // Another shape changed and one was added: the dragged one is where it was, as it was.
+    shapes[0] = Geometry::Point(pos2(5.0, 5.0));
+    shapes.push(triangle);
+    let done = tool.event(&view(), &shapes, &release(at(130.0, 75.0)));
+    let moved_box = Geometry::Rect(Rect::from_min_max(pos2(110.0, 55.0), pos2(160.0, 95.0)));
+    assert_eq!(done, Edit::Done(ShapeEdit { index: 1, geometry: moved_box }));
+}
+
+#[test]
+fn an_undo_under_a_drag_after_the_selection_is_cleared_hands_nothing_over() {
+    // The shortest sequence found: Press, Move, the program clears the selection, Redo,
+    // Release. The redo puts back the box as a move left it.
+    let (first, second, _) = box_box_and_triangle();
+    let mut history = trellis_egui::history::History::default();
+    let mut shapes = vec![first, second.clone()];
+    history.record(shapes.clone());
+    shapes[1] = Geometry::Rect(Rect::from_min_max(pos2(100.0, 20.0), pos2(150.0, 60.0)));
+    history.undo(&mut shapes);
+    let mut tool = SelectTool::default();
+    tool.event(&view(), &shapes, &press(at(120.0, 70.0)));
+    tool.event(&view(), &shapes, &moved(at(130.0, 75.0)));
+    tool.select(None);
+    assert!(history.redo(&mut shapes));
+    assert_ne!(shapes[1], second);
+    assert_eq!(tool.event(&view(), &shapes, &release(at(130.0, 75.0))), Edit::Cancelled);
+}
+
+#[test]
+fn a_picked_vertex_is_held_within_the_selected_shape() {
+    let square = Geometry::Polygon(vec![pos2(20.0, 20.0), pos2(60.0, 20.0), pos2(60.0, 60.0), pos2(20.0, 60.0)]);
+    let mut shapes = vec![square];
+    let mut tool = SelectTool::default();
+    tool.event(&view(), &shapes, &press(at(20.0, 60.0)));
+    tool.event(&view(), &shapes, &release(at(20.0, 60.0)));
+    assert_eq!(tool.picked_vertex(), Some(3));
+    // The program put a triangle in its place: vertex 3 is past it.
+    shapes[0] = Geometry::Polygon(vec![pos2(20.0, 20.0), pos2(60.0, 20.0), pos2(40.0, 50.0)]);
+    assert_eq!(tool.event(&view(), &shapes, &Event::Key(Key::Delete)), Edit::Nothing);
+    assert_eq!((tool.selected(), tool.picked_vertex()), (Some(0), None));
 }

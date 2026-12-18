@@ -10,6 +10,26 @@
 //!
 //! [`read_events`] turns what egui saw over a canvas into events; a test (or a program with
 //! input of its own) can make them directly.
+//!
+//! # When the program's shapes change under a tool
+//!
+//! The program may change its shapes at any time, an edit going on or not: an undo, a redo,
+//! a shape removed or added. One rule holds for every tool, and for any tool added here:
+//!
+//! - A tool keeps no index into the program's shapes beyond the event it was given them with,
+//!   unless it also keeps the shape as it was then and checks, at every event, that the
+//!   program's shape at that index is still that one. If not, the edit going on is given up
+//!   ([`Edit::Cancelled`]); a selection is held within the shapes there are.
+//! - So an [`Edit::Done`] that names an index names it in the shapes given with the event
+//!   that answered it.
+//!
+//! The program's part: it hands a tool its shapes as they are at every event (not a copy from
+//! before the frame's first event), stores an [`Edit::Done`] before the next event, and draws
+//! a drag's [`SelectTool::preview`] without storing it (a stored preview is a change, and the
+//! drag is given up). It need not cancel a tool before an undo: the tool notices.
+//!
+//! [`PolygonTool`] and [`RectTool`] keep only points of their own and add a new shape, so the
+//! program's changes never reach them; [`SelectTool`] keeps the shape it was pressed on.
 
 mod polygon;
 mod rect;

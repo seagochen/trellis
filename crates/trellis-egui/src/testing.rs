@@ -1,7 +1,8 @@
 //! What components' tests share, here and in a program's: a context in any theme, a frame
-//! with events, the events of a pointer and the keyboard, a stand-in icon, and the shapes a
-//! frame painted. Built for Trellis's own tests and, with the `testing` feature, for other
-//! crates' (turn it on in `[dev-dependencies]` only).
+//! with events, the events of a pointer and the keyboard, a stand-in icon, the shapes a frame
+//! painted, and a seeded generator for operation sequences. Built for Trellis's own tests
+//! and, with the `testing` feature, for other crates' (turn it on in `[dev-dependencies]`
+//! only).
 
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, RawInput, Rect};
 
@@ -45,6 +46,41 @@ pub fn click(pos: Pos2) -> Vec<Event> {
 /// `key` pressed.
 pub fn key(key: Key) -> Event {
     Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE }
+}
+
+/// SplitMix64 (Steele, Lea and Flood 2014), the generator the chart's resampling uses: for
+/// tests that try many operation sequences drawn from a fixed seed, the same on every run and
+/// platform.
+#[derive(Clone, Debug)]
+pub struct SplitMix64 {
+    state: u64,
+}
+
+impl SplitMix64 {
+    /// A generator from `seed`.
+    pub const fn new(seed: u64) -> SplitMix64 {
+        SplitMix64 { state: seed }
+    }
+
+    /// The next 64 random bits.
+    pub fn next_u64(&mut self) -> u64 {
+        self.state = self.state.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = self.state;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^ (z >> 31)
+    }
+
+    /// An index below `bound` (zero when `bound` is zero), a little uneven for a large bound:
+    /// enough to pick a test's next step.
+    pub fn below(&mut self, bound: usize) -> usize {
+        if bound == 0 { 0 } else { (self.next_u64() % bound as u64) as usize }
+    }
+
+    /// A number in `0.0..=1.0` (in 1/1000ths).
+    pub fn unit(&mut self) -> f32 {
+        self.below(1001) as f32 / 1000.0
+    }
 }
 
 /// Stands in for the SVG loader a program installs: every icon loads at once as a white

@@ -131,13 +131,14 @@ impl State {
         self.polygon.event(view, &Event::Move { at: view.to_screen(pos2(165.0, 190.0)), modifiers });
     }
 
-    /// What the canvas's events do with the tool in hand.
+    /// What the canvas's events do with the tool in hand. The select tool is given the shapes
+    /// as they are at each event, and an edit it hands over is stored at once: its index is
+    /// into the shapes it was given.
     fn edit(&mut self, view: &View, events: &[Event]) {
-        let geometries: Vec<Geometry> = self.shapes.iter().map(|(geometry, _)| geometry.clone()).collect();
         for event in events {
             match self.tool {
                 Tool::Select => {
-                    if let Edit::Done(edit) = self.select.event(view, &geometries, event)
+                    if let Edit::Done(edit) = self.select.event(view, &self.geometries(), event)
                         && let Some(shape) = self.shapes.get_mut(edit.index)
                     {
                         shape.0 = edit.geometry;
@@ -153,6 +154,11 @@ impl State {
                 }
             }
         }
+    }
+
+    /// The shapes' outlines, as they are now.
+    fn geometries(&self) -> Vec<Geometry> {
+        self.shapes.iter().map(|(geometry, _)| geometry.clone()).collect()
     }
 
     /// Store a shape a tool made, of class `class`.
@@ -209,8 +215,7 @@ fn canvas(ui: &mut Ui, state: &mut State) {
         paint_shape(&painter, &view, shown, colours[*class % colours.len()], emphasis);
     }
     if selecting {
-        let geometries: Vec<Geometry> = state.shapes.iter().map(|(geometry, _)| geometry.clone()).collect();
-        paint_selection_marks(&painter, &view, &state.select, &geometries);
+        paint_selection_marks(&painter, &view, &state.select, &state.geometries());
     }
     paint_placing(&painter, &view, &state.polygon, colours[0]);
     paint_drawing(&painter, &view, &state.rect, colours[1]);
