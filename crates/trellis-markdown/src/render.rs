@@ -353,17 +353,17 @@ fn part_height(ui: &Ui, part: &Part<'_>, setting: Setting) -> f32 {
     match part {
         Part::Text(job) => ui.fonts_mut(|fonts| fonts.layout_job(job.clone())).size().y,
         Part::Piece(Inline::Link { text, style, .. }) => {
-            let rich = styled(RichText::new(text.as_str()).size(setting.size), *style, setting);
-            egui::WidgetText::from(rich).into_galley(ui, None, f32::INFINITY, egui::FontSelection::Default).size().y
+            ui.fonts_mut(|fonts| fonts.layout_job(link_job(ui, text, *style, setting))).size().y
         }
-        Part::Piece(Inline::Math { source, .. }) => math::height(ui, source, setting.size),
+        Part::Piece(Inline::Math { source, .. }) => math::size(ui, source, setting.size).y,
         Part::Piece(_) => 0.0,
     }
 }
 
-/// `job` set on from where the row has got to: broken where a label would break it there,
-/// each of its rows a label of its own and a new row begun at each break.
-fn text_ui(ui: &mut Ui, job: &LayoutJob, line: f32) {
+/// Where `job` breaks set on from where the row has got to, as a label would break it there:
+/// the bytes of its text on each row, a row it breaks after without its trailing spaces. A
+/// word too long for a whole row breaks within itself.
+fn rows(ui: &Ui, job: &LayoutJob) -> Vec<std::ops::Range<usize>> {
     let width = ui.available_width();
     let mut wrapped = job.clone();
     wrapped.wrap.max_width = width;
@@ -374,18 +374,27 @@ fn text_ui(ui: &mut Ui, job: &LayoutJob, line: f32) {
     // Where each character starts, and the text's end: a row's characters counted to bytes.
     let bytes: Vec<usize> = job.text.char_indices().map(|(at, _)| at).chain(std::iter::once(job.text.len())).collect();
     let (mut start, mut char_end) = (0, 0);
+    let mut rows = Vec::new();
     for (index, row) in galley.rows.iter().enumerate() {
+        char_end += usize::from(row.char_count_including_newline());
+        let end = bytes.get(char_end).copied().unwrap_or(job.text.len());
+        let kept = if index + 1 < galley.rows.len() { job.text[start..end].trim_end().len() } else { end - start };
+        rows.push(start..start + kept);
+        start = end;
+    }
+    rows
+}
+
+/// `job` set on from where the row has got to, each of its [`rows`] a label of its own and a
+/// new row begun at each break.
+fn text_ui(ui: &mut Ui, job: &LayoutJob, line: f32) {
+    for (index, row) in rows(ui, job).into_iter().enumerate() {
         if index > 0 {
             new_row(ui, line);
         }
-        char_end += usize::from(row.char_count_including_newline());
-        let end = bytes.get(char_end).copied().unwrap_or(job.text.len());
-        // A row the text breaks after ends there: its trailing spaces are not set.
-        let kept = if index + 1 < galley.rows.len() { job.text[start..end].trim_end().len() } else { end - start };
-        if kept > 0 {
-            ui.add(egui::Label::new(slice(job, start..start + kept)).extend().selectable(true));
+        if !row.is_empty() {
+            ui.add(egui::Label::new(slice(job, row)).extend().selectable(true));
         }
-        start = end;
     }
 }
 
@@ -411,12 +420,40 @@ fn new_row(ui: &mut Ui, line: f32) {
 /// A piece drawn as a widget in a row `line` tall: a link, maths, or a line break.
 fn widget_ui(ui: &mut Ui, piece: &Inline, setting: Setting, line: f32, cx: &mut Context<'_>) {
     match piece {
-        Inline::Link { text, url, style } => link_ui(ui, text, url, *style, setting, cx),
-        Inline::Math { source, .. } => {
-            math::show(ui, source, setting.size);
+        Inline::Link { text, url, style } => {
+            let job = link_job(ui, text, *style, setting);
+            for (index, row) in rows(ui, &job).into_iter().enumerate() {
+                if index > 0 {
+                    new_row(ui, line);
+                }
+                if !row.is_empty() {
+                    link_ui(ui, &text[row], url, *style, setting, cx);
+                }
+            }
         }
+        Inline::Math { source, .. } => maths_ui(ui, source, setting, cx),
         _ => new_row(ui, line),
     }
+}
+
+/// The text of a link as it is set, for measuring and breaking it.
+fn link_job(ui: &Ui, text: &str, style: Style, setting: Setting) -> LayoutJob {
+    let rich = styled(RichText::new(text).size(setting.size), style, setting);
+    let job = egui::WidgetText::from(rich).into_layout_job(ui.style(), egui::FontSelection::Default, ui.text_valign());
+    std::sync::Arc::unwrap_or_clone(job)
+}
+
+/// Inline maths: in the row, or, wider than a whole row, on a row of its own scrolled sideways
+/// as a code block is.
+fn maths_ui(ui: &mut Ui, source: &str, setting: Setting, cx: &mut Context<'_>) {
+    let width = ui.available_width();
+    if math::size(ui, source, setting.size).x <= width {
+        math::show(ui, source, setting.size);
+        return;
+    }
+    egui::ScrollArea::horizontal().id_salt(cx.next_id()).max_width(width).show(ui, |ui| {
+        math::show(ui, source, setting.size);
+    });
 }
 
 /// `rich` set as `style` and `setting` say.

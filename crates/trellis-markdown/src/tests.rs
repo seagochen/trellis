@@ -1,7 +1,7 @@
 //! Reading and drawing Markdown: the blocks read, every theme, links and their clicks, a
 //! disabled document, the host's hooks and the sizes taken from the look.
 
-use egui::Pos2;
+use egui::{Pos2, Rect};
 use pulldown_cmark::HeadingLevel;
 use trellis_egui::look::{BODY_SIZE, HEADLINE_SIZE, MARKDOWN_CODE_MARGIN, SECTION_SIZE, TITLE_SIZE, Theme};
 use trellis_egui::testing::{click, frame_ctx, in_theme, themed};
@@ -325,5 +325,39 @@ fn inline_links_and_maths_sit_on_the_text_s_baseline() {
                 assert!((at - text).abs() <= 0.5, "{theme:?}: {piece:?} at {at}, the text at {text}: {found:?}");
             }
         }
+    }
+}
+
+/// In a column narrower than a long link or formula, nothing is painted past the column: the
+/// link breaks onto rows of its own text, still one baseline with the text on each row, and a
+/// formula too wide for any row scrolls sideways within the column, in every theme.
+#[test]
+fn a_link_or_a_formula_wider_than_the_column_stays_within_it() {
+    let url = "https://example.com/a/very/long/path/that/never/fits/a/narrow/panel";
+    let source = format!(
+        "See [{url}]({url}) then [a link whose words are too many for one row](https://example.com) and \
+         $a_1+a_2+a_3+a_4+a_5+a_6+a_7+a_8+a_9+a_{{10}}+a_{{11}}+a_{{12}}+a_{{13}}$ end."
+    );
+    for theme in Theme::ALL {
+        let column = std::cell::Cell::new(Rect::NOTHING);
+        let output = frame_ctx(&in_theme(theme), Vec::new(), |ui| {
+            ui.set_max_width(160.0);
+            column.set(ui.max_rect());
+            Markdown::new(&source).show(ui, &mut Recorder::default());
+        });
+        let column = column.get();
+        for clipped in &output.shapes {
+            let drawn = clipped.shape.visual_bounding_rect().intersect(clipped.clip_rect);
+            if drawn.is_positive() {
+                assert!(
+                    drawn.left() >= column.left() - 0.5 && drawn.right() <= column.right() + 0.5,
+                    "{theme:?}: {drawn:?} past the column {column:?}"
+                );
+            }
+        }
+        let found = baselines(&output.shapes);
+        assert!(found.iter().filter(|(row, _)| url.contains(row.trim())).count() > 1, "the address breaks: {found:?}");
+        let row_of_then = baseline_of(&found, "then");
+        assert!(found.iter().any(|(row, y)| row.contains("a link") && (y - row_of_then).abs() <= 0.5), "{found:?}");
     }
 }

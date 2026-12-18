@@ -434,10 +434,10 @@ fn boxed(ui: &Ui, source: &str, size: f32, colour: Color32) -> (Laid, f32, f32) 
     (laid, above, below)
 }
 
-/// How tall [`show`] draws math `source` at `size` points.
-pub(crate) fn height(ui: &Ui, source: &str, size: f32) -> f32 {
-    let (_, above, below) = boxed(ui, source, size, trellis_egui::look::Palette::of(ui).text);
-    above + below
+/// How wide and tall [`show`] draws math `source` at `size` points.
+pub(crate) fn size(ui: &Ui, source: &str, size: f32) -> Vec2 {
+    let (laid, above, below) = boxed(ui, source, size, trellis_egui::look::Palette::of(ui).text);
+    egui::vec2(laid.width.max(1.0), above + below)
 }
 
 /// Math `source` as a widget at `size` points, in the look's text colour. Its box is at least
