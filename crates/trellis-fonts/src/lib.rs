@@ -335,8 +335,8 @@ mod tests {
         Choice { language, named: None, general: GENERAL, system_text: true, files: &NoFiles }
     }
 
-    /// No files at all: what is tried, not what is found
-    /// (`tests/fonts.rs` draws with this computer's).
+    /// No files at all: what is tried, not what is found (the tests that find fonts give
+    /// stand-in files, egui's own fonts, so they run whatever fonts a computer has).
     struct NoFiles;
 
     impl FontFiles for NoFiles {
