@@ -5,8 +5,9 @@
 use egui::{Pos2, Rect};
 use trellis_egui::data::TableState;
 
+use crate::scale::{share_of, value_at};
 use crate::scene::{Axis, Scene};
-use crate::ticks::{Ticks, nice_ticks, ticks_within};
+use crate::ticks::{Ticks, ends, nice_ticks, ticks_within};
 
 /// A range of an axis in the data's units, low to high.
 pub(crate) type Range = (f64, f64);
@@ -95,19 +96,24 @@ pub(crate) struct Scale {
     pub to: f32,
 }
 
+/// How far past its ends, in its own lengths, a scale places a value: a value further off
+/// the plot is held there, so no screen position overflows `f32` and a line to it still
+/// leaves the plot towards it.
+const PLACE_REACH: f64 = 1_000.0;
+
 impl Scale {
-    /// Where `value` is on the screen.
+    /// Where `value` is on the screen ([`share_of`]), held within [`PLACE_REACH`] of the
+    /// plot; `NaN` stays `NaN`.
     pub fn place(&self, value: f64) -> f32 {
-        let span = self.high - self.low;
-        let share = if span != 0.0 { (value - self.low) / span } else { 0.5 };
-        self.from + (self.to - self.from) * share as f32
+        let share = if self.high != self.low { share_of(value, (self.low, self.high)) } else { 0.5 };
+        self.from + (self.to - self.from) * share.clamp(-PLACE_REACH, 1.0 + PLACE_REACH) as f32
     }
 
-    /// The value at screen position `at`.
+    /// The value at screen position `at` ([`value_at`]).
     pub fn value(&self, at: f32) -> f64 {
         let span = f64::from(self.to - self.from);
         let share = if span != 0.0 { f64::from(at - self.from) / span } else { 0.5 };
-        self.low + (self.high - self.low) * share
+        value_at((self.low, self.high), share)
     }
 
     /// How many screen points one unit of the data takes (its magnitude).
@@ -146,11 +152,12 @@ pub(crate) struct AxisView {
 }
 
 impl AxisView {
-    /// The view of `axis` with about `target` ticks, through `window` when zoomed.
+    /// The view of `axis` with about `target` ticks, through `window` when zoomed (kept to
+    /// finite, ordered ends, however far it was zoomed out or panned: [`ends`]).
     pub fn of(axis: &Axis, window: Option<Range>, target: usize) -> AxisView {
         match axis {
             Axis::Categorical(levels) => AxisView { range: (-0.5, levels.len() as f64 - 0.5), ticks: None },
-            Axis::Continuous { low, high } => match window {
+            Axis::Continuous { low, high } => match window.map(|(low, high)| ends(low, high)) {
                 Some((low, high)) => AxisView { range: (low, high), ticks: Some(ticks_within(low, high, target)) },
                 None => {
                     let ticks = nice_ticks(*low, *high, target);

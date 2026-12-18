@@ -16,6 +16,9 @@
 //!   hundredth of the values' span a press, a tenth with Ctrl (Cmd on macOS); Home resets.
 //!   The arrows stay with the picker while it has focus; Tab moves on.
 //!
+//! Values as far apart as the finite numbers go (`-f64::MAX` to `f64::MAX`, whose width
+//! overflows) still give a finite range at every drag and key.
+//!
 //! The axis is the histogram's least to greatest value (a single value is given a unit around
 //! it), kept still while a drag lasts. For AccessKit the picker is a slider named
 //! "Display range" (or the label given), its value the range's two numbers, its description
@@ -47,10 +50,10 @@ use trellis_egui::look::chart::{
 };
 use trellis_egui::look::{self, LABEL_SIZE, Palette, RADIUS_SMALL, SPACE_XS};
 
-use self::drag::{Grab, Held, axis_of, dragged, grab_at, widened};
+use self::drag::{Grab, Held, axis_of, dragged, grab_at, share_of_span, widened};
 use crate::colormap::{Colormap, Shading};
 use crate::paint::gradient;
-use crate::scale::ValueHistogram;
+use crate::scale::{ValueHistogram, value_at};
 use crate::view::Scale;
 use crate::words::{number, word, word_with};
 
@@ -296,7 +299,7 @@ fn keys(ui: &Ui, response: &Response, axis: (f64, f64), range: &mut (f64, f64), 
         pressed
     });
     for (key, modifiers) in pressed {
-        let step = (axis.1 - axis.0) * if modifiers.command { KEY_STEP_LARGE } else { KEY_STEP };
+        let step = share_of_span(axis, if modifiers.command { KEY_STEP_LARGE } else { KEY_STEP });
         *range = match (key, modifiers.shift) {
             (Key::Home, _) => {
                 done.reset = true;
@@ -325,11 +328,13 @@ fn paint(
     let bars = geometry.bars;
     painter.rect_filled(bars, RADIUS_SMALL, colours.plot);
     let peak = histogram.counts.iter().map(|count| (*count as f64).ln_1p()).fold(0.0, f64::max).max(f64::MIN_POSITIVE);
-    let width = (histogram.max - histogram.min) / histogram.counts.len() as f64;
+    let bins = histogram.counts.len() as f64;
+    // A bin's edge as a share of the values' span: their width may overflow.
+    let edge = |index: usize| geometry.axis.place(value_at((histogram.min, histogram.max), index as f64 / bins));
     for (index, count) in histogram.counts.iter().enumerate().filter(|(_, count)| **count > 0) {
-        let (x0, x1) = if width > 0.0 {
-            let x0 = geometry.axis.place(histogram.min + width * index as f64);
-            (x0, geometry.axis.place(histogram.min + width * (index + 1) as f64).max(x0 + CHART_BIN_MIN_WIDTH))
+        let (x0, x1) = if histogram.max > histogram.min {
+            let x0 = edge(index);
+            (x0, edge(index + 1).max(x0 + CHART_BIN_MIN_WIDTH))
         } else {
             // One value: a bar a grab wide at it.
             let at = geometry.axis.place(histogram.min);

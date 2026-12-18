@@ -42,6 +42,20 @@ pub(crate) struct Scene {
 }
 
 impl Scene {
+    /// The scene with finite numbers only: its marks pruned ([`Mark::finite`]), a crosshair's
+    /// tracks too. The one rule that keeps statistics gone wrong (a density over values a ulp
+    /// apart, a mean past the largest `f64`) off the screen: every scene built passes it
+    /// ([`crate::kinds`]), so the painter and the crosshair only see finite numbers.
+    pub fn finite(mut self) -> Scene {
+        self.marks = std::mem::take(&mut self.marks).into_iter().filter_map(Mark::finite).collect();
+        if let Hover::Crosshair(tracks) = &mut self.hover {
+            for track in tracks {
+                track.points.retain(|at| all_finite(at));
+            }
+        }
+        self
+    }
+
     /// The hue legend's heading.
     pub fn hue_title(&self) -> Option<String> {
         self.hue_column.clone()
@@ -117,6 +131,21 @@ pub(crate) enum Span {
     Slot { centre: f64, width: f64 },
 }
 
+impl Span {
+    /// Whether its numbers are finite.
+    fn is_finite(&self) -> bool {
+        match *self {
+            Span::Edges(left, right) => all_finite(&[left, right]),
+            Span::Slot { centre, width } => all_finite(&[centre, width]),
+        }
+    }
+}
+
+/// Whether every one of `values` is finite.
+fn all_finite(values: &[f64]) -> bool {
+    values.iter().all(|value| value.is_finite())
+}
+
 /// A mark, in the data's units.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Mark {
@@ -139,6 +168,47 @@ pub(crate) enum Mark {
 }
 
 impl Mark {
+    /// The mark with finite numbers only, or none: a line's, an area's or a violin's points
+    /// with a `NaN` or an infinity are left out (the rest still drawn, none left: no mark),
+    /// any other mark with one is left out whole. A cell keeps a `NaN` value: it is drawn in
+    /// the invalid colour.
+    fn finite(self) -> Option<Mark> {
+        let kept = match self {
+            Mark::Path { tag, points, steps } => {
+                Mark::Path { tag, points: points.into_iter().filter(|at| all_finite(at)).collect(), steps }
+            }
+            Mark::Area { tag, x, low, high } => {
+                let rows = x.into_iter().zip(low).zip(high).filter(|((x, low), high)| all_finite(&[*x, *low, *high]));
+                let ((x, low), high) = rows.unzip();
+                Mark::Area { tag, x, low, high }
+            }
+            Mark::Violin { tag, centre, width, support, half, inner } => {
+                let rows = support.into_iter().zip(half).filter(|(at, half)| all_finite(&[*at, *half]));
+                let (support, half) = rows.unzip();
+                Mark::Violin { tag, centre, width, support, half, inner }
+            }
+            mark => mark,
+        };
+        kept.is_finite().then_some(kept)
+    }
+
+    /// Whether every number it is drawn from is finite (a line, an area or a violin already
+    /// pruned: whether any point is left).
+    fn is_finite(&self) -> bool {
+        match self {
+            Mark::Point { at, size, .. } => all_finite(at) && size.is_finite(),
+            Mark::Path { points, .. } => !points.is_empty(),
+            Mark::Area { x, .. } => !x.is_empty(),
+            Mark::Bar { span, base, tip, .. } => span.is_finite() && all_finite(&[*base, *tip]),
+            Mark::ErrorBar { x, low, high } => all_finite(&[*x, *low, *high]),
+            Mark::Box { centre, width, stats, .. } => all_finite(&[*centre, *width]) && stats.is_finite(),
+            Mark::Violin { centre, width, support, inner, .. } => {
+                all_finite(&[*centre, *width]) && !support.is_empty() && inner.is_finite()
+            }
+            Mark::Cell { .. } => true,
+        }
+    }
+
     /// The series it belongs to; `None` for marks of every series (error bars, cells).
     pub fn tag(&self) -> Option<Tag> {
         match self {

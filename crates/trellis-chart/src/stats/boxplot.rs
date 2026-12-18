@@ -27,6 +27,16 @@ pub struct BoxStats {
     pub n: usize,
 }
 
+impl BoxStats {
+    /// Whether every number of it is finite.
+    pub(crate) fn is_finite(&self) -> bool {
+        [self.q1, self.median, self.q3, self.whisker_low, self.whisker_high]
+            .iter()
+            .chain(&self.outliers)
+            .all(|value| value.is_finite())
+    }
+}
+
 /// The box summary of the finite `values`, whiskers reaching [`WHISKER_REACH`] IQRs.
 pub fn box_stats(values: &[f64]) -> Result<BoxStats, StatError> {
     box_stats_with(values, WHISKER_REACH)

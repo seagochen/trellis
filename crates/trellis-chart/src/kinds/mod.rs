@@ -42,7 +42,8 @@ pub(crate) fn build_with(frame: &Frame, spec: &Spec, stats: Stats<'_>) -> Result
         Kind::Box | Kind::Violin => boxplot::build(frame, spec, stats)?,
         Kind::Heatmap => heatmap::build(frame, spec)?,
         Kind::Reg => reg::build(frame, spec)?,
-    };
+    }
+    .finite();
     if scene.marks.is_empty() {
         return Err(ChartError::NoData);
     }

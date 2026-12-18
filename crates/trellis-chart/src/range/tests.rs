@@ -291,3 +291,84 @@ fn a_focused_picker_has_one_ring_in_every_theme() {
         assert_eq!(rings, 1, "{theme:?}");
     }
 }
+
+/// A picker between two buttons over `values`, its range starting at `start`, focused.
+fn between_buttons(histogram: &ValueHistogram, start: (f64, f64)) -> Harness<'_, (f64, f64)> {
+    let mut harness = Harness::builder().with_size(Vec2::new(420.0, 240.0)).with_step_dt(1.0 / 60.0).build_ui_state(
+        move |ui, range: &mut (f64, f64)| {
+            let _ = ui.button("Before");
+            let _ = RangePicker::new(histogram).show(ui, "range", range);
+            let _ = ui.button("After");
+        },
+        start,
+    );
+    Theme { look: Look::STANDARD, dark: false }.install(&harness.ctx);
+    harness.run_steps(3);
+    harness.get_by_label("Display range").focus();
+    // A frame to take the focus, one to keep the keys it holds.
+    harness.run_steps(2);
+    harness
+}
+
+fn press_on(harness: &mut Harness<'_, (f64, f64)>, key: egui::Key, modifiers: Modifiers) {
+    harness.event(Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers });
+    harness.event(Event::Key { key, physical_key: None, pressed: false, repeat: false, modifiers });
+    harness.run_steps(2);
+}
+
+/// Over values as far apart as the finite numbers go, every key and drag leaves a finite,
+/// ordered range inside the values, and the picker paints no NaN.
+#[test]
+fn a_span_past_the_largest_f64_keeps_a_finite_range() {
+    let huge = [
+        vec![-f64::MAX, f64::MAX],
+        vec![-f64::MAX, 0.0, f64::MAX / 2.0],
+        vec![f64::MIN_POSITIVE, f64::MAX],
+        vec![-5e-324, 5e-324],
+    ];
+    let keys = [
+        (egui::Key::ArrowRight, Modifiers::NONE),
+        (egui::Key::ArrowLeft, Modifiers::COMMAND),
+        (egui::Key::ArrowRight, Modifiers::SHIFT),
+        (egui::Key::ArrowLeft, Modifiers::SHIFT),
+        (egui::Key::ArrowLeft, Modifiers::SHIFT | Modifiers::COMMAND),
+    ];
+    for values in huge {
+        let histogram = ValueHistogram::of(&values);
+        let (least, most) = (histogram.min, histogram.max);
+        for start in [(least, most), (0.0, 1.0), (f64::NAN, f64::INFINITY)] {
+            let mut harness = between_buttons(&histogram, start);
+            for (key, modifiers) in keys {
+                press_on(&mut harness, key, modifiers);
+                let (low, high) = *harness.state();
+                assert!(low.is_finite() && high.is_finite() && low <= high, "{values:?} {key:?}: {low}..{high}");
+                assert!(low >= least && high <= most, "{values:?} {key:?}: {low}..{high} past the values");
+            }
+            let rect = harness.get_by_label("Display range").rect();
+            let (from, to) = (rect.center(), rect.center() + Vec2::new(rect.width() / 4.0, 0.0));
+            harness.hover_at(from);
+            harness.step();
+            harness.event(Event::PointerButton {
+                pos: from,
+                button: PointerButton::Primary,
+                pressed: true,
+                modifiers: Modifiers::NONE,
+            });
+            harness.hover_at(to);
+            harness.step();
+            harness.event(Event::PointerButton {
+                pos: to,
+                button: PointerButton::Primary,
+                pressed: false,
+                modifiers: Modifiers::NONE,
+            });
+            harness.run_steps(2);
+            let (low, high) = *harness.state();
+            assert!(low.is_finite() && high.is_finite() && low <= high, "{values:?} dragged: {low}..{high}");
+            let shapes = testing::shapes(&harness.output().shapes);
+            let finite = shapes.iter().all(|shape| crate::tests::positions(shape).iter().all(|at| at.is_finite()));
+            assert!(finite, "{values:?}: a shape at a NaN or infinite position");
+            let _ = harness.ctx.tessellate(harness.output().shapes.clone(), harness.ctx.pixels_per_point());
+        }
+    }
+}

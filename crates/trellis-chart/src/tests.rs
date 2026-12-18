@@ -447,3 +447,89 @@ fn legends_carry_the_plot_s_redundant_code_under_high_contrast() {
         assert_eq!(segments(&boxes, second, false) > 0, high, "{look:?} {dark}: the swatch's edge dashed");
     }
 }
+
+/// The positions a shape is drawn at.
+pub(crate) fn positions(shape: &Shape) -> Vec<Pos2> {
+    match shape {
+        Shape::Circle(circle) => vec![circle.center, Pos2::new(circle.radius, circle.radius)],
+        Shape::LineSegment { points, .. } => points.to_vec(),
+        Shape::Path(path) => path.points.clone(),
+        Shape::Rect(rect) => vec![rect.rect.min, rect.rect.max],
+        Shape::Text(text) => vec![text.pos],
+        Shape::Mesh(mesh) => mesh.vertices.iter().map(|vertex| vertex.pos).collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// No shape painted has a NaN or infinite position, and tessellating them (where epaint
+/// asserts on NaN) passes.
+fn assert_finite_shapes(harness: &Harness<'_, Option<egui::Id>>, case: &str) {
+    for shape in shapes(harness) {
+        let positions = positions(shape);
+        assert!(positions.iter().all(|at| at.is_finite()), "{case}: {shape:?}");
+    }
+    let _ = harness.ctx.tessellate(harness.output().shapes.clone(), harness.ctx.pixels_per_point());
+}
+
+/// Data as far apart as the finite numbers go, values a ulp apart, NaN and the infinities in
+/// every kind of chart: drawn, zoomed in and out and panned, nothing panics and no shape is
+/// NaN or infinite.
+#[test]
+fn extreme_numbers_draw_finite_shapes() {
+    let columns: [(&str, Vec<f64>); 4] = [
+        ("huge", vec![1.2e-46, 7.9e223, -3.1e83, 7.6e299, -1.7e308, 1.7e308, 14.5, 0.0]),
+        (
+            "ulp",
+            vec![
+                -2.637503341224071e-193, -2.6375033412240706e-193, -2.637503341224071e-193, -2.6375033412240706e-193,
+                -2.637503341224071e-193, -2.6375033412240706e-193, -2.637503341224071e-193, -2.6375033412240706e-193,
+            ],
+        ),
+        ("subnormal", vec![-5e-324, -5e-324, 0.0, 5e-324, -5e-324, 0.0, 5e-324, 0.0]),
+        ("broken", vec![f64::NAN, 1.0, f64::INFINITY, 2.0, f64::NEG_INFINITY, 3.0, f64::NAN, 4.0]),
+    ];
+    let kinds: [fn(&Frame) -> Chart<'_>; 6] = [
+        |frame| spec::scatter(frame).x("x").y("y"),
+        |frame| spec::line(frame).x("x").y("y"),
+        |frame| spec::hist(frame).x("x").hist_stat(crate::stats::hist::HistStat::Density),
+        |frame| spec::kde(frame).x("x"),
+        |frame| spec::ecdf(frame).x("x"),
+        |frame| spec::reg(frame).x("x").y("y"),
+    ];
+    for (name, values) in &columns {
+        let frame = Frame::default()
+            .with_numeric("x", values.clone())
+            .and_then(|f| f.with_numeric("y", values.iter().rev().copied().collect::<Vec<f64>>()))
+            .expect("the test frame");
+        for (index, kind) in kinds.iter().enumerate() {
+            let case = format!("{name} kind {index}");
+            let mut harness = harness(|| kind(&frame), Look::STANDARD, false);
+            assert_finite_shapes(&harness, &case);
+            let id = harness.state().expect("the chart was shown, so its id is kept");
+            // A chart left with nothing to draw says so and has no plot to zoom.
+            let Some(centre) = crate::show::plot_rect(&harness.ctx, id).map(|plot| plot.center()) else { continue };
+            for delta in [2400.0, -4800.0, 9600.0] {
+                harness.hover_at(centre);
+                harness.event(Event::MouseWheel {
+                    unit: MouseWheelUnit::Point,
+                    delta: Vec2::new(0.0, delta),
+                    phase: egui::TouchPhase::Move,
+                    modifiers: Modifiers::NONE,
+                });
+                harness.run_steps(30);
+                assert_finite_shapes(&harness, &case);
+            }
+            harness.drag_at(centre);
+            harness.hover_at(centre + Vec2::new(150.0, -90.0));
+            harness.run_steps(2);
+            harness.event(Event::PointerButton {
+                pos: centre + Vec2::new(150.0, -90.0),
+                button: PointerButton::Primary,
+                pressed: false,
+                modifiers: Modifiers::NONE,
+            });
+            harness.run_steps(2);
+            assert_finite_shapes(&harness, &case);
+        }
+    }
+}

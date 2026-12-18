@@ -1,5 +1,9 @@
 //! A range picker's arithmetic, apart from the screen: the axis it draws, which part a pointer
-//! takes, and where a drag or a key leaves the range, always inside the axis.
+//! takes, and where a drag or a key leaves the range, always inside the axis. An axis may run
+//! from `-f64::MAX` to `f64::MAX`, whose width overflows: widths are taken as shares of it
+//! ([`share_of_span`]) or compared, never subtracted whole.
+
+use crate::scale::value_at;
 
 /// The least a range keeps between its ends, of the axis' span.
 pub(super) const MIN_GAP: f64 = 1e-3;
@@ -78,40 +82,51 @@ pub(super) fn grab_at(x: f32, (left, right): (f32, f32), grab: f32) -> Grab {
 /// the domain's ends with the width kept (a range wider than the domain is the domain). A
 /// start outside the domain comes back inside it at once.
 pub(super) fn dragged(start: (f64, f64), grab: Grab, moved: f64, domain: (f64, f64)) -> (f64, f64) {
-    let span = domain.1 - domain.0;
-    let gap = span * MIN_GAP;
+    let gap = share_of_span(domain, MIN_GAP);
     // `max`/`min`, not `clamp`: they cannot panic, whatever the numbers.
     let inside = |value: f64| value.max(domain.0).min(domain.1);
     let (low, high) = (inside(start.0), inside(start.1));
     match grab {
+        // The domain's end last: where the gap rounds away, the range still ends inside.
         Grab::Low => {
             let high = high.max(domain.0 + gap);
-            ((start.0 + moved).max(domain.0).min(high - gap), high)
+            ((start.0 + moved).min(high - gap).max(domain.0), high)
         }
         Grab::High => {
             let low = low.min(domain.1 - gap);
-            (low, (start.1 + moved).min(domain.1).max(low + gap))
+            (low, (start.1 + moved).max(low + gap).min(domain.1))
         }
         Grab::Both => {
-            let width = (start.1 - start.0).max(gap).min(span);
-            let low = (start.0 + moved).max(domain.0).min(domain.1 - width);
-            (low, low + width)
+            // Compared, not subtracted: the domain's width may overflow, the range's too.
+            let width = (start.1 - start.0).max(gap);
+            if width >= domain.1 - domain.0 {
+                return domain;
+            }
+            let low = (start.0 + moved).min(domain.1 - width).max(domain.0);
+            (low, (low + width).min(domain.1))
         }
     }
+}
+
+/// `share` of the width of `domain`, worked out without overflow ([`value_at`]): a key's
+/// step, the least gap.
+pub(super) fn share_of_span(domain: (f64, f64), share: f64) -> f64 {
+    value_at(domain, share) - domain.0
 }
 
 /// The range `start` widened by `by` at each end (narrowed when negative) about its middle,
 /// kept inside `domain` and no narrower than the least gap: an end that meets the domain's
 /// end stops there while the other still moves.
 pub(super) fn widened(start: (f64, f64), by: f64, domain: (f64, f64)) -> (f64, f64) {
-    let gap = (domain.1 - domain.0) * MIN_GAP;
+    let gap = share_of_span(domain, MIN_GAP);
     let inside = |value: f64| value.max(domain.0).min(domain.1);
     let (low, high) = (inside(start.0), inside(start.1));
     let (low, high) = ((low - by).max(domain.0), (high + by).min(domain.1));
     if high - low >= gap {
         return (low, high);
     }
-    let middle = (low + high) / 2.0;
+    // Halves first: the sum of two ends near `f64::MAX` overflows.
+    let middle = low / 2.0 + high / 2.0;
     let low = (middle - gap / 2.0).max(domain.0).min(domain.1 - gap);
     (low, low + gap)
 }
@@ -236,5 +251,39 @@ mod tests {
         let (low, high) = widened((1000.0, 1010.0), -100.0, TWELVE_BIT);
         assert!((high - low - 4095.0 * MIN_GAP).abs() < 1e-9 && (low + high - 2010.0).abs() < 1e-9, "{low}..{high}");
         assert_eq!(widened((-500.0, 9000.0), 0.0, TWELVE_BIT), TWELVE_BIT, "brought inside");
+    }
+
+    /// A domain as wide as the finite numbers, whose width overflows `f64`: every grab, move
+    /// and widening leaves a finite range inside it, its ends apart.
+    #[test]
+    fn a_domain_wider_than_the_largest_f64_keeps_finite_ranges() {
+        let domains =
+            [(-f64::MAX, f64::MAX), (-f64::MAX, f64::MAX / 2.0), (f64::MIN_POSITIVE, f64::MAX), (-5e-324, 5e-324)];
+        let starts = [(-f64::MAX, f64::MAX), (0.0, 1.0), (f64::NAN, f64::INFINITY), (f64::MAX, -f64::MAX)];
+        let moves = [0.0, 1.0, -f64::MAX, f64::MAX, f64::INFINITY, f64::NAN];
+        for domain in domains {
+            for start in starts {
+                for moved in moves {
+                    for grab in [Grab::Low, Grab::High, Grab::Both] {
+                        let (low, high) = dragged(start, grab, moved, domain);
+                        assert!(
+                            low.is_finite() && high.is_finite(),
+                            "{domain:?} {start:?} {grab:?} {moved}: {low}..{high}"
+                        );
+                        assert!(
+                            domain.0 <= low && low <= high && high <= domain.1,
+                            "{domain:?} {start:?} {grab:?} {moved}: {low}..{high}"
+                        );
+                    }
+                    let (low, high) = widened(start, moved, domain);
+                    assert!(low.is_finite() && high.is_finite(), "{domain:?} {start:?} widened {moved}: {low}..{high}");
+                    assert!(domain.0 <= low && low <= high && high <= domain.1, "{domain:?} {start:?} widened {moved}");
+                }
+            }
+        }
+        let whole = (-f64::MAX, f64::MAX);
+        let (low, high) = dragged((0.0, 1e306), Grab::Both, f64::MAX, whole);
+        assert!(((high - low) / 1e306 - 1.0).abs() < 1e-9 && high <= f64::MAX, "{low}..{high}: the width kept");
+        assert_eq!(dragged((-1e306, 1e306), Grab::Both, 0.0, whole), (-1e306, 1e306), "inside, it stays");
     }
 }

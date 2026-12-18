@@ -10,6 +10,7 @@
 use trellis_egui::look::chart::{CHART_MARKER, CHART_MARKER_MAX};
 
 use crate::frame::{Column, Frame};
+use crate::scale::{share_of, value_at};
 use crate::scene::{Entry, SizeKey, Tag};
 use crate::spec::{ChartError, Mapping, Spec};
 use crate::stats::extent;
@@ -104,7 +105,7 @@ impl Sizes {
             Column::Numeric(values) => Sizes::numeric(name, values),
             Column::Categorical(categories) => {
                 let count = categories.levels().len();
-                let diameter = |code: usize| diameter_at(code as f64, (count.max(2) - 1) as f64);
+                let diameter = |code: usize| diameter_at(code as f64 / (count.max(2) - 1) as f64);
                 let rows = categories.codes().iter().map(|code| code.map(diameter)).collect();
                 let steps = categories.levels().iter().enumerate().map(|(code, level)| (level.clone(), diameter(code)));
                 Sizes { rows, key: SizeKey { title: name.to_owned(), steps: steps.take(MAX_LEVELS).collect() } }
@@ -115,12 +116,12 @@ impl Sizes {
     fn numeric(name: &str, values: &[f64]) -> Sizes {
         let range = extent(values);
         let (low, high) = range.unwrap_or((0.0, 0.0));
-        let spread = if high > low { high - low } else { 1.0 };
-        let diameter = |value: f64| diameter_at(value - low, spread);
+        // Shares of the spread, not differences: it may be wider than the largest `f64`.
+        let diameter = |value: f64| diameter_at(if high > low { share_of(value, (low, high)) } else { 0.0 });
         let rows = values.iter().map(|value| value.is_finite().then(|| diameter(*value))).collect();
         let steps = match range {
             Some(_) => (0..SIZE_STEPS)
-                .map(|step| low + (high - low) * step as f64 / (SIZE_STEPS - 1) as f64)
+                .map(|step| value_at((low, high), step as f64 / (SIZE_STEPS - 1) as f64))
                 .map(|value| (number(value), diameter(value)))
                 .collect(),
             None => Vec::new(),
@@ -134,9 +135,10 @@ impl Sizes {
     }
 }
 
-/// The diameter `along` of `spread` from the least marker to the greatest.
-fn diameter_at(along: f64, spread: f64) -> f32 {
-    let share = if spread > 0.0 { (along / spread).clamp(0.0, 1.0) as f32 } else { 0.0 };
+/// The diameter at `share` (0 to 1, held there) of the way from the least marker to the
+/// greatest; the least for a NaN share.
+fn diameter_at(share: f64) -> f32 {
+    let share = if share.is_nan() { 0.0 } else { share.clamp(0.0, 1.0) as f32 };
     CHART_MARKER + (CHART_MARKER_MAX - CHART_MARKER) * share
 }
 

@@ -126,7 +126,29 @@ pub fn position(value: f64, (low, high): (f64, f64)) -> f64 {
     if !low.is_finite() || !high.is_finite() || high <= low {
         return 0.0;
     }
-    (value - low) / (high - low)
+    share_of(value, (low, high))
+}
+
+/// How far `value` is from `low` towards `high`, in the range's widths: 0 at `low`, 1 at
+/// `high`. A range wider than the largest `f64` (whose width overflows, such as `-MAX` to
+/// `MAX`) is worked out on halves. The one rule of a value's place on a range, on a colour
+/// map or on the screen.
+pub(crate) fn share_of(value: f64, (low, high): (f64, f64)) -> f64 {
+    let width = high - low;
+    if width.is_finite() { (value - low) / width } else { (value / 2.0 - low / 2.0) / (high / 2.0 - low / 2.0) }
+}
+
+/// The value `share` of the way from `low` to `high`, [`share_of`] the other way: on halves
+/// where the range's width overflows, so finite ends give a finite value for a share between
+/// 0 and 1.
+pub(crate) fn value_at((low, high): (f64, f64), share: f64) -> f64 {
+    let width = high - low;
+    if width.is_finite() {
+        low + width * share
+    } else {
+        let half = high / 2.0 - low / 2.0;
+        low + half * share + half * share
+    }
 }
 
 /// How many finite values fall in each of a number of equal bins from their least to their
@@ -264,5 +286,18 @@ mod tests {
         let four = ValueHistogram::with_bins(&[0.0, 0.24, 0.25, 0.5, 0.99, 1.0], 4);
         assert_eq!(four.counts, [2, 1, 1, 2]);
         assert_eq!(ValueHistogram::with_bins(&VALUES, 0).counts, [3], "at least one bin");
+    }
+
+    /// A range as wide as the finite numbers, whose width overflows `f64`, still places its
+    /// values and bins them evenly.
+    #[test]
+    fn a_range_wider_than_the_largest_f64_places_its_values() {
+        let whole = (-f64::MAX, f64::MAX);
+        assert_eq!(position(0.0, whole), 0.5);
+        assert_eq!(position(f64::MAX, whole), 1.0);
+        assert_eq!(position(-f64::MAX, whole), 0.0);
+        assert_eq!(place(f64::MAX / 2.0, whole), Place::At(0.75));
+        let histogram = ValueHistogram::with_bins(&[-f64::MAX, -1.0, 0.0, 1.0, f64::MAX], 4);
+        assert_eq!(histogram.counts, [1, 0, 3, 1], "binned by place, not all in the first bin");
     }
 }
