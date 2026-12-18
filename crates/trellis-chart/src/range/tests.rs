@@ -310,6 +310,21 @@ fn between_buttons(histogram: &ValueHistogram, start: (f64, f64)) -> Harness<'_,
     harness
 }
 
+/// The four arrows stay with a focused picker, as its documentation says: Up and Down move
+/// neither the focus nor the range.
+#[test]
+fn the_arrows_stay_with_the_picker() {
+    let histogram = ValueHistogram::of(&values());
+    let mut harness = between_buttons(&histogram, (200.0, 600.0));
+    for key in [egui::Key::ArrowDown, egui::Key::ArrowUp, egui::Key::ArrowDown] {
+        press_on(&mut harness, key, Modifiers::NONE);
+        assert!(harness.get_by_label("Display range").accesskit_node().is_focused(), "{key:?} moved the focus");
+        assert_eq!(*harness.state(), (200.0, 600.0), "{key:?} moved the range");
+    }
+    press_on(&mut harness, egui::Key::Tab, Modifiers::NONE);
+    assert!(!harness.get_by_label("Display range").accesskit_node().is_focused(), "Tab moves on");
+}
+
 fn press_on(harness: &mut Harness<'_, (f64, f64)>, key: egui::Key, modifiers: Modifiers) {
     harness.event(Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers });
     harness.event(Event::Key { key, physical_key: None, pressed: false, repeat: false, modifiers });

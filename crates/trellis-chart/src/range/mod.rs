@@ -14,7 +14,8 @@
 //! - **Keyboard** (once focused, by a click or Tab): Left and Right move the range (the
 //!   level), with Shift they narrow and widen it about its middle (the window), each a
 //!   hundredth of the values' span a press, a tenth with Ctrl (Cmd on macOS); Home resets.
-//!   The arrows stay with the picker while it has focus; Tab moves on.
+//!   The four arrows stay with the picker while it has focus (Up and Down do nothing, rather
+//!   than move the focus as they would elsewhere); Tab moves on.
 //!
 //! Values as far apart as the finite numbers go (`-f64::MAX` to `f64::MAX`, whose width
 //! overflows) still give a finite range at every drag and key.
@@ -281,9 +282,9 @@ fn pointer(
 
 /// The keys' part, while focused: Left and Right move the range, with Shift narrow and widen
 /// it, with Ctrl (Cmd) in larger steps; Home resets. The keys are taken from the frame's input,
-/// and the arrows kept from moving the focus.
+/// and the four arrows kept from moving the focus.
 fn keys(ui: &Ui, response: &Response, axis: (f64, f64), range: &mut (f64, f64), reset: (f64, f64), done: &mut Done) {
-    let keep = egui::EventFilter { horizontal_arrows: true, ..Default::default() };
+    let keep = egui::EventFilter { horizontal_arrows: true, vertical_arrows: true, ..Default::default() };
     ui.memory_mut(|memory| memory.set_focus_lock_filter(response.id, keep));
     let pressed: Vec<(Key, Modifiers)> = ui.input_mut(|input| {
         let mut pressed = Vec::new();
