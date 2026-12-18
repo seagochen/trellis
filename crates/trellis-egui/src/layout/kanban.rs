@@ -96,7 +96,9 @@ fn column_cards<T>(
 
 /// A board's card around `contents`, its text taking no pointer so a click or drag anywhere
 /// on it reaches the card (its buttons stay on top). `draggable`, it carries `payload` to
-/// another column; then its response, for the page's own extras (a context menu).
+/// another column; then its response, for the page's own extras (a context menu). The payload
+/// names the card itself (the item, or its id), not its place in a column: the program's
+/// columns may change while it is dragged.
 pub fn kanban_card<T: Clone + Send + Sync + 'static>(
     ui: &mut Ui,
     payload: &T,
