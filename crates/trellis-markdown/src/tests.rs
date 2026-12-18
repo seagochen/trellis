@@ -276,3 +276,54 @@ fn flowchart_links_take_the_look_s_width_and_thicken_under_high_contrast() {
         }
     }
 }
+
+/// Where each run of text `shapes` paint sits: its text and its baseline, one entry a row.
+fn baselines(shapes: &[egui::epaint::ClippedShape]) -> Vec<(String, f32)> {
+    let mut found = Vec::new();
+    for shape in trellis_egui::testing::shapes(shapes) {
+        let egui::Shape::Text(text) = shape else { continue };
+        for row in &text.galley.rows {
+            if let Some(glyph) = row.glyphs.first() {
+                found.push((row.text(), text.pos.y + row.pos.y + glyph.pos.y));
+            }
+        }
+    }
+    found
+}
+
+/// The baseline of the first painted row whose text starts with `text`.
+fn baseline_of(found: &[(String, f32)], text: &str) -> f32 {
+    found
+        .iter()
+        .find(|(row, _)| row.trim_start().starts_with(text))
+        .map(|(_, y)| *y)
+        .unwrap_or_else(|| panic!("{text:?} in {found:?}"))
+}
+
+/// Body text, bold and code, a link and formulas (scripts, a fraction taller than the line) set
+/// in a run share one baseline in every theme: on one line, and on a later row of a run that
+/// wraps.
+#[test]
+fn inline_links_and_maths_sit_on_the_text_s_baseline() {
+    let line = "Body **bold** `code`, a [link](https://example.com) and $e^{i\\pi}+1=0$ then $x$ or $y_i$ \
+                and $\\frac{a}{b}$ end.";
+    let wrapped = "Body text that goes on and on so that it wraps over the line, and then some more words \
+                   here, then a [link](https://example.com) and $e^{i\\pi}$ and $x$ end.";
+    for theme in Theme::ALL {
+        for (source, width, first, pieces) in [
+            (line, 900.0, "Body", &["link", "e", "x", "y", "then", "end."][..]),
+            (wrapped, 300.0, "then a", &["link", "e", "x", "end."][..]),
+        ] {
+            let output = frame_ctx(&in_theme(theme), Vec::new(), |ui| {
+                ui.set_max_width(width);
+                Markdown::new(source).show(ui, &mut Recorder::default());
+            });
+            let found = baselines(&output.shapes);
+            let text = baseline_of(&found, first);
+            for piece in pieces {
+                let at = baseline_of(&found, piece);
+                assert!((at - text).abs() <= 0.5, "{theme:?}: {piece:?} at {at}, the text at {text}: {found:?}");
+            }
+        }
+    }
+}

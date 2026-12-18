@@ -252,13 +252,9 @@ impl Laid {
     }
 }
 
-// How math is set, after TeX: shares of a run's height, sizes in ems (shares of the size the
-// part is set at) and small offsets in points.
+// How math is set, after TeX: sizes in ems (shares of the size the part is set at) and small
+// offsets in points.
 
-/// The share of a run's height above the baseline.
-const ASCENT: f32 = 0.78;
-/// The share of a run's height below the baseline.
-const DESCENT: f32 = 0.22;
 /// A script's size, as a share of its base's.
 const SCRIPT_SCALE: f32 = 0.7;
 /// How far a superscript's baseline rises, in ems.
@@ -316,11 +312,13 @@ fn lay_text(ui: &Ui, text: &str, upright: bool, size: f32, colour: Color32) -> L
     }
     let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
     let height = galley.size().y;
+    // The font's own baseline: where its first glyph sits in its one row.
+    let baseline = galley.rows.first().and_then(|row| row.glyphs.first()).map_or(height, |glyph| glyph.pos.y);
     Laid {
         width: galley.size().x,
-        up: height * ASCENT,
-        down: height * DESCENT,
-        marks: vec![Mark::Text(egui::vec2(0.0, -height * ASCENT), galley)],
+        up: baseline,
+        down: height - baseline,
+        marks: vec![Mark::Text(egui::vec2(0.0, -baseline), galley)],
     }
 }
 
@@ -418,13 +416,38 @@ fn lay_accent(ui: &Ui, base: &Node, accent: char, size: f32, colour: Color32) ->
     }
 }
 
-/// Math `source` as a widget at `size` points, in the look's text colour.
+/// How far the box of `laid` reaches above and below its baseline: at least as far as a line
+/// of text (`line`) does, and further on one side so the box's middle sits as far above the
+/// baseline as the line's middle does. Centred in a row as text is, it then shares the
+/// text's baseline however tall it is.
+fn extent(laid: &Laid, line: &Laid) -> (f32, f32) {
+    let skew = line.up - line.down;
+    let (above, below) = (laid.up.max(line.up), laid.down.max(line.down));
+    if above - below < skew { (below + skew, below) } else { (above, above - skew) }
+}
+
+/// Math `source` laid out at `size` points in `colour`, and how far its box reaches above and
+/// below its baseline ([`extent`]).
+fn boxed(ui: &Ui, source: &str, size: f32, colour: Color32) -> (Laid, f32, f32) {
+    let laid = lay(ui, &parse(source), size, colour);
+    let (above, below) = extent(&laid, &lay_text(ui, "x", true, size, colour));
+    (laid, above, below)
+}
+
+/// How tall [`show`] draws math `source` at `size` points.
+pub(crate) fn height(ui: &Ui, source: &str, size: f32) -> f32 {
+    let (_, above, below) = boxed(ui, source, size, trellis_egui::look::Palette::of(ui).text);
+    above + below
+}
+
+/// Math `source` as a widget at `size` points, in the look's text colour. Its box is at least
+/// a line of text tall and its middle sits as far above its baseline as a line's does, so
+/// centred in a row beside text at `size` it shares the text's baseline.
 pub fn show(ui: &mut Ui, source: &str, size: f32) -> egui::Response {
     let colour = trellis_egui::look::Palette::of(ui).text;
-    let laid = lay(ui, &parse(source), size, colour);
-    let (rect, response) =
-        ui.allocate_exact_size(egui::vec2(laid.width.max(1.0), laid.up + laid.down + 2.0), Sense::hover());
-    let origin = Pos2::new(rect.left(), rect.top() + 1.0 + laid.up);
+    let (laid, above, below) = boxed(ui, source, size, colour);
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(laid.width.max(1.0), above + below), Sense::hover());
+    let origin = Pos2::new(rect.left(), rect.top() + above);
     let painter = ui.painter_at(rect.expand(2.0));
     for mark in laid.marks {
         match mark {

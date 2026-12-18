@@ -288,7 +288,7 @@ fn is_widget(piece: &Inline) -> bool {
     matches!(piece, Inline::Link { .. } | Inline::Math { .. })
 }
 
-/// A run of inline pieces: one selectable label when it is all text, else wrapped widgets.
+/// A run of inline pieces: one selectable label when it is all text, else set in rows.
 fn inline_ui(ui: &mut Ui, pieces: &[Inline], setting: Setting, cx: &mut Context<'_>) {
     if pieces.is_empty() {
         return;
@@ -303,36 +303,119 @@ fn inline_ui(ui: &mut Ui, pieces: &[Inline], setting: Setting, cx: &mut Context<
         ui.add(egui::Label::new(job).wrap().selectable(true));
         return;
     }
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing.x = 0.0;
-        let mut pending = LayoutJob::default();
-        for piece in pieces {
-            if is_widget(piece) || matches!(piece, Inline::LineBreak) {
-                flush(ui, &mut pending);
-                widget_ui(ui, piece, setting, cx);
-            } else {
-                append(&mut pending, piece, setting, &palette, strong);
+    let parts = parts(pieces, setting, &palette, strong);
+    let line = parts.iter().map(|part| part_height(ui, part, setting)).fold(0.0, f32::max);
+    let rows = Layout::left_to_right(Align::Center).with_main_wrap(true);
+    ui.allocate_ui_with_layout(egui::vec2(ui.available_size_before_wrap().x, line), rows, |ui| {
+        ui.spacing_mut().item_spacing = egui::Vec2::ZERO;
+        // Each widget one row tall: the run, not the widget, breaks the rows.
+        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+        for part in &parts {
+            match part {
+                Part::Text(job) => text_ui(ui, job, line),
+                Part::Piece(piece) => widget_ui(ui, piece, setting, line, cx),
             }
         }
-        flush(ui, &mut pending);
     });
 }
 
-/// The text gathered so far added as one selectable label, and the gathering emptied.
-fn flush(ui: &mut Ui, pending: &mut LayoutJob) {
-    if !pending.is_empty() {
-        ui.add(egui::Label::new(std::mem::take(pending)).wrap().selectable(true));
+/// A part of a run set in rows: text gathered into one job, or a piece of its own (a link,
+/// maths, a line break).
+///
+/// The rule every part keeps: it is set as boxes one row tall, each centred on a row as tall as
+/// the run's tallest part, so the text, the links and the maths of a run share one baseline
+/// on every row, however the run wraps.
+enum Part<'p> {
+    Text(LayoutJob),
+    Piece(&'p Inline),
+}
+
+/// `pieces` as the parts they are set in: each stretch of text one job.
+fn parts<'p>(pieces: &'p [Inline], setting: Setting, palette: &Palette, strong: Color32) -> Vec<Part<'p>> {
+    let mut parts = Vec::new();
+    for piece in pieces {
+        if is_widget(piece) || matches!(piece, Inline::LineBreak) {
+            parts.push(Part::Piece(piece));
+            continue;
+        }
+        if !matches!(parts.last(), Some(Part::Text(_))) {
+            parts.push(Part::Text(LayoutJob::default()));
+        }
+        if let Some(Part::Text(job)) = parts.last_mut() {
+            append(job, piece, setting, palette, strong);
+        }
+    }
+    parts
+}
+
+/// How tall a row `part` is set in must be to hold it.
+fn part_height(ui: &Ui, part: &Part<'_>, setting: Setting) -> f32 {
+    match part {
+        Part::Text(job) => ui.fonts_mut(|fonts| fonts.layout_job(job.clone())).size().y,
+        Part::Piece(Inline::Link { text, style, .. }) => {
+            let rich = styled(RichText::new(text.as_str()).size(setting.size), *style, setting);
+            egui::WidgetText::from(rich).into_galley(ui, None, f32::INFINITY, egui::FontSelection::Default).size().y
+        }
+        Part::Piece(Inline::Math { source, .. }) => math::height(ui, source, setting.size),
+        Part::Piece(_) => 0.0,
     }
 }
 
-/// A piece drawn as a widget: a link, maths, or a line break in a wrapped row.
-fn widget_ui(ui: &mut Ui, piece: &Inline, setting: Setting, cx: &mut Context<'_>) {
+/// `job` set on from where the row has got to: broken where a label would break it there,
+/// each of its rows a label of its own and a new row begun at each break.
+fn text_ui(ui: &mut Ui, job: &LayoutJob, line: f32) {
+    let width = ui.available_width();
+    let mut wrapped = job.clone();
+    wrapped.wrap.max_width = width;
+    if let Some(first) = wrapped.sections.first_mut() {
+        first.leading_space = width - ui.available_size_before_wrap().x;
+    }
+    let galley = ui.fonts_mut(|fonts| fonts.layout_job(wrapped));
+    // Where each character starts, and the text's end: a row's characters counted to bytes.
+    let bytes: Vec<usize> = job.text.char_indices().map(|(at, _)| at).chain(std::iter::once(job.text.len())).collect();
+    let (mut start, mut char_end) = (0, 0);
+    for (index, row) in galley.rows.iter().enumerate() {
+        if index > 0 {
+            new_row(ui, line);
+        }
+        char_end += usize::from(row.char_count_including_newline());
+        let end = bytes.get(char_end).copied().unwrap_or(job.text.len());
+        // A row the text breaks after ends there: its trailing spaces are not set.
+        let kept = if index + 1 < galley.rows.len() { job.text[start..end].trim_end().len() } else { end - start };
+        if kept > 0 {
+            ui.add(egui::Label::new(slice(job, start..start + kept)).extend().selectable(true));
+        }
+        start = end;
+    }
+}
+
+/// The part of `job` in `range` (bytes of its text), its formats kept.
+fn slice(job: &LayoutJob, range: std::ops::Range<usize>) -> LayoutJob {
+    let mut part = LayoutJob::default();
+    for section in &job.sections {
+        let (start, end) = (usize::from(section.byte_range.start), usize::from(section.byte_range.end));
+        let (from, to) = (start.max(range.start), end.min(range.end));
+        if from < to {
+            part.append(&job.text[from..to], 0.0, section.format.clone());
+        }
+    }
+    part
+}
+
+/// A new row begun, as tall as `line`.
+fn new_row(ui: &mut Ui, line: f32) {
+    ui.end_row();
+    ui.allocate_exact_size(egui::vec2(0.0, line), egui::Sense::hover());
+}
+
+/// A piece drawn as a widget in a row `line` tall: a link, maths, or a line break.
+fn widget_ui(ui: &mut Ui, piece: &Inline, setting: Setting, line: f32, cx: &mut Context<'_>) {
     match piece {
         Inline::Link { text, url, style } => link_ui(ui, text, url, *style, setting, cx),
         Inline::Math { source, .. } => {
             math::show(ui, source, setting.size);
         }
-        _ => ui.end_row(),
+        _ => new_row(ui, line),
     }
 }
 
