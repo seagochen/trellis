@@ -8,6 +8,8 @@ use super::*;
 use crate::look::{ROW_HEIGHT, TABLE_NUMBER_WIDTH};
 use crate::testing::{click, fills, frame_ctx, key, screen, texts, themed};
 
+mod sequences;
+
 #[test]
 fn a_name_matches_its_chars_in_order_and_runs_count_more() {
     assert!(fuzzy_score("main.py", "mp").is_some());
@@ -29,16 +31,32 @@ fn the_arrows_go_round_the_list_and_never_past_it() {
     assert_eq!(moved(4, 0, true, true), 4, "no rows: nothing moves");
 }
 
-/// A model of fixed cells, editable or not, its second row added.
+/// A model of cells, editable or not, its second row added; it counts the cells it was asked
+/// for that it does not have.
 struct Cells {
     cells: Vec<Vec<String>>,
     editable: bool,
+    version: u64,
+    asked_past: std::cell::Cell<usize>,
 }
 
 impl Cells {
     fn of(cells: &[&[&str]]) -> Self {
         let cells = cells.iter().map(|row| row.iter().map(|cell| cell.to_string()).collect()).collect();
-        Self { cells, editable: true }
+        Self { cells, editable: true, version: 0, asked_past: Default::default() }
+    }
+
+    /// `rows` rows of `columns` cells, each saying where it is.
+    fn sized(rows: usize, columns: usize) -> Self {
+        let cells = (0..rows).map(|row| (0..columns).map(|column| format!("r{row}c{column}")).collect()).collect();
+        Self { cells, editable: true, version: 0, asked_past: Default::default() }
+    }
+
+    /// Keep the first `rows` rows and `columns` columns, as a new answer would: a new version.
+    fn shrink(&mut self, rows: usize, columns: usize) {
+        self.cells.truncate(rows);
+        self.cells.iter_mut().for_each(|cells| cells.truncate(columns));
+        self.version += 1;
     }
 }
 
@@ -50,13 +68,17 @@ impl TableModel for Cells {
         self.cells.iter().map(Vec::len).max().unwrap_or(0)
     }
     fn cell(&self, row: usize, column: usize) -> &str {
-        self.cells.get(row).and_then(|cells| cells.get(column)).map_or("", String::as_str)
+        let cell = self.cells.get(row).and_then(|cells| cells.get(column));
+        if cell.is_none() {
+            self.asked_past.set(self.asked_past.get() + 1);
+        }
+        cell.map_or("", String::as_str)
     }
     fn title(&self, column: usize) -> String {
         format!("c{column}")
     }
     fn version(&self) -> u64 {
-        0
+        self.version
     }
     fn editable(&self) -> bool {
         self.editable
@@ -307,4 +329,55 @@ fn an_added_row_is_signed_under_high_contrast() {
         let signed = said.iter().any(|text| text == "+ 2");
         assert_eq!(signed, theme.palette().is_high_contrast(), "{said:?}");
     }
+}
+
+#[test]
+fn a_selection_past_a_shrunk_model_is_held_within_it() {
+    for pressed in [Key::Enter, Key::F2, Key::ArrowUp, Key::ArrowDown, Key::ArrowRight] {
+        let ctx = themed(false);
+        let mut model = Cells::sized(30, 3);
+        let mut state = TableState::default();
+        table_frame(&ctx, &model, &mut state, Vec::new());
+        state.selected = Some((9, 2));
+        state.sort = Some((2, true));
+        // A new answer of three rows and two columns.
+        model.shrink(3, 2);
+        table_frame(&ctx, &model, &mut state, vec![key(pressed)]);
+        let selected = state.selected.unwrap_or((usize::MAX, usize::MAX));
+        assert!(selected.0 < 3 && selected.1 < 2, "{pressed:?}: {selected:?}");
+        assert_eq!(state.sort, None, "sorted by a column gone");
+        table_frame(&ctx, &model, &mut state, Vec::new());
+        table_frame(&ctx, &model, &mut state, vec![Event::Text("X".into())]);
+        let (actions, _) = table_frame(&ctx, &model, &mut state, vec![key(Key::Enter)]);
+        for TableAction::Edit { row, column, .. } in &actions {
+            assert!(*row < 3 && *column < 2, "{pressed:?}: {actions:?}");
+        }
+        assert_eq!(model.asked_past.get(), 0, "{pressed:?}: cells asked for past the model");
+    }
+    // Nothing left: nothing selected.
+    let ctx = themed(false);
+    let mut model = Cells::sized(5, 2);
+    let mut state = TableState::default();
+    state.selected = Some((4, 1));
+    model.shrink(0, 2);
+    table_frame(&ctx, &model, &mut state, vec![key(Key::Enter)]);
+    assert_eq!((state.selected, state.editing()), (None, false));
+}
+
+#[test]
+fn an_edit_going_on_is_given_up_when_the_model_changes() {
+    let ctx = themed(false);
+    let mut model = Cells::sized(10, 2);
+    let mut state = TableState::default();
+    state.selected = Some((8, 1));
+    table_frame(&ctx, &model, &mut state, vec![key(Key::F2)]);
+    table_frame(&ctx, &model, &mut state, Vec::new());
+    table_frame(&ctx, &model, &mut state, vec![Event::Text("draft".into())]);
+    assert_eq!(state.pending_edit(&model), Some((8, 1, "draft")));
+    // The program changed the model under the edit: row 8 is gone.
+    model.shrink(4, 2);
+    let (actions, _) = table_frame(&ctx, &model, &mut state, vec![key(Key::Enter)]);
+    assert!(actions.is_empty() && !state.editing(), "{actions:?}");
+    assert_eq!(state.pending_edit(&model), None);
+    assert_eq!(model.asked_past.get(), 0);
 }

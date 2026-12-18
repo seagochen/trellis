@@ -9,6 +9,12 @@
 //! it was read, and whether it can be edited at all. While a cell is edited, the column's
 //! other values that begin with what is typed are offered (↑ ↓ to choose, Tab or a click to
 //! take one).
+//!
+//! The model may change between frames (a new answer, rows removed, an edit applied): when
+//! its [`TableModel::version`] changes, an edit going on is given up, as its row may now be
+//! another or gone; and at every frame the selection is held within the model's rows and
+//! columns, or cleared when it has none, and a sort by a column it no longer has is dropped. A program that wants to keep an edit's draft over a
+//! change takes it with [`TableState::pending_edit`] before it changes the model.
 
 use egui::{Align2, FontId, ImageSource, Rect, Sense, Ui, Vec2};
 
@@ -29,7 +35,7 @@ pub trait TableModel {
     /// A column's title.
     fn title(&self, column: usize) -> String;
     /// Changes whenever any cell, row or column does: what the table keeps (its sorted
-    /// order, its column widths) is worked out again then.
+    /// order, its column widths) is worked out again then, and an edit going on is given up.
     fn version(&self) -> u64;
     /// Whether its cells can be edited.
     fn editable(&self) -> bool {
@@ -121,8 +127,11 @@ pub enum TableAction {
 /// memory (a chart's table view keeps it there).
 #[derive(Clone, Default)]
 pub struct TableState {
-    /// The selected cell (row and column in the model).
+    /// The selected cell (row and column in the model): held within the model's rows and
+    /// columns at every frame, none when it has none.
     pub selected: Option<(usize, usize)>,
+    /// The model version last seen: an edit going on began on it.
+    version: Option<u64>,
     /// The cell being edited and its text so far.
     editing: Option<(usize, usize, String)>,
     /// The value offered while editing that ↑ ↓ chose, if any.
@@ -131,7 +140,8 @@ pub struct TableState {
     /// as in a spreadsheet: a few, as the click that began it may still move the cursor in
     /// the field just placed.
     fresh_edit: u8,
-    /// The column sorted by and whether ascending.
+    /// The column sorted by and whether ascending: dropped at a frame whose model has no such
+    /// column.
     pub sort: Option<(usize, bool)>,
     /// The order rows are shown in, and the model version and sort it is for.
     order: Option<Order>,
@@ -157,7 +167,7 @@ impl TableState {
     /// protect it before an operation takes the field's focus.
     pub fn pending_edit(&self, model: &dyn TableModel) -> Option<(usize, usize, &str)> {
         let (row, column, text) = self.editing.as_ref()?;
-        if *row >= model.rows() || *column >= model.columns() || model.row_mark(*row) == RowMark::Removed {
+        if !cell_editable(model, *row, *column) {
             return None;
         }
         (text != model.cell(*row, *column) || model.is_null(*row, *column)).then_some((*row, *column, text))
@@ -177,7 +187,7 @@ impl TableState {
 
     /// Begin editing cell (`row`, `column`) of `model`.
     fn edit(&mut self, model: &dyn TableModel, row: usize, column: usize) {
-        if !model.editable() || model.row_mark(row) == RowMark::Removed {
+        if !model.editable() || !cell_editable(model, row, column) {
             return;
         }
         self.suggestion = None;
@@ -189,6 +199,23 @@ impl TableState {
     /// Row `shown` of the table as the model counts it.
     pub fn model_row(&self, shown: usize) -> usize {
         self.order.as_ref().and_then(|(_, _, order)| order.get(shown).copied()).unwrap_or(shown)
+    }
+
+    /// Keep up with `model` as it is now: an edit begun on another version of it given up,
+    /// the selection held within its rows and columns, a sort by a column it no longer has
+    /// dropped.
+    fn follow(&mut self, model: &dyn TableModel) {
+        let version = model.version();
+        if self.version != Some(version) {
+            self.cancel_edit();
+            self.version = Some(version);
+        }
+        self.sort = self.sort.filter(|(column, _)| *column < model.columns());
+        let last = model.rows().checked_sub(1).zip(model.columns().checked_sub(1));
+        self.selected = self
+            .selected
+            .zip(last)
+            .map(|((row, column), (last_row, last_column))| (row.min(last_row), column.min(last_column)));
     }
 
     /// Work out the order and widths again if the model or sort changed.
@@ -210,6 +237,11 @@ impl TableState {
             self.widths = Some((version, widths));
         }
     }
+}
+
+/// Whether cell (`row`, `column`) is one `model` has, its row not to be removed.
+fn cell_editable(model: &dyn TableModel, row: usize, column: usize) -> bool {
+    row < model.rows() && column < model.columns() && model.row_mark(row) != RowMark::Removed
 }
 
 /// How wide `column` starts: its longest text among its title (with its detail and the key's
@@ -274,6 +306,7 @@ pub fn table_ui(
     key_icon: Option<ImageSource<'_>>,
 ) -> Vec<TableAction> {
     let font = FontId::proportional(BODY_SIZE);
+    state.follow(model);
     state.refresh(model, &font, ui);
     let widths = state.widths.as_ref().map(|(_, widths)| widths.clone()).unwrap_or_default();
     let total_width = TABLE_NUMBER_WIDTH + widths.iter().sum::<f32>();
