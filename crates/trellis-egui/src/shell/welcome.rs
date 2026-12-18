@@ -8,7 +8,7 @@ use egui::{ImageSource, Popup, Rect, Response, RichText, Sense, Ui, Vec2};
 use crate::icons;
 use crate::look::{
     BODY_SIZE, ICON_SIZE, MENU_MAX_WIDTH, MIX_FAINT, Palette, ROW_HEIGHT, SPACE_M, SPACE_S, SPACE_XL, SPACE_XXL,
-    WELCOME_MAX_WIDTH, WELCOME_SECTION_SIZE, WELCOME_SUBTITLE_SIZE, WELCOME_TITLE_SIZE, WELCOME_TOP_MAX, mix,
+    WELCOME_MAX_WIDTH, WELCOME_SECTION_SIZE, WELCOME_SUBTITLE_SIZE, WELCOME_TITLE_SIZE, WELCOME_TOP_MAX,
 };
 use crate::nav;
 
@@ -55,7 +55,7 @@ pub fn section(ui: &mut Ui, text: &str) {
 /// the pointer; `hint` on hover. Faint and inert unless `enabled`.
 pub fn link(ui: &mut Ui, icon: ImageSource<'_>, text: &str, hint: &str, enabled: bool) -> Response {
     let palette = Palette::of(ui);
-    let ink = if enabled { palette.accent_ink } else { mix(palette.accent_ink, palette.page, MIX_FAINT) };
+    let ink = if enabled { palette.accent_ink } else { palette.faint(palette.accent_ink, palette.page, MIX_FAINT) };
     let sense = if enabled { Sense::click() } else { Sense::hover() };
     let galley = nav::line(ui, text, BODY_SIZE, ink);
     let size = egui::vec2(ICON_SIZE + SPACE_S + galley.size().x, ROW_HEIGHT);

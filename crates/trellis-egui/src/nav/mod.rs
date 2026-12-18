@@ -20,7 +20,7 @@ use std::sync::Arc;
 
 use egui::{Color32, FontId, Galley, Rect, Ui};
 
-use crate::look::{BADGE_HEIGHT, LABEL_SIZE, MIX_INAPPLICABLE, Palette, SPACE_S, SPACE_XS, VEIL_HOVER, mix};
+use crate::look::{BADGE_HEIGHT, LABEL_SIZE, MIX_INAPPLICABLE, Palette, SPACE_S, SPACE_XS, VEIL_HOVER};
 
 pub use bars::{StatusEmphasis, activity_item, activity_text_item, status_item};
 pub use menu::{MenuItem, danger_menu_item, menu_heading, menu_item, menu_separator, submenu_item};
@@ -45,7 +45,7 @@ pub(crate) fn paint_line(ui: &Ui, galley: Arc<Galley>, x: f32, rect: Rect, ink: 
 
 /// Text that does not apply (a disabled entry, a step not reached), over `ground`.
 fn faint(palette: &Palette, ground: Color32) -> Color32 {
-    mix(palette.text_muted, ground, MIX_INAPPLICABLE)
+    palette.faint(palette.text_muted, ground, MIX_INAPPLICABLE)
 }
 
 /// A row's hover fill: a veil over whatever the row is on.

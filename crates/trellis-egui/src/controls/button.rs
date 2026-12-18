@@ -74,6 +74,19 @@ impl ButtonVariant {
     }
 }
 
+/// A disabled button's fill and text from its resting `fill` and `text`: faded towards the
+/// muted ground and the surface. Under high contrast it drops its colour for the muted ground
+/// and the text's own ink, and egui's fade of the disabled `Ui` is the only one, which keeps
+/// the text readable ([`Palette::disabled_alpha`]).
+fn disabled_colours(colours: &Palette, fill: Color32, text: Color32) -> (Color32, Color32) {
+    if colours.is_high_contrast() {
+        let ground = if fill == Color32::TRANSPARENT { fill } else { colours.muted };
+        return (ground, colours.text);
+    }
+    let fill = if fill == Color32::TRANSPARENT { fill } else { mix(fill, colours.muted, MIX_DISABLED_FILL) };
+    (fill, mix(text, colours.surface, MIX_DISABLED_TEXT))
+}
+
 /// Run `add` with egui's widget visuals in `variant`'s colours for each state (resting,
 /// hovered, pressed, disabled), leaving the states themselves to egui; the following
 /// controls keep their own look.
@@ -82,9 +95,7 @@ pub(crate) fn scoped<R>(ui: &mut Ui, variant: ButtonVariant, add: impl FnOnce(&m
     let colours = Palette::of(ui);
     ui.scope(|ui| {
         let (fill, hover, pressed, text, border) = variant.colours(&colours);
-        let disabled_fill =
-            if fill == Color32::TRANSPARENT { fill } else { mix(fill, colours.muted, MIX_DISABLED_FILL) };
-        let disabled_text = mix(text, colours.surface, MIX_DISABLED_TEXT);
+        let (disabled_fill, disabled_text) = disabled_colours(&colours, fill, text);
         let secondary = variant == ButtonVariant::Secondary;
         let visuals = ui.visuals_mut();
         // egui picks the state for pointer, keyboard focus and activation.
@@ -286,7 +297,9 @@ fn paint_action(ui: &Ui, rect: Rect, response: &Response, label: &str, on: bool)
     }
     focus_ring_for(ui, response, rect.shrink(0.5));
     if !enabled {
-        mix(colours.text_muted, colours.surface, MIX_FAINT)
+        // Under high contrast egui's fade of the disabled `Ui` is the only one, which keeps
+        // the mark readable (`Palette::disabled_alpha`).
+        colours.by_contrast(mix(colours.text_muted, colours.surface, MIX_FAINT), colours.text_muted)
     } else if on || response.hovered() || response.has_focus() {
         colours.text
     } else {

@@ -41,11 +41,17 @@ pub enum Contrast {
     /// The everyday colours: text at 7:1, quieter text and every ink drawn as text (a tone's,
     /// the accent's, a tag's) at 4.5:1 on every ground it sits on, a control's edge at 3:1
     /// against what is beside it, dividers quiet but never gone ([`TEXT_CONTRAST`],
-    /// [`INK_CONTRAST`], [`EDGE_CONTRAST`], [`DIVIDER_CONTRAST`]).
+    /// [`INK_CONTRAST`], [`EDGE_CONTRAST`], [`DIVIDER_CONTRAST`]). Disabled text is exempt, as
+    /// WCAG exempts inactive components.
     #[default]
     Standard,
     /// For people who need more: every text 7:1 on its ground, borders 3:1 against what is
-    /// beside them, thicker borders and focus rings, states marked by more than colour.
+    /// beside them, thicker borders and focus rings, states marked by more than colour (a
+    /// tone's icon and edge, a chosen row's bar, a chart's markers and dashes). Text that cannot
+    /// be used now (a disabled control, an entry or a step that does not apply) is exempt from
+    /// 7:1, as WCAG exempts inactive components, so that it stands back from what can be used;
+    /// it still keeps [`INK_CONTRAST`] on its ground as shown, so it reads ([`Palette::faint`],
+    /// [`Palette::disabled_alpha`]).
     High,
 }
 
@@ -170,6 +176,12 @@ pub const MIX_FAINT: f32 = 0.5;
 /// How far text that does not apply (a disabled entry, a step not reached) fades into its
 /// ground.
 pub const MIX_INAPPLICABLE: f32 = 0.45;
+/// How opaque egui draws a disabled `Ui` (its `disabled_alpha`): egui's own.
+pub const DISABLED_ALPHA: f32 = 0.5;
+/// See [`DISABLED_ALPHA`]: under high contrast, where faint text still keeps [`INK_CONTRAST`].
+pub const DISABLED_ALPHA_HIGH: f32 = 0.8;
+/// How many steps [`Palette::faint`] may take back towards the ink to keep it readable.
+pub const FAINT_STEPS: u8 = 8;
 /// How far a help icon at rest fades into the surface, until the pointer is over it.
 pub const MIX_RESTING: f32 = 0.18;
 /// How far a tag's colour is mixed into the surface for its fill ([`Palette::tint`]) in the
@@ -516,6 +528,27 @@ impl Palette {
     /// low vision is picked here.
     pub fn by_contrast<T>(&self, standard: T, high: T) -> T {
         if self.is_high_contrast() { high } else { standard }
+    }
+
+    /// `ink` faded `amount` of the way into `ground`: what cannot be used now (a disabled
+    /// control's text or mark, an entry or a step that does not apply). Exempt from the text
+    /// floors, as WCAG exempts inactive components; under high contrast it fades no further
+    /// than keeps [`INK_CONTRAST`] on `ground`, taking up to [`FAINT_STEPS`] steps back towards
+    /// `ink` (see [`Contrast::High`]).
+    pub fn faint(&self, ink: Color32, ground: Color32, amount: f32) -> Color32 {
+        if !self.is_high_contrast() {
+            return mix(ink, ground, amount);
+        }
+        (0..=FAINT_STEPS)
+            .map(|step| mix(ink, ground, amount * f32::from(FAINT_STEPS - step) / f32::from(FAINT_STEPS)))
+            .find(|faint| least_contrast(*faint, ground) >= INK_CONTRAST)
+            .unwrap_or(ink)
+    }
+
+    /// How opaque egui draws a disabled `Ui` in this theme: [`DISABLED_ALPHA`], or
+    /// [`DISABLED_ALPHA_HIGH`] under high contrast.
+    pub fn disabled_alpha(&self) -> f32 {
+        self.by_contrast(DISABLED_ALPHA, DISABLED_ALPHA_HIGH)
     }
 
     /// The width of a border, divider or outline: [`LINE_WIDTH`], or [`LINE_WIDTH_HIGH`]
@@ -1153,6 +1186,7 @@ fn visuals(palette: &Palette) -> egui::Visuals {
     visuals.collapsing_header_frame = false;
     visuals.striped = false;
     visuals.indent_has_left_vline = false;
+    visuals.disabled_alpha = palette.disabled_alpha();
     widget_visuals(&mut visuals.widgets, palette);
     visuals
 }
@@ -1431,6 +1465,41 @@ mod tests {
                         let label = theme.label();
                         assert!(distance >= STATUS_DISTANCE, "{label}: {what} {a:?} and {b:?}: ΔE {distance:.1}");
                     }
+                }
+            }
+        }
+    }
+
+    /// Text that cannot be used now (a disabled control, an entry or a step that does not
+    /// apply) is exempt from the text floors, as WCAG exempts inactive components, but under
+    /// high contrast it still reads at [`INK_CONTRAST`] on its ground as shown: faded by
+    /// [`Palette::faint`] where Trellis fades it, by egui's `disabled_alpha` in a disabled
+    /// `Ui`. In the other themes `faint` is the plain mix and egui's fade its own.
+    #[test]
+    fn faint_text_still_reads_under_high_contrast() {
+        for theme in Theme::ALL {
+            let palette = theme.palette();
+            let ctx = egui::Context::default();
+            theme.install(&ctx);
+            let alpha = ctx.style_of(theme.egui_theme()).visuals.disabled_alpha;
+            assert_eq!(alpha, palette.disabled_alpha(), "{}", theme.label());
+            let mut pairs = inks_on_their_grounds(&palette);
+            pairs.extend(grounds(&palette).map(|ground| ("text".to_string(), palette.text, ground)));
+            for (what, ink, ground) in pairs {
+                let label = theme.label();
+                for amount in [MIX_FAINT, MIX_INAPPLICABLE, MIX_DISABLED_TEXT] {
+                    let faint = palette.faint(ink, ground, amount);
+                    if palette.is_high_contrast() {
+                        let ratio = least_contrast(faint, ground);
+                        assert!(ratio >= INK_CONTRAST, "{label}: {what} faint {amount} on {ground:?}: {ratio:.2}");
+                    } else {
+                        assert_eq!(faint, mix(ink, ground, amount), "{label}: {what}");
+                    }
+                }
+                if palette.is_high_contrast() {
+                    let shown = over(ink.gamma_multiply(alpha), ground);
+                    let ratio = contrast_ratio(shown, ground);
+                    assert!(ratio >= INK_CONTRAST, "{label}: {what} disabled on {ground:?}: {ratio:.2}");
                 }
             }
         }
