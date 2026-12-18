@@ -1,15 +1,26 @@
-//! The words a program shows, in eight languages (homology#67): a Fluent file per language, looked
-//! up by message id. English is the source and the fallback: a message a language lacks
-//! shows in English, never as its id.
+//! The words a program shows, in eight languages: a Fluent file per language, looked
+//! up by message id. English is the source and the fallback: a message a language lacks (or
+//! cannot format with the arguments given) shows in English, never as its id.
 //!
 //! One language is in effect for the whole process ([`set_language`], [`language`]): two
-//! programs in one window (an editor embedded in another) never show two languages. Each
-//! program, or each crate with words of its own, keeps its messages in a [`Catalog`] and
-//! looks them up there. The messages themselves stay in the program; this crate is the
-//! mechanism, moved here from Crescent's `i18n` (homology#29).
+//! programs in one window (an editor embedded in another) never show two languages. It is the
+//! only copy of that state: a program reads and sets it here. Until the user
+//! chooses, a program follows the system's locale ([`system_language`],
+//! [`language_or_system`]). Each program, or each crate with words of its own, keeps its
+//! messages in a [`Catalog`] and looks them up there. The messages themselves stay in the
+//! program; this crate is the mechanism.
 //!
-//! [`testing::same_messages`] is the check every program runs on its files: each language
-//! has exactly English's messages.
+//! An interface is laid out for English: [`Catalog::fitted`] shows a language's text,
+//! else its `.short` attribute, else English, whichever first fits English's room.
+//!
+//! [`testing`] has the checks every program runs on its files: each language has exactly
+//! English's messages ([`testing::same_messages`]) naming English's variables
+//! ([`testing::same_variables`]), and terms a glossary retired stay out
+//! ([`testing::no_retired_terms`]).
+//!
+//! The `test-isolation` feature is for test binaries: every thread keeps a language of its own
+//! (so tests switching it in parallel do not meet), starting in the language
+//! `TRELLIS_TEST_LANGUAGE` names, which is also what [`system_language`] answers.
 
 use std::cell::Cell;
 use std::collections::HashMap;
@@ -22,23 +33,56 @@ use fluent_bundle::{FluentArgs, FluentResource, FluentValue};
 /// the same version.
 pub use fluent_bundle;
 
+/// A language Trellis speaks: one row of [`LANGS`].
+struct Language {
+    /// Its code, the name of its Fluent file.
+    code: &'static str,
+    /// Its name in its own words.
+    name: &'static str,
+    /// The primary subtag of the system locales it serves (`pt` for `pt-PT` too); the first
+    /// row with a subtag serves it, but for the region rule of [`language_for`].
+    primary: &'static str,
+}
+
+/// Every language, in the order a list to choose from shows them, English first: a language
+/// is a row here.
+const LANGS: &[Language] = &[
+    Language { code: "en", name: "English", primary: "en" },
+    Language { code: "zh-Hans", name: "简体中文", primary: "zh" },
+    Language { code: "zh-Hant-TW", name: "繁體中文", primary: "zh" },
+    Language { code: "pt-BR", name: "Português (Brasil)", primary: "pt" },
+    Language { code: "es", name: "Español", primary: "es" },
+    Language { code: "ja", name: "日本語", primary: "ja" },
+    Language { code: "ko", name: "한국어", primary: "ko" },
+    Language { code: "fr", name: "Français", primary: "fr" },
+];
+
+/// The code of Chinese in traditional characters, which [`language_for`] chooses by region.
+const TRADITIONAL_CHINESE: &str = "zh-Hant-TW";
+
+/// The codes of [`LANGS`], in its order.
+const CODES: [&str; LANGS.len()] = {
+    let mut codes = [""; LANGS.len()];
+    let mut at = 0;
+    while at < LANGS.len() {
+        codes[at] = LANGS[at].code;
+        at += 1;
+    }
+    codes
+};
+
 /// The languages, by their code.
-pub const LANGUAGES: &[&str] = &["en", "zh-Hans", "zh-Hant-TW", "pt-BR", "es", "ja", "ko", "fr"];
+pub const LANGUAGES: &[&str] = &CODES;
+
+/// The row of language `code`, if it is one.
+fn row(code: &str) -> Option<&'static Language> {
+    LANGS.iter().find(|language| language.code == code)
+}
 
 /// Each language's name in its own words, for a list to choose from; empty for a code
 /// not among [`LANGUAGES`].
 pub fn language_name(code: &str) -> &'static str {
-    match code {
-        "en" => "English",
-        "zh-Hans" => "简体中文",
-        "zh-Hant-TW" => "繁體中文",
-        "pt-BR" => "Português (Brasil)",
-        "es" => "Español",
-        "ja" => "日本語",
-        "ko" => "한국어",
-        "fr" => "Français",
-        _ => "",
-    }
+    row(code).map_or("", |language| language.name)
 }
 
 /// The language of [`LANGUAGES`] for the system's locale (a BCP 47 tag such as `zh-TW`,
@@ -49,21 +93,26 @@ pub fn language_for(locale: &str) -> &'static str {
     let locale = locale.replace('_', "-").to_lowercase();
     let mut parts = locale.split('-');
     let primary = parts.next().unwrap_or_default();
-    let traditional = parts.any(|part| matches!(part, "tw" | "hk" | "mo" | "hant"));
-    match primary {
-        "zh" if traditional => "zh-Hant-TW",
-        "zh" => "zh-Hans",
-        "pt" => "pt-BR",
-        "es" => "es",
-        "ja" => "ja",
-        "ko" => "ko",
-        "fr" => "fr",
-        _ => "en",
+    if primary == "zh" && parts.any(|part| matches!(part, "tw" | "hk" | "mo" | "hant")) {
+        return TRADITIONAL_CHINESE;
     }
+    LANGS.iter().find(|language| language.primary == primary).map_or("en", |language| language.code)
 }
 
-/// The language in effect for the process.
-static CURRENT: RwLock<&str> = RwLock::new("en");
+/// The language the process starts in: English, or with the `test-isolation` feature the
+/// language `TRELLIS_TEST_LANGUAGE` names (a test binary's expected texts are written in it).
+fn start() -> &'static str {
+    #[cfg(feature = "test-isolation")]
+    if let Some(code) = std::env::var("TRELLIS_TEST_LANGUAGE").ok().as_deref().and_then(known) {
+        return code;
+    }
+    "en"
+}
+
+/// The language in effect for the process; none until set, which is [`start`]. Its critical
+/// sections only copy a value in or out, so a panic never poisons it; were it poisoned, reads
+/// fall back to [`start`] and writes are dropped.
+static CURRENT: RwLock<Option<&str>> = RwLock::new(None);
 
 thread_local! {
     /// A language this thread uses instead ([`set_thread_language`]): for tests that run
@@ -73,21 +122,30 @@ thread_local! {
 
 /// The code of [`LANGUAGES`] that `code` is, if it is one.
 fn known(code: &str) -> Option<&'static str> {
-    LANGUAGES.iter().find(|known| **known == code).copied()
+    row(code).map(|language| language.code)
+}
+
+/// Every language of [`LANGUAGES`] with its own name ([`language_name`]), for a list to
+/// choose from.
+pub fn languages() -> impl Iterator<Item = (&'static str, &'static str)> {
+    LANGS.iter().map(|language| (language.code, language.name))
 }
 
 /// The language in effect: this thread's own when one was set, else the process's.
 pub fn language() -> &'static str {
-    THREAD.with(Cell::get).unwrap_or_else(|| CURRENT.read().map(|current| *current).unwrap_or("en"))
+    THREAD.with(Cell::get).unwrap_or_else(|| CURRENT.read().ok().and_then(|current| *current).unwrap_or_else(start))
 }
 
 /// Use language `code` in the whole process (one of [`LANGUAGES`]; an unknown one keeps
-/// the current language).
+/// the current language). A thread with a language of its own ([`set_thread_language`])
+/// changes only its own; with the `test-isolation` feature every thread does, so tests
+/// that switch the language in parallel never change the texts another expects.
 pub fn set_language(code: &str) {
-    if let Some(known) = known(code)
-        && let Ok(mut current) = CURRENT.write()
-    {
-        *current = known;
+    let Some(known) = known(code) else { return };
+    if cfg!(feature = "test-isolation") || THREAD.with(Cell::get).is_some() {
+        THREAD.with(|thread| thread.set(Some(known)));
+    } else if let Ok(mut current) = CURRENT.write() {
+        *current = Some(known);
     }
 }
 
@@ -98,52 +156,53 @@ pub fn set_thread_language(code: Option<&str>) {
     THREAD.with(|thread| thread.set(code.and_then(known)));
 }
 
-/// An argument of a message.
-#[derive(Clone, Debug, PartialEq)]
-pub enum Arg {
-    /// A text.
-    Text(String),
-    /// A number, which Fluent's plural rules read.
-    Number(f64),
+/// The language of the system's locale ([`language_for`]): what a program shows until the
+/// user chooses one. With the `test-isolation` feature it is the language the process
+/// starts in, so tests do not depend on the machine running them.
+pub fn system_language() -> &'static str {
+    if cfg!(feature = "test-isolation") {
+        return start();
+    }
+    language_for(&sys_locale::get_locale().unwrap_or_default())
 }
 
-impl From<&str> for Arg {
-    fn from(text: &str) -> Self {
-        Arg::Text(text.to_string())
-    }
+/// The language a saved setting asks for: `saved` itself, or the system's
+/// ([`system_language`]) when it is empty.
+pub fn language_or_system(saved: &str) -> &str {
+    if saved.is_empty() { system_language() } else { saved }
 }
 
-impl From<String> for Arg {
-    fn from(text: String) -> Self {
-        Arg::Text(text)
-    }
-}
-
-impl From<usize> for Arg {
-    fn from(number: usize) -> Self {
-        Arg::Number(number as f64)
-    }
-}
-
-impl From<f64> for Arg {
-    fn from(number: f64) -> Self {
-        Arg::Number(number)
-    }
-}
+/// An argument of a message (`{ $name }`): a text or a number, which Fluent's plural rules
+/// read. Anything Fluent converts makes one (`Arg::from(3)`, `"name".into()`).
+pub type Arg<'a> = FluentValue<'a>;
 
 /// `args` as Fluent's arguments; none when there are none.
-fn fluent_args<'a>(args: &'a [(&'a str, Arg)]) -> Option<FluentArgs<'a>> {
+fn fluent_args<'a>(args: &[(&'a str, Arg<'a>)]) -> Option<FluentArgs<'a>> {
     if args.is_empty() {
         return None;
     }
     let mut fluent = FluentArgs::new();
     for (name, value) in args {
-        match value {
-            Arg::Text(text) => fluent.set(*name, FluentValue::from(text.as_str())),
-            Arg::Number(number) => fluent.set(*name, FluentValue::from(*number)),
-        }
+        fluent.set(*name, value.clone());
     }
     Some(fluent)
+}
+
+/// A text chosen to fit the room English takes: what is shown, and the language's
+/// full text, which hover text and the accessibility name carry.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Fitted {
+    /// The text to show: the language's full text, its `.short`, or English.
+    pub shown: String,
+    /// The language's full text.
+    pub full: String,
+}
+
+impl Fitted {
+    /// Whether the shown text is not the full one (hover text should then show it).
+    pub fn shortened(&self) -> bool {
+        self.shown != self.full
+    }
 }
 
 /// One program's (or crate's) messages in every language it has.
@@ -184,11 +243,47 @@ impl Catalog {
     /// Message `id` in language `code` with `args`, and whether it formatted cleanly (every
     /// argument it names given); none when that language lacks it.
     pub fn format(&self, code: &str, id: &str, args: Option<&FluentArgs<'_>>) -> Option<(String, bool)> {
+        self.format_part(code, id, None, args)
+    }
+
+    /// Attribute `attribute` of message `id` (`.short` under `id = …`) in language `code`
+    /// with `args`, if it has it and it formats cleanly.
+    pub fn attribute_in(&self, code: &str, id: &str, attribute: &str, args: &[(&str, Arg<'_>)]) -> Option<String> {
+        let (text, clean) = self.format_part(code, id, Some(attribute), fluent_args(args).as_ref())?;
+        clean.then_some(text)
+    }
+
+    /// Message `id`'s value, or its `attribute` when one is named, in language `code` with
+    /// `args`, and whether it formatted cleanly; none when that language lacks it.
+    fn format_part(
+        &self,
+        code: &str,
+        id: &str,
+        attribute: Option<&str>,
+        args: Option<&FluentArgs<'_>>,
+    ) -> Option<(String, bool)> {
         let bundle = self.bundles.get(code)?;
-        let pattern = bundle.get_message(id)?.value()?;
+        let message = bundle.get_message(id)?;
+        let pattern = match attribute {
+            None => message.value()?,
+            Some(attribute) => message.get_attribute(attribute)?.value(),
+        };
         let mut errors = Vec::new();
         let text = bundle.format_pattern(pattern, args, &mut errors).into_owned();
         Some((text, errors.is_empty()))
+    }
+
+    /// Message `id` in language `code` with `args`, if that language has it and it formats
+    /// cleanly (every argument it names given).
+    pub fn text_in(&self, code: &str, id: &str, args: &[(&str, Arg<'_>)]) -> Option<String> {
+        let (text, clean) = self.format(code, id, fluent_args(args).as_ref())?;
+        clean.then_some(text)
+    }
+
+    /// Message `id` with `args` in the language in effect, else in English; none when
+    /// neither has it formatting cleanly (the caller has words of its own then).
+    pub fn find(&self, id: &str, args: &[(&str, Arg<'_>)]) -> Option<String> {
+        self.text_in(language(), id, args).or_else(|| self.text_in("en", id, args))
     }
 
     /// Message `id` in the language in effect, else in English, else the id itself.
@@ -197,10 +292,25 @@ impl Catalog {
     }
 
     /// [`Catalog::text`] with `args` by name.
-    pub fn text_with(&self, id: &str, args: &[(&str, Arg)]) -> String {
-        let fluent = fluent_args(args);
-        let lookup = |code: &str| self.format(code, id, fluent.as_ref()).map(|(text, _)| text);
-        lookup(language()).or_else(|| lookup("en")).unwrap_or_else(|| id.to_string())
+    pub fn text_with(&self, id: &str, args: &[(&str, Arg<'_>)]) -> String {
+        self.find(id, args).unwrap_or_else(|| id.to_string())
+    }
+
+    /// Message `id` as it fits the room its English text takes (an interface is laid
+    /// out for English): the language's full text when it is no wider than English, else
+    /// its `.short` when that is no wider, else the English text. `width` measures a text
+    /// in the font it is shown in.
+    pub fn fitted(&self, id: &str, args: &[(&str, Arg<'_>)], width: impl Fn(&str) -> f32) -> Fitted {
+        let full = self.text_with(id, args);
+        let english = self.text_in("en", id, args).unwrap_or_else(|| full.clone());
+        let room = width(&english);
+        let fits = |text: &str| width(text) <= room + f32::EPSILON * room.max(1.0);
+        let shown = if fits(&full) {
+            full.clone()
+        } else {
+            self.attribute_in(language(), id, "short", args).filter(|short| fits(short)).unwrap_or(english)
+        };
+        Fitted { shown, full }
     }
 }
 
@@ -215,12 +325,7 @@ pub mod testing {
         if let Err((_, errors)) = FluentResource::try_new(source.to_string()) {
             return Err(format!("{errors:?}"));
         }
-        // A message starts its line with its id; continuation lines are indented.
-        let mut ids: Vec<String> = source
-            .lines()
-            .filter(|line| line.starts_with(|first: char| first.is_ascii_alphabetic()))
-            .filter_map(|line| line.split_once('=').map(|(id, _)| id.trim().to_string()))
-            .collect();
+        let mut ids: Vec<String> = messages(source).into_iter().map(|(id, _)| id).collect();
         ids.sort();
         Ok(ids)
     }
@@ -247,12 +352,127 @@ pub mod testing {
         }
         Ok(())
     }
+
+    /// Each message of a Fluent file, by id, with its whole text: the `id = …` line and the
+    /// indented lines that follow it (its variants and attributes such as `.short`). Terms
+    /// (`-term = …`) and comments are left out.
+    pub fn messages(source: &str) -> Vec<(String, String)> {
+        let mut messages: Vec<(String, String)> = Vec::new();
+        let mut inside = false;
+        for line in source.lines() {
+            if line.starts_with(|first: char| first.is_ascii_alphabetic())
+                && let Some((id, value)) = line.split_once('=')
+            {
+                messages.push((id.trim().to_string(), value.to_string()));
+                inside = true;
+                continue;
+            }
+            let continues = line.starts_with(|first: char| first.is_whitespace() || first == '}');
+            inside &= continues;
+            if inside
+                && !line.trim().is_empty()
+                && let Some((_, body)) = messages.last_mut()
+            {
+                body.push('\n');
+                body.push_str(line);
+            }
+        }
+        messages
+    }
+
+    /// The variables (`$name`) a message's placeables (`{ … }`) name, sorted and once each.
+    /// A `$` in the text itself (`$maths$`) or in a string literal (`{"$"}`) is not one.
+    pub fn variables(text: &str) -> Vec<String> {
+        let mut names: Vec<String> = Vec::new();
+        let mut depth = 0usize;
+        let mut quoted = false;
+        let mut chars = text.chars().peekable();
+        while let Some(c) = chars.next() {
+            match c {
+                '"' if depth > 0 => quoted = !quoted,
+                '\\' if quoted => {
+                    chars.next();
+                }
+                _ if quoted => {}
+                '{' => depth += 1,
+                '}' => depth = depth.saturating_sub(1),
+                '$' if depth > 0 => {
+                    let mut name = String::new();
+                    while let Some(&next) =
+                        chars.peek().filter(|n| n.is_ascii_alphanumeric() || **n == '_' || **n == '-')
+                    {
+                        name.push(next);
+                        chars.next();
+                    }
+                    if !name.is_empty() {
+                        names.push(name);
+                    }
+                }
+                _ => {}
+            }
+        }
+        names.sort();
+        names.dedup();
+        names
+    }
+
+    /// Whether every translation of `sources` (English first) names exactly the variables
+    /// the English message names: one dropped leaves a number or a name out of the
+    /// sentence, one added is never given and the message falls back to English. What
+    /// differs otherwise, one line each.
+    pub fn same_variables(sources: &[(&str, &str)]) -> Result<(), String> {
+        let Some(((_, english), translations)) = sources.split_first() else {
+            return Err("no files".into());
+        };
+        let english: Vec<(String, Vec<String>)> =
+            messages(english).into_iter().map(|(id, text)| (id, variables(&text))).collect();
+        let mut wrong = Vec::new();
+        for (code, source) in translations {
+            let theirs = messages(source);
+            for (id, names) in &english {
+                if let Some((_, text)) = theirs.iter().find(|(their_id, _)| their_id == id) {
+                    let their_names = variables(text);
+                    if &their_names != names {
+                        wrong.push(format!("{code} {id}: {their_names:?}, English {names:?}"));
+                    }
+                }
+            }
+        }
+        if wrong.is_empty() { Ok(()) } else { Err(wrong.join("\n")) }
+    }
+
+    /// A term a program's glossary replaced, in one language, and the messages where the
+    /// same letters mean something else and stay.
+    pub struct Retired {
+        /// The language's code.
+        pub code: &'static str,
+        /// The retired term, matched without regard to case.
+        pub term: &'static str,
+        /// The glossary's term in its place, for the failure message.
+        pub instead: &'static str,
+        /// Messages where the letters are not the retired term.
+        pub except: &'static [&'static str],
+    }
+
+    /// Whether no message of `sources` uses a term of `retired` (outside its exceptions);
+    /// each use found otherwise, one line each.
+    pub fn no_retired_terms(sources: &[(&str, &str)], retired: &[Retired]) -> Result<(), String> {
+        let mut found = Vec::new();
+        for term in retired {
+            let source = sources.iter().find(|(code, _)| *code == term.code).map_or("", |(_, source)| *source);
+            let lower = term.term.to_lowercase();
+            for (id, text) in messages(source) {
+                if !term.except.contains(&id.as_str()) && text.to_lowercase().contains(&lower) {
+                    found.push(format!("{} {id}: “{}”, the glossary says “{}”", term.code, term.term, term.instead));
+                }
+            }
+        }
+        if found.is_empty() { Ok(()) } else { Err(found.join("\n")) }
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::unwrap_used)]
-
     use super::*;
 
     #[test]
@@ -264,6 +484,19 @@ mod tests {
         for language in chosen {
             assert!(LANGUAGES.contains(&language), "{language}");
         }
+    }
+
+    /// Each language's own code chooses it again, so each row's subtag and the region rule
+    /// lead to a language of the table, and no two rows share a code.
+    #[test]
+    fn every_language_is_chosen_by_its_own_code() {
+        for code in LANGUAGES {
+            assert_eq!(language_for(code), *code);
+        }
+        let mut codes = LANGUAGES.to_vec();
+        codes.sort_unstable();
+        codes.dedup();
+        assert_eq!(codes.len(), LANGUAGES.len(), "no two alike");
     }
 
     /// Every language has a name of its own; Chinese is told apart by its script alone.
@@ -308,6 +541,18 @@ mod tests {
         assert_eq!(THREAD.with(Cell::get), None, "an unknown code follows the process");
     }
 
+    /// A thread with a language of its own changes only its own.
+    #[test]
+    fn a_thread_of_its_own_keeps_its_switches() {
+        set_thread_language(Some("ja"));
+        let process = CURRENT.read().ok().and_then(|current| *current);
+        set_language("ko");
+        assert_eq!(language(), "ko");
+        assert_eq!(CURRENT.read().ok().and_then(|current| *current), process);
+        set_thread_language(Some("en"));
+    }
+
+    #[cfg(not(feature = "test-isolation"))]
     #[test]
     fn the_process_language_is_kept_unless_the_code_is_known() {
         // This thread follows the process; other tests set their own thread's language.
@@ -332,5 +577,94 @@ mod tests {
         assert!(testing::same_messages(&all("a = A\nb = B\nc = C")).unwrap_err().contains("not in English [\"c\"]"));
         assert!(testing::same_messages(&all("a = A\nb = {")).unwrap_err().starts_with("ja:"));
         assert!(testing::same_messages(&[("en", "a = A")]).unwrap_err().contains("not"));
+    }
+
+    /// A message that cannot format with the arguments given counts as missing: English,
+    /// then the id, never a text with a hole.
+    #[test]
+    fn an_unclean_message_falls_back() {
+        let catalog = Catalog::parse(&[("en", "n = { $count } files"), ("fr", "n = { $nombre } fichiers")]);
+        set_thread_language(Some("fr"));
+        assert_eq!(catalog.text_with("n", &[("count", Arg::from(2))]), "2 files");
+        assert_eq!(catalog.text_in("fr", "n", &[("count", Arg::from(2))]), None);
+        assert_eq!(catalog.find("n", &[]), None, "neither language formats without its argument");
+        assert_eq!(catalog.text("n"), "n");
+        assert_eq!(catalog.text_in("en", "n", &[("count", "two".into())]).as_deref(), Some("two files"));
+    }
+
+    /// The full text when it fits English's room, else `.short`, else English.
+    #[test]
+    fn a_fitted_text_takes_the_first_that_fits_english_s_room() {
+        let catalog = Catalog::parse(&[
+            ("en", "reset = Reset all\nsave = Save\nname = Name { $n }"),
+            (
+                "fr",
+                "reset = Tout réinitialiser\n    .short = Réinit.\nsave = Enregistrer\n    .short = Enregistrement\nname = Nom { $n }",
+            ),
+            ("ja", "reset = すべて戻す"),
+        ]);
+        let width = |text: &str| text.chars().count() as f32;
+        set_thread_language(Some("fr"));
+        let reset = catalog.fitted("reset", &[], width);
+        assert_eq!((reset.shown.as_str(), reset.full.as_str()), ("Réinit.", "Tout réinitialiser"));
+        assert!(reset.shortened());
+        let save = catalog.fitted("save", &[], width);
+        assert_eq!((save.shown.as_str(), save.full.as_str()), ("Save", "Enregistrer"), "the short is too wide too");
+        let name = catalog.fitted("name", &[("n", Arg::from(3))], width);
+        assert_eq!(name.shown, "Nom 3");
+        assert!(!name.shortened());
+        set_thread_language(Some("ja"));
+        assert_eq!(catalog.fitted("reset", &[], width).shown, "すべて戻す");
+        assert_eq!(catalog.attribute_in("fr", "reset", "short", &[]).as_deref(), Some("Réinit."));
+        assert_eq!(catalog.attribute_in("fr", "name", "short", &[]), None);
+        set_thread_language(Some("en"));
+        let english = catalog.fitted("reset", &[], |_| 100.0);
+        assert_eq!((english.shown.as_str(), english.shortened()), ("Reset all", false));
+    }
+
+    #[test]
+    fn languages_come_with_their_names_and_a_saved_one_wins() {
+        let all: Vec<_> = languages().collect();
+        assert_eq!(all.len(), LANGUAGES.len());
+        assert_eq!(all[1], ("zh-Hans", "简体中文"));
+        assert_eq!(language_or_system("ja"), "ja");
+        assert_eq!(language_or_system(""), system_language());
+        assert!(LANGUAGES.contains(&system_language()));
+    }
+
+    #[test]
+    fn the_variable_check_finds_a_dropped_or_added_variable() {
+        let en = "a = { $n } files\nb = Plain\n    .short = { $x }\nc = { $count ->\n    [one] One\n   *[other] { $count }\n}";
+        assert_eq!(testing::same_variables(&[("en", en), ("fr", "a = { $n } fichiers\nc = { $count }")]), Ok(()));
+        let wrong = testing::same_variables(&[("en", en), ("fr", "a = fichiers\nb = { $y }")]).unwrap_err();
+        assert!(
+            wrong.contains("fr a: [], English [\"n\"]") && wrong.contains("fr b: [\"y\"], English [\"x\"]"),
+            "{wrong}"
+        );
+        assert!(testing::same_variables(&[]).is_err());
+    }
+
+    #[test]
+    fn messages_and_variables_are_read_whole() {
+        let source = "# comment\na = One { $count ->\n    [one] { $name }\n   *[other] many\n}\n-term = x\nb = { $x } $maths$ {\"{$\"}\n";
+        let read = testing::messages(source);
+        assert_eq!(read.len(), 2);
+        assert_eq!(read[0].0, "a");
+        assert_eq!(testing::variables(&read[0].1), ["count", "name"]);
+        assert_eq!(testing::variables(&read[1].1), ["x"]);
+    }
+
+    #[test]
+    fn a_retired_term_is_found_outside_its_exceptions() {
+        use testing::Retired;
+        let sources = [("en", "a = The bin\nb = Recycle bin kept"), ("ja", "a = ゴミ箱")];
+        let retired = [
+            Retired { code: "en", term: "BIN", instead: "trash", except: &["b"] },
+            Retired { code: "ja", term: "ゴミ箱", instead: "ごみ箱", except: &[] },
+        ];
+        let found = testing::no_retired_terms(&sources, &retired).unwrap_err();
+        assert_eq!(found.lines().count(), 2, "{found}");
+        assert!(found.starts_with("en a:"));
+        assert_eq!(testing::no_retired_terms(&sources, &retired[..0]), Ok(()));
     }
 }

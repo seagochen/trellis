@@ -1,5 +1,5 @@
 //! A server's host key, before it is trusted or replaced: what the dialog says and shows,
-//! the same in every program built on Trellis (homology#68, Crescent's `host_key`, homology#29).
+//! the same in every program built on Trellis.
 //! The program draws the dialog around it, its buttons and what they do: [`title`],
 //! [`body_ui`] and [`go_label`] are its parts. Its words are Trellis's own, in eight
 //! languages ([`crate::words`]).
@@ -7,7 +7,7 @@
 use egui::{RichText, Ui};
 use trellis_i18n::Arg;
 
-use crate::theme::Theme;
+use crate::look::{Palette, RADIUS_SMALL, SPACE_M, SPACE_S, SPACE_XS};
 
 /// What the host presented and what is known of it: `host` as people write it (the port
 /// only when not 22), whether its key `changed`, the keys recorded for it and the one
@@ -24,9 +24,16 @@ pub struct HostKeyFacts {
     pub error: Option<String>,
 }
 
-/// `hostname` with `port` when it is not SSH's own (22, or 0 for none).
+/// `hostname` with `port` when it is not SSH's own (22, or 0 for none), as OpenSSH writes it:
+/// an IPv6 address (a name with a colon) in brackets before its port, `[::1]:2222`.
 pub fn host_text(hostname: &str, port: u16) -> String {
-    if matches!(port, 22 | 0) { hostname.to_string() } else { format!("{hostname}:{port}") }
+    if matches!(port, 22 | 0) {
+        hostname.to_string()
+    } else if hostname.contains(':') {
+        format!("[{hostname}]:{port}")
+    } else {
+        format!("{hostname}:{port}")
+    }
 }
 
 /// A key type as people read it: `ssh-ed25519` as `ED25519`, `ecdsa-sha2-nistp256` as it is.
@@ -46,7 +53,7 @@ pub fn title_text(facts: &HostKeyFacts) -> String {
 }
 
 /// [`title_text`], a changed key's in the danger colour (`colours`).
-pub fn title(facts: &HostKeyFacts, colours: &Theme) -> RichText {
+pub fn title(facts: &HostKeyFacts, colours: &Palette) -> RichText {
     let text = RichText::new(title_text(facts));
     if facts.changed { text.color(colours.danger) } else { text }
 }
@@ -59,53 +66,58 @@ pub fn go_label(facts: &HostKeyFacts) -> String {
 /// The dialog's body: what the host's key means (a warning when it changed), the
 /// fingerprints to compare, what trusting writes where, and the last error.
 pub fn body_ui(ui: &mut Ui, facts: &HostKeyFacts) {
-    let colours = Theme::of(ui);
+    let colours = Palette::of(ui);
     let (key_type, fingerprint) = &facts.presented;
     let paragraph = |ui: &mut Ui, text: String, colour| {
         ui.add(egui::Label::new(RichText::new(text).color(colour)).wrap());
     };
-    ui.add_space(8.0);
+    ui.add_space(SPACE_S);
     if facts.changed {
         paragraph(ui, say("trellis-hostkey-changed-warning", &[]), colours.text);
-        ui.add_space(10.0);
+        ui.add_space(SPACE_M);
         for (recorded_type, recorded) in &facts.recorded {
             let label = say("trellis-hostkey-recorded", &[("key_type", key_name(recorded_type).into())]);
             fingerprint_row(ui, &colours, &label, recorded);
         }
         let label = say("trellis-hostkey-current", &[("key_type", key_name(key_type).into())]);
         fingerprint_row(ui, &colours, &label, fingerprint);
-        ui.add_space(10.0);
+        ui.add_space(SPACE_M);
         paragraph(ui, say("trellis-hostkey-changed-steps", &[]), colours.text_muted);
     } else {
         paragraph(ui, say("trellis-hostkey-unknown", &[]), colours.text);
-        ui.add_space(10.0);
+        ui.add_space(SPACE_M);
         let label = say("trellis-hostkey-fingerprint", &[("key_type", key_name(key_type).into())]);
         fingerprint_row(ui, &colours, &label, fingerprint);
-        ui.add_space(10.0);
+        ui.add_space(SPACE_M);
         let hint =
             if facts.shared_with_terminal { "trellis-hostkey-trust-hint" } else { "trellis-hostkey-trust-hint-app" };
         let text = say(hint, &[("known_hosts", facts.known_hosts.clone().into())]);
         ui.add(egui::Label::new(RichText::new(text).small().color(colours.text_muted)).wrap());
     }
     if let Some(error) = &facts.error {
-        ui.add_space(6.0);
+        ui.add_space(SPACE_S);
         ui.add(egui::Label::new(RichText::new(error).small().color(colours.danger)).wrap());
     }
 }
 
 /// A fingerprint under its label, in a box people can select it from.
-fn fingerprint_row(ui: &mut Ui, colours: &Theme, label: &str, fingerprint: &str) {
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a Trellis surface: egui's Frame made here in the look's colours and margins"
+)]
+fn fingerprint_row(ui: &mut Ui, colours: &Palette, label: &str, fingerprint: &str) {
     ui.label(RichText::new(label).small().color(colours.text_muted));
-    egui::Frame::new().fill(colours.muted).corner_radius(4.0).inner_margin(6.0).show(ui, |ui| {
+    egui::Frame::new().fill(colours.muted).corner_radius(RADIUS_SMALL).inner_margin(SPACE_S).show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.add(egui::Label::new(RichText::new(fingerprint).monospace().color(colours.text)).selectable(true).wrap());
     });
-    ui.add_space(4.0);
+    ui.add_space(SPACE_XS);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testing::texts;
 
     fn facts(changed: bool) -> HostKeyFacts {
         HostKeyFacts {
@@ -129,6 +141,16 @@ mod tests {
         assert_eq!(key_name("ecdsa-sha2-nistp256"), "ECDSA-SHA2-NISTP256");
     }
 
+    /// An IPv6 address with a port is bracketed as OpenSSH writes it, so the port cannot be read
+    /// as the address's last group; without a port, and for names and IPv4, nothing is added.
+    #[test]
+    fn an_ipv6_address_with_a_port_is_bracketed() {
+        assert_eq!(host_text("::1", 2222), "[::1]:2222");
+        assert_eq!(host_text("fe80::1%eth0", 2200), "[fe80::1%eth0]:2200");
+        assert_eq!(host_text("2001:db8::7", 22), "2001:db8::7");
+        assert_eq!(host_text("192.0.2.7", 2222), "192.0.2.7:2222");
+    }
+
     #[test]
     fn the_words_name_the_host_in_every_language() {
         for language in trellis_i18n::LANGUAGES {
@@ -141,20 +163,6 @@ mod tests {
         trellis_i18n::set_thread_language(Some("en"));
         assert_eq!(title_text(&facts(false)), "First connection to gpu:2222");
         assert_eq!(go_label(&facts(true)), "Replace the key and connect");
-    }
-
-    /// Every text `shapes` draw, in the order drawn.
-    fn texts(shapes: &[egui::epaint::ClippedShape]) -> Vec<String> {
-        fn collect(shape: &egui::Shape, found: &mut Vec<String>) {
-            match shape {
-                egui::Shape::Text(text) => found.push(text.galley.text().to_string()),
-                egui::Shape::Vec(shapes) => shapes.iter().for_each(|shape| collect(shape, found)),
-                _ => {}
-            }
-        }
-        let mut found = Vec::new();
-        shapes.iter().for_each(|clipped| collect(&clipped.shape, &mut found));
-        found
     }
 
     /// The body shows the fingerprints to compare, each whole in a text of its own under the

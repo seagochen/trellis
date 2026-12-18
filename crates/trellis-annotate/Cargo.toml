@@ -1,0 +1,20 @@
+[package]
+name = "trellis-annotate"
+description = "Shapes drawn and edited over a Trellis canvas: polygons, quadrilaterals, boxes upright and turned, points, their hit tests and handles, and the tools that place and edit them"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+egui.workspace = true
+trellis-egui.workspace = true
+
+[dev-dependencies]
+egui_kittest = "0.36"
+# The tests share Trellis's test helpers: a context in each theme, the shapes painted.
+trellis-egui = { workspace = true, features = ["testing"] }

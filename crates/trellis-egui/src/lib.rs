@@ -1,27 +1,79 @@
-//! The egui parts every program built on Trellis shares (homology#68), moved from Crescent (where
-//! homology#29 had put them for AnnotaryCat to use) and from the two programs' own copies:
+//! The egui parts every program built on Trellis shares: its look, its components, its icons
+//! and the frame around it. The modules, from the look up:
 //!
-//! - [`theme`]: the colours one theme is made of, installed by the program, read by the
-//!   parts below; [`theme::mix`];
+//! - [`look`]: the one look of every program: the light and dark palettes, the six themes,
+//!   the spacing, radius, height and type scales, and egui's styles made from them;
+//! - [`text`]: text as people read it: notes wrapped so no line starts with punctuation,
+//!   names cut in the middle or shortened to a row, sizes in bytes;
+//! - [`controls`]: buttons, tool buttons, fields, chips, sliders, toggles and choice lists;
+//! - [`feedback`]: notices, toasts stacked at the window's bottom, banners, callouts, wells,
+//!   spinners, the window's notice slot and the notification centre;
+//! - [`dialog`]: the dialog builder, the question before a step, and their keyboard and
+//!   backdrop rules;
+//! - [`nav`]: menu entries, tabs and segmented controls, a side navigation's rows, tree rows,
+//!   quick input's rows, a part's title and a section's header, activity and status items;
+//! - [`layout`]: a page's chrome, headings, cards and surfaces, card grids, boards, overlays
+//!   over pictures, and panels whose edge is dragged;
+//! - [`data`]: long lists drawn only where in view, the data table, quick pick and its fuzzy
+//!   match;
+//! - [`canvas`]: content panned and zoomed in a view, the zoom buttons, the bar under a canvas
+//!   with the program's slots, the navigator, labels drawn on the content;
+//! - [`live`]: a live picture (video, a camera, a 3D renderer's output) in one view: the
+//!   newest frame handed from any thread, or a GPU target rendered with the program's wgpu
+//!   device (feature `wgpu`); looked at as a canvas or a 3D scene, with its status in words;
+//! - [`texture`]: RGBA bytes checked into an image, and one texture replaced whole or in part;
+//! - [`shortcuts`]: chords, how they read and match, the user's bindings and their conflicts,
+//!   the table that changes them and the sheet that lists them;
+//! - [`history`]: bounded undo and redo;
+//! - [`empty`], [`pager`]: empty views and paging;
 //! - [`fonts`]: the system's fonts (`trellis-fonts`) installed in an egui context, each
 //!   CJK font on the Latin font's baseline;
 //! - [`window`]: the window's edges for a program that draws its frame, and the pointer
 //!   read behind a dialog;
-//! - [`title_bar`]: the title bar a program draws: the window's buttons, the space that
-//!   moves and maximizes it, the system's frame kept on Windows (`trellis-winframe`);
-//! - [`icons`]: SVG icons drawn in white and tinted when drawn (the icons are the program's);
-//! - [`widgets`]: small helpers ([`widgets::middle_cut`], [`widgets::size_text`]);
-//! - [`host_key`]: what the host-key dialog says and shows, in eight languages.
+//! - [`shell`]: the frame around a program: the title bar it draws (the window's buttons, the
+//!   space that moves it, the system's frame kept on Windows through `trellis-winframe`), the
+//!   window's size around Windows's caption, the menu bar, the command centre, the workbench's
+//!   bars, side bar, panel and editing area, split panes, a welcome page and a preferences
+//!   window;
+//! - [`icons`]: every program's icons, one named set of SVG line art drawn in white and
+//!   tinted when drawn, with a lighter copy for depth when large;
+//! - [`host_key`]: what the host-key dialog says and shows, in eight languages;
+//! - [`conventions`]: the look's rules checked by reading the sources, for Trellis's and each
+//!   program's tests;
+//! - `testing` (feature `testing`, for `[dev-dependencies]`): what components' tests share: a
+//!   context in each [`look::Theme`], frames with pointer and key events, the shapes painted.
 //!
-//! What is a product's stays in it: its colours, its icons, its words, its editor's look.
+//! Every colour and size comes from [`look`]; a program adds its pages, its words and its
+//! logo and illustrations, never a look or icons of its own. Where it gives colours at run
+//! time (a class's, a colour map's), they enter through [`look::chart::data_colour`].
+//! Some state is the whole process's, not one egui `Context`'s, as a process serves one
+//! program: the user's shortcut bindings and the shortcut sheet ([`shortcuts`]), and what
+//! `trellis-i18n`, `trellis-fonts` and `trellis-winframe` keep. The gallery
+//! (`examples/gallery`) shows every module's parts in both themes.
 //! Trellis's own words for these parts are in `locales/` ([`words`]).
 
+pub mod canvas;
+pub mod controls;
+pub mod conventions;
+pub mod data;
+pub mod dialog;
+pub mod empty;
+pub mod feedback;
 pub mod fonts;
+pub mod history;
 pub mod host_key;
 pub mod icons;
-pub mod theme;
-pub mod title_bar;
-pub mod widgets;
+pub mod layout;
+pub mod live;
+pub mod look;
+pub mod nav;
+pub mod pager;
+pub mod shell;
+pub mod shortcuts;
+#[cfg(any(test, feature = "testing"))]
+pub mod testing;
+pub mod text;
+pub mod texture;
 pub mod window;
 
 use std::sync::OnceLock;
@@ -52,5 +104,6 @@ mod tests {
     #[test]
     fn every_language_has_exactly_english_s_words() {
         assert_eq!(trellis_i18n::testing::same_messages(super::SOURCES), Ok(()));
+        assert_eq!(trellis_i18n::testing::same_variables(super::SOURCES), Ok(()));
     }
 }

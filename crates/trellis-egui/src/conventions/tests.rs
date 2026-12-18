@@ -1,0 +1,160 @@
+use super::*;
+
+fn source(path: &str, text: &str) -> Source {
+    Source { path: path.to_string(), text: text.to_string() }
+}
+
+/// The rule and line of each finding in `text` (as `src/a.rs`).
+fn found(text: &str) -> Vec<(&'static str, usize)> {
+    findings(&source("src/a.rs", text), RULES).into_iter().map(|finding| (finding.rule, finding.line)).collect()
+}
+
+#[test]
+fn numbers_given_to_sizes_are_found_with_their_line() {
+    let text = "fn f(ui: &mut Ui) {\n    ui.add_space(6.0);\n    let m = Margin::same(4);\n    \
+                frame.inner_margin(Margin::symmetric(8, 2));\n    frame.corner_radius(3);\n    \
+                RichText::new(\"x\").size(11.0);\n    FontId::proportional(12.0);\n}\n";
+    assert_eq!(
+        found(text),
+        vec![("space", 2), ("margin", 3), ("margin", 4), ("radius", 5), ("text-size", 6), ("font", 7)]
+    );
+}
+
+#[test]
+fn widths_veils_tints_and_mixes_written_as_numbers_are_found() {
+    let text = "Stroke::new(1.0, ink);\nStroke::new(palette.line_width(), ink);\npalette.veil(0x14);\n\
+                palette.veil(VEIL_HOVER);\nink.gamma_multiply(0.5);\nink.gamma_multiply(CHART_WASH);\n\
+                look::mix(a, b, 0.18);\nmix(a, b, MIX_HOVER);\nremix(a, 0.5);\nStroke::new(CHART_LINE * 2.0, ink);\n";
+    assert_eq!(found(text), vec![("line-width", 1), ("alpha", 3), ("alpha", 5), ("mix", 7)]);
+}
+
+#[test]
+fn look_names_zero_and_sums_of_names_pass() {
+    let text = "ui.add_space(SPACE_S);\nui.add_space(0.0);\nui.add_space(SPACE_S + SPACE_XS);\n\
+                frame.inner_margin(Margin::ZERO);\nframe.corner_radius(RADIUS);\nMargin::same(0);\n\
+                RichText::new(\"x\").size(BODY_SIZE);\nFontId::monospace(CODE_SIZE);\nlet s = rect.size();\n\
+                ui.add_space((width - used) / 2.0);\nui.add_space(SPACE_S * 2.0);\nui.add_space(1.0/zoom);\n";
+    assert_eq!(found(text), vec![]);
+}
+
+#[test]
+fn a_number_in_an_expression_or_across_lines_is_found() {
+    assert_eq!(found("ui.add_space(SPACE_S + 2.0);"), vec![("space", 1)]);
+    assert_eq!(found("ui.add_space(\n    SPACE_S + 2.0,\n);"), vec![("space", 1)]);
+    assert_eq!(found("Margin { left: 4, right: 0, top: 0, bottom: 0 }"), vec![("margin", 1)]);
+}
+
+#[test]
+fn named_colours_are_found_but_transparent_and_placeholder_are_not() {
+    let text =
+        "Color32::RED;\nColor32::TRANSPARENT;\nColor32::PLACEHOLDER;\nColor32::from_gray(9);\nColor32::default();\n";
+    assert_eq!(found(text), vec![("colour", 1)]);
+}
+
+#[test]
+fn comments_strings_and_test_modules_are_not_read() {
+    let text = "// ui.add_space(6.0);\n/* Color32::RED */\nlet s = \"add_space(6.0)\";\nlet r = r#\"veil(3)\"#;\n\
+                let c = '\"'; ui.add_space(SPACE_S);\n#[cfg(test)]\nmod tests {\n    fn t() { ui.add_space(9.0); }\n}\n\
+                fn after() { ui.add_space(3.0); }\n";
+    assert_eq!(found(text), vec![("space", 10)]);
+}
+
+#[test]
+fn a_cfg_test_item_that_is_no_module_does_not_hide_the_rest() {
+    let text = "#[cfg(test)]\nmod testing;\nfn f() { ui.add_space(3.0); }\n";
+    assert_eq!(found(text), vec![("space", 3)]);
+}
+
+#[test]
+fn test_files_are_not_read() {
+    let text = "ui.add_space(6.0);";
+    for path in ["src/tests.rs", "src/a/tests.rs", "src/testing.rs", "tests/b.rs", "src/c/tests/d.rs"] {
+        assert_eq!(findings(&source(path, text), RULES), vec![], "{path}");
+    }
+    assert_eq!(findings(&source("src/contests.rs", text), RULES).len(), 1);
+}
+
+/// A comment allows its rule on its own line, or on the next line with code when it stands
+/// alone; not another rule, not another line.
+#[test]
+fn allowance_comments_cover_their_rule_on_their_line_only() {
+    let text = "ui.add_space(4.0); // conventions: allow space: a hairline gap\n\
+                // conventions: allow line-width: the glyph's own rule\n\
+                #[rustfmt::skip]\n\
+                let s = Stroke::new(1.3, ink);\n\
+                ui.add_space(5.0);\n\
+                ink.gamma_multiply(0.5); // conventions: allow space: the wrong rule\n";
+    let report = check(&[source("src/a.rs", text)], RULES);
+    let places: Vec<(usize, &str)> = report.findings.iter().map(|finding| (finding.line, finding.rule)).collect();
+    assert_eq!(places, vec![(5, "space"), (6, "alpha")]);
+    assert_eq!(report.stale.len(), 1);
+    assert!(report.to_string().contains("src/a.rs:6: allowance for space covers nothing"), "{report}");
+}
+
+#[test]
+fn allowances_without_a_reason_are_reported_and_doc_comments_and_strings_are_none() {
+    let text = "ui.add_space(4.0); // conventions: allow space\n\
+                //! // conventions: allow space: an example in a module's documentation\n\
+                const A: &str = \"// conventions: allow space: quoted\";\n";
+    let report = check(&[source("src/a.rs", text)], RULES);
+    assert!(report.findings.is_empty());
+    assert_eq!(report.stale.len(), 1);
+    assert!(report.to_string().contains("src/a.rs:1: allowance for space gives no reason"), "{report}");
+}
+
+/// A rule is a row: a program's table adds one without touching Trellis's, and a rule's owner
+/// (where its values are written) is not read for it, by exact path only.
+#[test]
+fn a_table_takes_new_rules_and_owners_by_exact_path() {
+    const PALETTE: &[&str] = &["src/look.rs"];
+    let rules: Vec<Rule> = RULES
+        .iter()
+        .map(|rule| rule.owned_by(PALETTE))
+        .chain([Rule::number("expand", &["expand("], "number as an expansion: use a look SPACE_*")])
+        .collect();
+    let sources = [
+        source("src/look.rs", "Color32::RED; rect.expand(2.0);"),
+        source("src/look/more.rs", "Color32::RED;"),
+        source("src/b.rs", "rect.expand(2.0);"),
+    ];
+    let report = check(&sources, &rules);
+    let places: Vec<String> =
+        report.findings.iter().map(|finding| format!("{}:{}", finding.path, finding.rule)).collect();
+    assert_eq!(places, vec!["src/look.rs:expand", "src/look/more.rs:colour", "src/b.rs:expand"]);
+}
+
+#[test]
+fn checking_no_sources_is_a_fault() {
+    let report = check(&[], RULES);
+    assert!(report.empty && !report.is_clean());
+    assert!(report.to_string().contains("no Rust sources were read"));
+    assert!(check(&[source("src/a.rs", "fn f() {}")], RULES).is_clean());
+}
+
+#[test]
+fn sources_are_read_with_paths_from_the_root() -> io::Result<()> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let sources = read(root, &["src/conventions"])?;
+    let paths: Vec<&str> = sources.iter().map(|source| source.path.as_str()).collect();
+    assert_eq!(paths, vec!["src/conventions/mod.rs", "src/conventions/scan.rs", "src/conventions/tests.rs"]);
+    assert!(read(root, &["no-such-folder"]).is_err());
+    Ok(())
+}
+
+/// Where Trellis writes the look's values: the look, the one file each rule does not read.
+const LOOK: &[&str] = &[
+    "crates/trellis-egui/src/look.rs",
+    "crates/trellis-egui/src/look/annotate.rs",
+    "crates/trellis-egui/src/look/chart.rs",
+];
+
+#[test]
+fn trellis_keeps_its_own_conventions() -> io::Result<()> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let sources = read(&root, &["crates", "examples"])?;
+    assert!(sources.iter().any(|source| source.path == LOOK[0]), "sources not found");
+    let rules: Vec<Rule> = RULES.iter().map(|rule| rule.owned_by(LOOK)).collect();
+    let report = check(&sources, &rules);
+    assert!(report.is_clean(), "Trellis breaks its look's conventions:\n{report}");
+    Ok(())
+}

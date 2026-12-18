@@ -8,4 +8,6 @@ steps:
   - name: clippy-default
     run: cargo clippy --locked --workspace --all-targets -- -D warnings
   - name: test
-    run: cargo test --locked --workspace --all-features
+    run: cargo test --locked --workspace --all-features --no-fail-fast
+  - name: doc
+    run: RUSTDOCFLAGS='-D warnings' cargo doc --locked --no-deps --workspace --all-features

@@ -1,0 +1,792 @@
+//! The navigation parts: menus driven as a program's File menu, narrow side bars whose text
+//! never runs under their controls, and every part in
+//! both themes, disabled, clicked and sized from the look.
+
+use egui::{Color32, Event, Key, Rect, Shape, Ui};
+use egui_kittest::kittest::Queryable;
+
+use super::menu::MENU_TRAILING_INSET;
+use super::*;
+use crate::look::{
+    ACTIVITY_SIZE, CONTROL_HEIGHT, DARK, LIGHT, MENU_TEXT_INSET, NAV_ROW_HEIGHT, ROW_HEIGHT, TAB_HEIGHT, TAB_MIN_WIDTH,
+    Tone,
+};
+use crate::testing::{click, frame_ctx, key, themed, with_icons};
+use crate::testing::{fills, icon};
+
+/// Text visible after the painter's clip, paired with its string.
+fn painted_text(output: &egui::FullOutput) -> Vec<(String, Rect)> {
+    output
+        .shapes
+        .iter()
+        .filter_map(|shape| match &shape.shape {
+            Shape::Text(text) if text.galley.job.text.chars().any(char::is_alphanumeric) => Some((
+                text.galley.job.text.clone(),
+                Rect::from_min_size(text.pos, text.galley.size()).intersect(shape.clip_rect),
+            )),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A plain file row `depth` deep saying `text`.
+fn file_row<'a>(text: &'a str, depth: usize, detail: Option<&'a str>, hint: Option<&'a str>) -> TreeRow<'a> {
+    TreeRow {
+        depth,
+        twistie: None,
+        icon: icon(),
+        tint: LIGHT.text,
+        text,
+        tone: None,
+        detail,
+        hint,
+        selected: false,
+        focused: false,
+    }
+}
+
+#[test]
+fn tree_names_and_directories_never_paint_in_the_trailing_controls() {
+    for width in [60.0, 170.0, 260.0, 520.0] {
+        for depth in [0, 20] {
+            let ctx = egui::Context::default();
+            let mut action = Rect::NOTHING;
+            let mut row_rect = Rect::NOTHING;
+            let output = frame_ctx(&ctx, Vec::new(), |ui| {
+                ui.set_width(width);
+                let row = file_row("publication_recovery.rs", depth, Some("中文目录/very/deep/path"), None);
+                row_rect = tree_row_with_trailing(ui, &row, |ui, _| {
+                    action = crate::controls::icon_action(ui, icon(), "stage").rect;
+                })
+                .rect;
+            });
+            assert!(action.right() <= row_rect.right());
+            for (text, rect) in painted_text(&output) {
+                assert!(!rect.is_positive() || rect.right() <= action.left(), "{width} {depth}: {text} {rect:?}");
+            }
+            if depth == 0 {
+                let texts: Vec<_> = painted_text(&output).into_iter().map(|(text, _)| text).collect();
+                let expected = if width >= 260.0 { "publication_recovery.rs" } else { "pub..." };
+                assert!(texts.iter().any(|text| text == expected), "{texts:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn titles_reserve_the_actual_action_width() {
+    let ctx = egui::Context::default();
+    let mut action = Rect::NOTHING;
+    let output = frame_ctx(&ctx, Vec::new(), |ui| {
+        ui.set_width(170.0);
+        part_title(ui, "A very long project name", |ui| {
+            action = crate::controls::icon_action(ui, icon(), "more").rect;
+        });
+    });
+    assert!(!painted_text(&output).is_empty());
+    for (_, rect) in painted_text(&output) {
+        assert!(rect.right() <= action.left(), "{rect:?} {action:?}");
+    }
+}
+
+#[test]
+fn clicking_a_section_action_does_not_fold_it_but_the_row_does() {
+    let mut harness = egui_kittest::Harness::builder().with_size(egui::vec2(170.0, 100.0)).build_ui_state(
+        |ui, state: &mut (bool, bool)| {
+            section_header(ui, "Long project title", None, &mut state.0, |ui| {
+                state.1 |= crate::controls::icon_action(ui, icon(), "add").clicked();
+            });
+        },
+        (false, false),
+    );
+    harness.input_mut().events.push(Event::PointerMoved(egui::pos2(140.0, 11.0)));
+    harness.run_steps(3);
+    harness.get_by_label("add").click();
+    harness.run_steps(3);
+    assert_eq!(*harness.state(), (false, true));
+    harness.get_by_label("Long project title").click();
+    harness.run_steps(3);
+    assert!(harness.state().0, "a click on the row folds it");
+}
+
+/// The texts painted in `harness`'s last frame.
+fn painted<S>(harness: &egui_kittest::Harness<'_, S>) -> Vec<String> {
+    crate::testing::texts(&harness.output().shapes)
+}
+
+/// A row whose name is shortened says its full name on hover, alone or before a hint that
+/// does not hold it; a row shown whole says nothing more than its hint.
+#[test]
+fn a_shortened_tree_row_says_its_full_name_on_hover() {
+    const NAME: &str = "publication_recovery.rs";
+    for (width, hint, expected) in [
+        (100.0, None, Some(NAME.to_string())),
+        (100.0, Some("a table view"), Some(format!("{NAME}\na table view"))),
+        (100.0, Some("deep/publication_recovery.rs"), Some("deep/publication_recovery.rs".to_string())),
+        (400.0, None, None),
+        (400.0, Some("a table view"), Some("a table view".to_string())),
+    ] {
+        let mut harness = egui_kittest::Harness::builder().with_size(egui::vec2(width, 60.0)).build_ui(move |ui| {
+            tree_row(ui, &file_row(NAME, 0, None, hint));
+        });
+        harness.ctx.all_styles_mut(|style| style.interaction.tooltip_delay = 0.0);
+        harness.get_by_label(NAME).hover();
+        harness.run_steps(3);
+        let texts = painted(&harness);
+        let said: Vec<&String> = texts.iter().filter(|text| text.contains(NAME) || text.contains("view")).collect();
+        match &expected {
+            Some(expected) => assert!(said.contains(&expected), "{width} {hint:?}: {texts:?}"),
+            None => assert_eq!(said, [NAME], "{width}: only the name painted"),
+        }
+    }
+}
+
+/// A tree row chosen in a list with the keyboard takes the accent's soft fill, without it the
+/// muted fill; its tone colours its name unless chosen with the keyboard.
+#[test]
+fn a_tree_row_s_fill_and_ink_follow_its_list_s_focus_and_tone() {
+    for theme in crate::look::Theme::ALL {
+        let dark = theme.dark;
+        let palette = theme.palette();
+        for (focused, fill) in [(true, palette.accent_soft), (false, palette.muted)] {
+            let ctx = crate::testing::in_theme(theme);
+            let output = frame_ctx(&ctx, Vec::new(), |ui| {
+                let row =
+                    TreeRow { selected: true, focused, tone: Some(Tone::Danger), ..file_row("a.rs", 1, None, None) };
+                let response = tree_row(ui, &row);
+                assert_eq!(response.rect.height(), ROW_HEIGHT);
+            });
+            assert!(fills(&output.shapes).iter().any(|(_, painted)| *painted == fill), "{dark} {focused}");
+            let ink = output.shapes.iter().find_map(|shape| match &shape.shape {
+                Shape::Text(text) if text.galley.job.text == "a.rs" => Some(text.fallback_color),
+                _ => None,
+            });
+            let expected = if focused { palette.text } else { palette.danger };
+            assert_eq!(ink, Some(expected), "{dark} {focused}");
+        }
+    }
+}
+
+/// Renaming in place: Enter takes the name, Esc keeps the old one.
+#[test]
+fn a_row_being_renamed_answers_enter_and_esc() {
+    let ctx = themed(false);
+    let mut text = String::from("notes.txt");
+    let mut run = |events: Vec<Event>, focus: bool| {
+        let mut edit = RowEdit::Editing;
+        frame_ctx(&ctx, events, |ui| {
+            edit = tree_row_editing(ui, &file_row("notes.txt", 0, None, None), &mut text, focus);
+        });
+        edit
+    };
+    assert_eq!(run(Vec::new(), true), RowEdit::Editing);
+    assert_eq!(run(vec![key(Key::Escape)], false), RowEdit::Cancelled);
+    run(Vec::new(), true);
+    assert_eq!(run(Vec::new(), false), RowEdit::Editing);
+    assert_eq!(run(vec![key(Key::Enter)], false), RowEdit::Done);
+}
+
+/// The name being typed keeps the tag margin inside the field's accent border, in both themes.
+#[test]
+fn a_row_being_renamed_keeps_its_text_off_the_field_s_border() {
+    for theme in crate::look::Theme::ALL {
+        let dark = theme.dark;
+        let ctx = crate::testing::in_theme(theme);
+        let mut text = String::from("notes.txt");
+        let output = frame_ctx(&ctx, Vec::new(), |ui| {
+            tree_row_editing(ui, &file_row("notes.txt", 0, None, None), &mut text, false);
+        });
+        let border = output.shapes.iter().find_map(|clipped| match &clipped.shape {
+            Shape::Rect(rect) if rect.stroke.width > 0.0 => Some(rect.rect),
+            _ => None,
+        });
+        let name = output.shapes.iter().find_map(|clipped| match &clipped.shape {
+            Shape::Text(shape) if shape.galley.job.text == "notes.txt" => Some(shape.pos.x),
+            _ => None,
+        });
+        let (border, name) = (border.expect("the editing row has a border"), name.expect("the name is painted"));
+        assert!(name - border.left() >= f32::from(crate::look::TAG_MARGIN.left) - 0.5, "{dark}: {name} in {border:?}");
+    }
+}
+
+/// A side navigation's rows are a tall row's height, tinted when current, clicked as rows;
+/// a group says how many rows it hides while folded.
+#[test]
+fn navigation_rows_are_tall_rows_that_answer_clicks() {
+    for theme in crate::look::Theme::ALL {
+        let dark = theme.dark;
+        let palette = theme.palette();
+        let ctx = crate::testing::in_theme(theme);
+        let mut rects = (Rect::NOTHING, Rect::NOTHING);
+        let output = frame_ctx(&ctx, Vec::new(), |ui| {
+            rects.0 = nav_item(ui, icon(), "Projects", true).rect;
+            rects.1 = nav_group(ui, "Datasets", 3, true).rect;
+        });
+        assert_eq!((rects.0.height(), rects.1.height()), (NAV_ROW_HEIGHT, NAV_ROW_HEIGHT));
+        assert!(fills(&output.shapes).iter().any(|(rect, fill)| *rect == rects.0 && *fill == palette.accent_soft));
+        assert!(painted_text(&output).iter().any(|(text, _)| text == "Datasets (3)"));
+        let mut clicked = false;
+        for event in click(rects.0.center()) {
+            frame_ctx(&ctx, vec![event], |ui| {
+                clicked |= nav_item(ui, icon(), "Projects", false).clicked();
+                nav_group(ui, "Datasets", 3, false);
+            });
+        }
+        assert!(clicked, "{dark}");
+    }
+}
+
+/// Quick input's row is filled when chosen and fits its keys at the right end.
+#[test]
+fn a_quick_row_is_filled_when_chosen() {
+    let ctx = themed(true);
+    let output = frame_ctx(&ctx, Vec::new(), |ui| {
+        ui.set_width(300.0);
+        let row = quick_row(ui, Some((icon(), DARK.accent)), "Open File", "src", "Ctrl+O", true);
+        assert_eq!(row.rect.height(), ROW_HEIGHT);
+        tool_separator(ui);
+    });
+    assert!(fills(&output.shapes).iter().any(|(_, fill)| *fill == DARK.accent_soft));
+    let texts = painted_text(&output);
+    let keys = texts.iter().find(|(text, _)| text == "Ctrl+O").expect("the shortcut is painted").1;
+    assert!(keys.right() <= 300.0);
+}
+
+/// What the menu in [`menu_harness`] records: which items were chosen.
+#[derive(Default)]
+struct MenuChoices {
+    preferences: bool,
+    recent: Option<&'static str>,
+    removed: bool,
+}
+
+/// A "File" button whose menu holds an item with keys, a danger item and a submenu item,
+/// as a program's File menu; the submenu offers two folders and is `enabled` or not.
+fn menu_harness(enabled: bool) -> egui_kittest::Harness<'static, MenuChoices> {
+    let mut harness = egui_kittest::Harness::builder().with_size(egui::vec2(600.0, 300.0)).build_ui_state(
+        move |ui, choices: &mut MenuChoices| {
+            let file = crate::controls::secondary_button(ui, "File");
+            menu_popup(&file).show(|ui| {
+                ui.set_min_width(220.0);
+                choices.preferences |= MenuItem::new("Preferences").keys("Ctrl+,").show(ui).clicked();
+                menu_separator(ui);
+                choices.removed |= danger_menu_item(ui, "Remove").clicked();
+                menu_heading(ui, "Recent");
+                submenu_item(ui, "Open recent", enabled, |ui| {
+                    for folder in ["folder-a", "folder-b"] {
+                        if menu_item(ui, folder).clicked() {
+                            choices.recent = Some(folder);
+                        }
+                    }
+                });
+            });
+        },
+        MenuChoices::default(),
+    );
+    harness.run();
+    harness
+}
+
+/// Open the "File" menu of `harness`.
+fn open_file_menu(harness: &mut egui_kittest::Harness<'_, MenuChoices>) {
+    with_icons(&harness.ctx);
+    harness.get_by_label("File").click();
+    harness.run();
+    assert!(harness.query_by_label("Open recent").is_some(), "the File menu opens");
+}
+
+/// Where `text` was painted in `harness`'s last frame, and in what colour.
+fn painted_at(harness: &egui_kittest::Harness<'_, MenuChoices>, text: &str) -> Option<(Rect, Color32)> {
+    harness.output().shapes.iter().find_map(|shape| match &shape.shape {
+        Shape::Text(shown) if shown.galley.job.text == text => {
+            Some((Rect::from_min_size(shown.pos, shown.galley.size()), shown.fallback_color))
+        }
+        _ => None,
+    })
+}
+
+/// A submenu item's text starts where a plain item's does, both a row's height, and it has a
+/// chevron at its right end; a danger item reads in the danger colour.
+#[test]
+fn a_submenu_item_lines_up_with_menu_items_and_has_a_chevron() {
+    for enabled in [true, false] {
+        let mut harness = menu_harness(enabled);
+        open_file_menu(&mut harness);
+        let (plain, _) = painted_at(&harness, "Preferences").expect("the menu is open");
+        let (submenu, _) = painted_at(&harness, "Open recent").expect("the menu is open");
+        assert_eq!(plain.left(), submenu.left(), "{enabled}: texts line up");
+        let plain_row = harness.get_by_label("Preferences").rect();
+        let submenu_row = harness.get_by_label("Open recent").rect();
+        assert_eq!(plain.left() - plain_row.left(), MENU_TEXT_INSET, "{enabled}");
+        assert_eq!((plain_row.left(), plain_row.width()), (submenu_row.left(), submenu_row.width()));
+        assert_eq!((plain_row.height(), submenu_row.height()), (ROW_HEIGHT, ROW_HEIGHT));
+        let keys = painted_at(&harness, "Ctrl+,").expect("the menu is open").0;
+        assert!((keys.right() - (plain_row.right() - MENU_TRAILING_INSET)).abs() < 0.5, "keys at the right end");
+        let chevron = harness.output().shapes.iter().any(|shape| {
+            let bounds = shape.shape.visual_bounding_rect();
+            matches!(shape.shape, Shape::Mesh(_))
+                && submenu_row.contains_rect(bounds)
+                && bounds.left() > submenu.right()
+                && bounds.right() <= submenu_row.right() - MENU_TRAILING_INSET + 1.0
+        });
+        assert!(chevron, "{enabled}: a chevron at the submenu item's right end");
+        let palette = if harness.ctx.global_style().visuals.dark_mode { DARK } else { LIGHT };
+        assert_eq!(painted_at(&harness, "Remove").expect("the menu is open").1, palette.danger);
+    }
+}
+
+/// Hovering a submenu item opens its submenu; choosing an item there reports it and closes
+/// the whole menu.
+#[test]
+fn hovering_a_submenu_item_opens_it_and_a_choice_closes_the_menu() {
+    let mut harness = menu_harness(true);
+    open_file_menu(&mut harness);
+    assert!(harness.query_by_label("folder-a").is_none(), "closed before hovering");
+    harness.get_by_label("Open recent").hover();
+    harness.run();
+    assert!(harness.query_by_label("folder-b").is_some(), "hovering opens the submenu");
+    let submenu_row = harness.get_by_label("Open recent").rect();
+    let folder = harness.get_by_label("folder-a").rect();
+    assert!(folder.left() >= submenu_row.right() - 1.0, "beside the item: {folder:?} {submenu_row:?}");
+    harness.get_by_label("folder-b").click();
+    harness.run();
+    assert_eq!(harness.state().recent, Some("folder-b"));
+    assert!(!harness.state().preferences && !harness.state().removed);
+    assert!(harness.query_by_label("Open recent").is_none(), "the whole menu closes");
+}
+
+/// A plain item chosen closes the menu and says so.
+#[test]
+fn choosing_an_item_closes_the_menu() {
+    let mut harness = menu_harness(true);
+    open_file_menu(&mut harness);
+    harness.get_by_label("Remove").click();
+    harness.run();
+    assert!(harness.state().removed);
+    assert!(harness.query_by_label("Preferences").is_none(), "the menu closes");
+}
+
+/// A disabled submenu item opens nothing, hovered or clicked.
+#[test]
+fn a_disabled_submenu_item_does_not_open() {
+    let mut harness = menu_harness(false);
+    open_file_menu(&mut harness);
+    harness.get_by_label("Open recent").hover();
+    harness.run();
+    assert!(harness.query_by_label("folder-a").is_none(), "hovering opens nothing");
+    assert!(harness.query_by_label("Preferences").is_some(), "the menu is still open while hovered");
+    harness.get_by_label("Open recent").click();
+    for _ in 0..5 {
+        harness.step();
+        assert!(harness.query_by_label("folder-a").is_none(), "clicking opens nothing");
+    }
+    assert_eq!(harness.state().recent, None);
+}
+
+/// What opens a menu of entries in Trellis: a menu bar's name, a button, a combo box.
+#[derive(Clone, Copy, Debug)]
+enum Opener {
+    MenuBar,
+    Button,
+    Combo,
+}
+
+/// What a menu of [`opened_by`] records: where its heading and separator were drawn, and
+/// whether its one enabled entry was chosen.
+struct Entries {
+    opener: Rect,
+    heading: Rect,
+    separator: Rect,
+    chosen: bool,
+}
+
+/// The rows of a menu of entries: a heading, a disabled entry, a separator and an entry.
+fn entries(ui: &mut Ui, drawn: &mut Entries) {
+    let row = |ui: &mut Ui, add: &mut dyn FnMut(&mut Ui)| {
+        let top = ui.min_rect().bottom();
+        add(ui);
+        Rect::from_x_y_ranges(ui.min_rect().x_range(), top..=ui.min_rect().bottom())
+    };
+    drawn.heading = row(ui, &mut |ui| menu_heading(ui, "Clipboard"));
+    MenuItem::new("Paste").enabled(false).show(ui);
+    drawn.separator = row(ui, &mut menu_separator);
+    drawn.chosen |= menu_item(ui, "Copy").clicked();
+}
+
+/// A window whose `opener`, named "Edit", opens [`entries`].
+fn opened_by(opener: Opener) -> egui_kittest::Harness<'static, Entries> {
+    let mut harness = egui_kittest::Harness::builder().with_size(egui::vec2(600.0, 300.0)).build_ui_state(
+        move |ui, drawn: &mut Entries| {
+            drawn.opener = match opener {
+                Opener::MenuBar => crate::shell::menu(ui, "Edit", |ui| entries(ui, drawn)).0.rect,
+                Opener::Button => {
+                    let button = crate::controls::secondary_button(ui, "Edit");
+                    menu_popup(&button).show(|ui| entries(ui, drawn));
+                    button.rect
+                }
+                Opener::Combo => {
+                    crate::controls::combo_box(ui, "edit", "Edit").show_ui(ui, |ui| entries(ui, drawn)).response.rect
+                }
+            };
+        },
+        Entries { opener: Rect::NOTHING, heading: Rect::NOTHING, separator: Rect::NOTHING, chosen: false },
+    );
+    harness.run();
+    let at = harness.state().opener.center();
+    click_at(&mut harness, at);
+    harness
+}
+
+/// A click of the primary button at `at` in `harness`, the pointer moved there first.
+fn click_at(harness: &mut egui_kittest::Harness<'_, Entries>, at: egui::Pos2) {
+    harness.hover_at(at);
+    harness.run();
+    for pressed in [true, false] {
+        let modifiers = egui::Modifiers::NONE;
+        harness.event(Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers });
+    }
+    harness.run();
+}
+
+/// Whatever opens it, a menu stays open when its disabled entry, its heading or its
+/// separator is clicked, and closes when an entry is chosen.
+#[test]
+fn a_menu_stays_open_until_an_entry_is_chosen() {
+    for opener in [Opener::MenuBar, Opener::Button, Opener::Combo] {
+        let mut harness = opened_by(opener);
+        assert!(harness.query_by_label("Copy").is_some(), "{opener:?}: open");
+        let (heading, separator) = (harness.state().heading, harness.state().separator);
+        for at in [harness.get_by_label("Paste").rect().center(), heading.center(), separator.center()] {
+            click_at(&mut harness, at);
+            assert!(harness.query_by_label("Copy").is_some(), "{opener:?}: a click at {at:?} leaves it open");
+        }
+        harness.get_by_label("Copy").click();
+        harness.run();
+        assert!(harness.state().chosen, "{opener:?}");
+        assert!(harness.query_by_label("Copy").is_none(), "{opener:?}: a choice closes it");
+    }
+}
+
+/// The labels among `labels` focused in `harness`.
+fn focused(harness: &egui_kittest::Harness<'_, MenuChoices>, labels: &[&str]) -> Vec<String> {
+    labels
+        .iter()
+        .filter(|label| harness.query_by_label(label).is_some_and(|node| node.is_focused()))
+        .map(|label| label.to_string())
+        .collect()
+}
+
+/// Press `key` in `harness` and let it settle.
+fn press(harness: &mut egui_kittest::Harness<'_, MenuChoices>, key: Key) {
+    harness.key_press(key);
+    harness.run();
+}
+
+/// From the keyboard, as in a desktop menu: → on a submenu's item opens it and moves into it,
+/// ↓ moves down it, ← and Esc go back to the item with the menu still open, Enter chooses.
+#[test]
+fn a_submenu_is_entered_left_and_chosen_from_by_keys() {
+    let rows = ["Preferences", "Remove", "Open recent", "folder-a", "folder-b"];
+    let mut harness = menu_harness(true);
+    open_file_menu(&mut harness);
+    harness.remove_cursor();
+    harness.get_by_label("Open recent").focus();
+    harness.run();
+    press(&mut harness, Key::ArrowRight);
+    assert_eq!(focused(&harness, &rows), ["folder-a"], "→ opens the submenu and enters it");
+    press(&mut harness, Key::ArrowDown);
+    assert_eq!(focused(&harness, &rows), ["folder-b"]);
+    for back in [Key::ArrowLeft, Key::Escape] {
+        press(&mut harness, back);
+        assert_eq!(focused(&harness, &rows), ["Open recent"], "{back:?} goes back to the item");
+        assert!(harness.query_by_label("folder-a").is_none(), "{back:?} closes the submenu");
+        assert!(harness.query_by_label("Preferences").is_some(), "{back:?} leaves the menu open");
+        press(&mut harness, Key::ArrowRight);
+        assert_eq!(focused(&harness, &rows), ["folder-a"], "after {back:?}, → enters again");
+    }
+    press(&mut harness, Key::ArrowDown);
+    press(&mut harness, Key::Enter);
+    assert_eq!(harness.state().recent, Some("folder-b"));
+    assert!(harness.query_by_label("Preferences").is_none(), "a choice closes the whole menu");
+}
+
+/// A menu is as wide as its items need (and its own minimum), not as wide as egui's default
+/// area.
+#[test]
+fn a_menu_is_as_wide_as_its_items_need() {
+    let mut harness = menu_harness(true);
+    open_file_menu(&mut harness);
+    let row = harness.get_by_label("Preferences").rect();
+    let default_area = harness.ctx.global_style().spacing.default_area_size.x;
+    assert!(row.width() < default_area / 2.0, "{row:?}");
+    assert!(row.width() >= 220.0, "the menu's own minimum: {row:?}");
+}
+
+/// A disabled item is faint and is never chosen; a checked one is a choice with a tick.
+#[test]
+fn a_disabled_item_is_never_chosen_and_a_checked_one_is_ticked() {
+    for theme in crate::look::Theme::ALL {
+        let dark = theme.dark;
+        let palette = theme.palette();
+        let ctx = crate::testing::in_theme(theme);
+        with_icons(&ctx);
+        let mut rects = (Rect::NOTHING, Rect::NOTHING);
+        let output = frame_ctx(&ctx, Vec::new(), |ui| {
+            rects.0 = MenuItem::new("Paste").enabled(false).show(ui).rect;
+            rects.1 = MenuItem::new("Wrap").checked(true).show(ui).rect;
+        });
+        let paste_ink = output.shapes.iter().find_map(|shape| match &shape.shape {
+            Shape::Text(text) if text.galley.job.text == "Paste" => Some(text.fallback_color),
+            _ => None,
+        });
+        assert_ne!(paste_ink, Some(palette.text), "{dark}: a disabled item is faint");
+        let tick = output.shapes.iter().any(|shape| {
+            matches!(shape.shape, Shape::Mesh(_)) && rects.1.contains_rect(shape.shape.visual_bounding_rect())
+        });
+        assert!(tick, "{dark}: the checked item has its tick");
+        let mut chosen = false;
+        for event in click(rects.0.center()) {
+            frame_ctx(&ctx, vec![event], |ui| {
+                chosen |= MenuItem::new("Paste").enabled(false).show(ui).clicked();
+            });
+        }
+        assert!(!chosen, "{dark}: a disabled item is not chosen");
+    }
+}
+
+/// A segmented control answers a click on another option, never on the current one; a tab
+/// bar the same; a tab with a count is wider by its badge.
+#[test]
+fn segments_and_tabs_answer_clicks_on_other_options() {
+    #[derive(Clone, Copy, PartialEq, Debug)]
+    enum View {
+        Grid,
+        List,
+    }
+    let options = [(View::Grid, "Grid"), (View::List, "List")];
+    for theme in crate::look::Theme::ALL {
+        let dark = theme.dark;
+        let ctx = crate::testing::in_theme(theme);
+        let mut got = (None, None);
+        let mut find = |ui: &mut Ui| {
+            got.0 = segmented(ui, View::Grid, &options).or(got.0);
+            got.1 = tab_bar(ui, View::Grid, &options).or(got.1);
+        };
+        // The first segment and the first tab are the current ones: nothing is answered.
+        let mut first = (Rect::NOTHING, Rect::NOTHING);
+        frame_ctx(&ctx, Vec::new(), |ui| {
+            first.0 = ui.scope(|ui| segmented(ui, View::Grid, &options)).response.rect;
+            first.1 = ui.scope(|ui| tab_bar(ui, View::Grid, &options)).response.rect;
+        });
+        for rect in [first.0, first.1] {
+            for event in click(egui::pos2(rect.right() - 20.0, rect.center().y)) {
+                frame_ctx(&ctx, vec![event], &mut find);
+            }
+        }
+        assert_eq!(got, (Some(View::List), Some(View::List)), "{dark}");
+        let mut widths = (0.0, 0.0);
+        frame_ctx(&ctx, Vec::new(), |ui| {
+            let plain = tab(ui, "Problems", false, None);
+            let counted = tab(ui, "Problems", false, Some(3));
+            assert_eq!(plain.rect.height(), CONTROL_HEIGHT);
+            widths = (plain.rect.width(), counted.rect.width());
+        });
+        assert!(widths.1 > widths.0 + 10.0, "{widths:?}");
+    }
+}
+
+/// Steps shrink proportionally when the row is too narrow for them.
+#[test]
+fn steps_fit_the_row() {
+    let ctx = themed(false);
+    let steps_list = [(1, "Choose the data"), (2, "Set the parameters"), (3, "Review and start")];
+    let mut widths = (Vec::new(), Vec::new());
+    frame_ctx(&ctx, Vec::new(), |ui| {
+        widths.0 = super::tabs::step_widths(ui, &steps_list, 1000.0);
+        widths.1 = super::tabs::step_widths(ui, &steps_list, 200.0);
+        steps(ui, 2, &steps_list, |step| step > 2);
+    });
+    let sum: f32 = widths.1.iter().sum();
+    assert!(sum <= 200.0, "{:?}", widths.1);
+    for (wide, narrow) in widths.0.iter().zip(&widths.1) {
+        assert!(narrow < wide);
+    }
+}
+
+/// An editor tab is a strip's height, at least its least width; its close button closes it,
+/// its body does not.
+#[test]
+fn an_editor_tab_closes_by_its_button_only() {
+    for theme in crate::look::Theme::ALL {
+        let dark = theme.dark;
+        let ctx = crate::testing::in_theme(theme);
+        let tab = |selected| EditorTab {
+            name: "main.rs",
+            icon: icon(),
+            tint: LIGHT.accent,
+            selected,
+            pane_chosen: true,
+            dirty: false,
+            conflict: false,
+        };
+        let mut shown = None;
+        frame_ctx(&ctx, Vec::new(), |ui| shown = Some(editor_tab(ui, &tab(true)).response.rect));
+        let rect = shown.expect("the tab is drawn in the frame");
+        assert_eq!(rect.height(), TAB_HEIGHT);
+        assert!(rect.width() >= TAB_MIN_WIDTH);
+        let mut closed = false;
+        let mut clicked = false;
+        for event in click(egui::pos2(rect.right() - CONTROL_HEIGHT / 2.0, rect.center().y)) {
+            frame_ctx(&ctx, vec![event], |ui| closed |= editor_tab(ui, &tab(true)).close);
+        }
+        for event in click(egui::pos2(rect.left() + 20.0, rect.center().y)) {
+            frame_ctx(&ctx, vec![event], |ui| {
+                let response = editor_tab(ui, &tab(true));
+                clicked |= response.response.clicked();
+                closed &= !response.close;
+            });
+        }
+        assert!(closed && clicked, "{dark}: {closed} {clicked}");
+    }
+}
+
+/// Under high contrast a tab changed elsewhere shows the danger tone's icon after its name, so
+/// the conflict does not rest on its name's colour; the standard and glass themes keep their
+/// look.
+#[test]
+fn an_editor_tab_in_conflict_is_marked_by_more_than_colour_under_high_contrast() {
+    for theme in crate::look::Theme::ALL {
+        let palette = theme.palette();
+        let ctx = crate::testing::in_theme(theme);
+        with_icons(&ctx);
+        for conflict in [false, true] {
+            let tab = EditorTab {
+                name: "lib.rs",
+                icon: icon(),
+                tint: palette.accent,
+                selected: false,
+                pane_chosen: true,
+                dirty: false,
+                conflict,
+            };
+            let mut output = frame_ctx(&ctx, Vec::new(), |ui| _ = editor_tab(ui, &tab));
+            for _ in 0..2 {
+                output = frame_ctx(&ctx, Vec::new(), |ui| _ = editor_tab(ui, &tab));
+            }
+            let marked = crate::testing::shapes(&output.shapes).into_iter().any(|shape| match shape {
+                Shape::Mesh(mesh) => {
+                    (shape.visual_bounding_rect().width() - crate::look::ICON_SMALL).abs() < 0.5
+                        && mesh.vertices.iter().all(|vertex| vertex.color == palette.danger)
+                }
+                _ => false,
+            });
+            let expected = conflict && palette.is_high_contrast();
+            assert_eq!(marked, expected, "{}: conflict {conflict}", theme.label());
+        }
+    }
+}
+
+/// A status item's ink and fill follow what it stands on; an activity button is the bar's
+/// width and shows its count.
+#[test]
+fn bar_items_take_their_colours_and_sizes_from_the_look() {
+    for theme in crate::look::Theme::ALL {
+        let dark = theme.dark;
+        let palette = theme.palette();
+        let ctx = crate::testing::in_theme(theme);
+        let mut rects = Vec::new();
+        let output = frame_ctx(&ctx, Vec::new(), |ui| {
+            ui.horizontal(|ui| {
+                rects.push(status_item(ui, Some(icon()), "main", StatusEmphasis::Plain).rect);
+                rects.push(status_item(ui, None, "ssh: host", StatusEmphasis::Accent).rect);
+                rects.push(activity_item(ui, icon(), "Explorer", true, Some(120)).rect);
+                rects.push(activity_text_item(ui, "AI", "Agents", false).rect);
+            });
+        });
+        assert!(rects[0].height() >= ROW_HEIGHT);
+        assert!(fills(&output.shapes).iter().any(|(rect, fill)| *rect == rects[1] && *fill == palette.accent));
+        let inks: Vec<Color32> = output
+            .shapes
+            .iter()
+            .filter_map(|shape| match &shape.shape {
+                Shape::Text(text) if text.galley.job.text == "ssh: host" => Some(text.fallback_color),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(inks, [palette.on_accent]);
+        assert_eq!(rects[2].size(), egui::Vec2::splat(ACTIVITY_SIZE));
+        assert!(painted_text(&output).iter().any(|(text, _)| text == "99+"), "{dark}: the count is capped");
+        assert!(fills(&output.shapes).iter().any(|(_, fill)| *fill == palette.accent_ink), "{dark}: the active bar");
+        let mut clicked = false;
+        for event in click(rects[3].center()) {
+            frame_ctx(&ctx, vec![event], |ui| {
+                ui.horizontal(|ui| {
+                    status_item(ui, Some(icon()), "main", StatusEmphasis::Plain);
+                    status_item(ui, None, "ssh: host", StatusEmphasis::Accent);
+                    activity_item(ui, icon(), "Explorer", true, Some(120));
+                    clicked |= activity_text_item(ui, "AI", "Agents", false).clicked();
+                });
+            });
+        }
+        assert!(clicked, "{dark}");
+    }
+}
+
+/// The row background of a pick list: the soft accent for the current row, a veil under the
+/// pointer, nothing otherwise.
+#[test]
+fn a_row_background_marks_the_current_and_hovered_rows() {
+    for theme in crate::look::Theme::ALL {
+        let palette = theme.palette();
+        let ctx = crate::testing::in_theme(theme);
+        let rect = Rect::from_min_size(egui::pos2(10.0, 10.0), egui::vec2(100.0, ROW_HEIGHT));
+        let output = frame_ctx(&ctx, Vec::new(), |ui| {
+            row_background(ui, rect, true, false);
+            row_background(ui, rect.translate(egui::vec2(0.0, 30.0)), false, true);
+            row_background(ui, rect.translate(egui::vec2(0.0, 60.0)), false, false);
+        });
+        let painted = fills(&output.shapes);
+        // Under high contrast the current row also has its bar.
+        let bar = usize::from(palette.is_high_contrast());
+        assert_eq!(painted.len(), 2 + bar);
+        assert_eq!(painted[0].1, palette.accent_soft);
+        if bar == 1 {
+            assert_eq!(painted[1].1, palette.accent_ink, "the current row's bar");
+            assert!(painted[1].0.width() >= crate::look::FOCUS_WIDTH_HIGH - 0.01);
+        }
+        assert_eq!(painted[1 + bar].1, palette.veil(0x14));
+    }
+}
+
+/// Every focusable part here shows exactly one focus ring in every theme: a tree row, a
+/// chosen tab and a tool button; under high contrast the look's ring alone.
+#[test]
+fn focused_rows_tabs_and_tool_buttons_have_one_ring_in_every_theme() {
+    for theme in crate::look::Theme::ALL {
+        let rings = [
+            ("row", crate::testing::focus_rings(theme, |ui| tree_row(ui, &file_row("a.rs", 0, None, None)))),
+            ("tab", crate::testing::focus_rings(theme, |ui| tab(ui, "Problems", true, None))),
+            ("tool", crate::testing::focus_rings(theme, |ui| crate::controls::icon_action(ui, icon(), "Copy"))),
+        ];
+        for (part, count) in rings {
+            assert_eq!(count, 1, "{part} in {theme:?}");
+        }
+    }
+}
+
+/// A count pill on the chrome is the accent carrying its text, in every theme (a badge over a
+/// picture is the tone's solid fill, `layout`'s tests).
+#[test]
+fn a_count_pill_on_the_chrome_is_the_accent() {
+    for theme in crate::look::Theme::ALL {
+        let ctx = crate::testing::in_theme(theme);
+        let output = crate::testing::frame_ctx(&ctx, Vec::new(), |ui| {
+            tab(ui, "Problems", false, Some(3));
+        });
+        let palette = theme.palette();
+        let pill = crate::testing::fills(&output.shapes)
+            .into_iter()
+            .any(|(rect, fill)| fill == palette.accent && (rect.height() - crate::look::BADGE_HEIGHT).abs() < 0.5);
+        assert!(pill, "{}: the pill in the accent", theme.name());
+    }
+}

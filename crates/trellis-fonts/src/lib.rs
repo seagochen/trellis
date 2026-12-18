@@ -1,4 +1,4 @@
-//! The system's fonts for an interface (homology#67, moved from Crescent's `fonts`, homology#29):
+//! The system's fonts for an interface:
 //! fonts for Chinese, Japanese and Korean, which an interface library's own fonts do not
 //! have, and, when a program wants them, the system's interface font (Segoe UI, San
 //! Francisco, Noto Sans …) and code font (Cascadia Mono, Consolas, Menlo, DejaVu Sans Mono).
@@ -11,6 +11,10 @@
 //! baseline ([`line_metrics`], [`baseline_shift`]). [`resolve`] does all of it and gives the
 //! bytes; an interface library installs them (`trellis_egui::fonts` for egui). Nothing
 //! here depends on one, so a program that draws text into images uses the same fonts.
+//!
+//! A file is used only when it reads and is a font to draw with: an empty, damaged or
+//! truncated file, or a web font (WOFF, WOFF2), is passed over for the next one tried
+//! ([`first_readable`]), and where none is left the interface library's own fonts draw.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -29,11 +33,15 @@ pub struct Choice<'a> {
     pub files: &'a dyn FontFiles,
 }
 
-/// How the program reads the system's font files: the library does no
-/// input or output of its own.
+/// How the program reads the system's font files: the lookup itself reads
+/// nothing but through this, so a program may pass its own source (an
+/// archive, a test's fixtures). [`LocalFiles`] is the one that reads this
+/// computer's disk.
 pub trait FontFiles {
-    /// The bytes of the file at `path`, when it can be read.
-    fn read(&self, path: &Path) -> Option<Vec<u8>>;
+    /// The bytes of the file at `path`, when it can be read. They are kept for as long as
+    /// the program runs (an interface library holds fonts that long anyway), so a source
+    /// that reads a disk keeps each file once, as [`LocalFiles`] does.
+    fn read(&self, path: &Path) -> Option<&'static [u8]>;
     /// The entries of the folder `dir`, none when it cannot be read.
     fn list(&self, dir: &Path) -> Vec<PathBuf>;
 }
@@ -108,14 +116,13 @@ fn mac_font_asset(file: &str, files: &dyn FontFiles) -> Vec<PathBuf> {
         })
         .collect();
     sets.sort();
-    // Where it may be, the newest set first: the first that reads is used.
+    // Where it may be, the newest set first: the first that reads as a font is used.
     sets.iter().rev().flat_map(|set| files.list(set)).map(|asset| asset.join("AssetData").join(file)).collect()
 }
 
 /// General CJK fonts, by system, in the order they are tried: what [`Choice::general`] is
-/// unless a program keeps its own list. One list for every program (homology#67): Crescent's
-/// `fonts::GENERAL` and AnnotaryCat's `look::CJK_FONTS` merged, the fonts only one had
-/// kept in its place.
+/// unless a program keeps its own list. One list for every program: two
+/// programs' lists merged, the fonts only one had kept in its place.
 #[rustfmt::skip] // One font a line reads as the list it is.
 pub const GENERAL: &[&str] = &[
     // Windows
@@ -170,33 +177,39 @@ pub fn fallbacks(choice: &Choice<'_>) -> [(&'static str, Vec<PathBuf>, String); 
     ]
 }
 
-/// The font files read so far: each is read once, however often the
-/// language changes, and kept for as long as the program runs (an interface library holds
-/// fonts that long anyway).
-static READ: Mutex<BTreeMap<PathBuf, &'static [u8]>> = Mutex::new(BTreeMap::new());
-
-/// The first of `paths` that can be read: its path and bytes.
+/// The first of `paths` that `files` can read as a font: its path and bytes. A file that
+/// cannot be read is passed over, and so is one that reads but is no font to draw with
+/// (empty, damaged, truncated, a web font): the next path is tried, and none is given when
+/// no path is left. Every font [`resolve`] gives, the program's named one too, comes from
+/// here.
 pub fn first_readable<'a>(
     paths: impl IntoIterator<Item = &'a Path>,
     files: &dyn FontFiles,
 ) -> Option<(PathBuf, &'static [u8])> {
-    paths.into_iter().find_map(|path| {
-        let mut read = READ.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(bytes) = read.get(path) {
-            return Some((path.to_path_buf(), *bytes));
-        }
-        let bytes: &'static [u8] = Box::leak(files.read(path)?.into_boxed_slice());
-        read.insert(path.to_path_buf(), bytes);
-        Some((path.to_path_buf(), bytes))
-    })
+    let font = |path: &Path| files.read(path).filter(|bytes| font_at(bytes, 0).is_some());
+    paths.into_iter().find_map(|path| font(path).map(|bytes| (path.to_path_buf(), bytes)))
+}
+
+/// Face `index` of the font file `bytes`, when it is a font to draw with: it parses as an
+/// interface library parses it (skrifa, epaint's own parser, which stops the program on a
+/// font it cannot parse), and its table directory and every table it lists are in the file,
+/// so a truncated file is not one. A web font (WOFF, WOFF2) is compressed, and is not one
+/// either.
+fn font_at(bytes: &[u8], index: u32) -> Option<skrifa::FontRef<'_>> {
+    let font = skrifa::FontRef::from_index(bytes, index).ok()?;
+    let directory = font.table_directory();
+    let records = directory.table_records();
+    let whole = records.len() == usize::from(directory.num_tables())
+        && records.iter().all(|record| font.table_data(record.tag()).is_some());
+    whole.then_some(font)
 }
 
 /// The face of the font file `bytes` to use for `language`: the first named
-/// by [`faces_for`], else the first face.
+/// by `faces_for`, else the first face.
 pub fn face(bytes: &[u8], language: &str) -> u32 {
     use skrifa::MetadataProvider;
     let names: Vec<String> = (0..)
-        .map_while(|index| skrifa::FontRef::from_index(bytes, index).ok())
+        .map_while(|index| font_at(bytes, index))
         .map(|font| {
             font.localized_strings(skrifa::string::StringId::POSTSCRIPT_NAME)
                 .english_or_first()
@@ -218,10 +231,10 @@ fn pick_face(names: &[String], language: &str) -> u32 {
 }
 
 /// A font's ascent and row height (ascent − descent + line gap) in ems, as
-/// epaint reads them.
+/// epaint reads them; none when face `index` of `bytes` is no font to draw with.
 pub fn line_metrics(bytes: &[u8], index: u32) -> Option<(f32, f32)> {
     use skrifa::MetadataProvider;
-    let font = skrifa::FontRef::from_index(bytes, index).ok()?;
+    let font = font_at(bytes, index)?;
     let metrics = font.metrics(skrifa::instance::Size::unscaled(), skrifa::instance::LocationRef::default());
     let em = f32::from(metrics.units_per_em);
     (em > 0.0).then(|| (metrics.ascent / em, (metrics.ascent - metrics.descent + metrics.leading) / em))
@@ -238,12 +251,22 @@ pub fn baseline_shift(primary: (f32, f32), fallback: (f32, f32)) -> f32 {
 }
 
 /// The files of this computer, read with the standard library: what a program passes as
-/// [`Choice::files`] when it reads fonts itself.
+/// [`Choice::files`] to read the system's fonts from disk. The files it has read are kept
+/// for the whole process, shared by every caller.
 pub struct LocalFiles;
 
+/// The files [`LocalFiles`] has read: each once, however often the language changes.
+static READ: Mutex<BTreeMap<PathBuf, &'static [u8]>> = Mutex::new(BTreeMap::new());
+
 impl FontFiles for LocalFiles {
-    fn read(&self, path: &Path) -> Option<Vec<u8>> {
-        std::fs::read(path).ok()
+    fn read(&self, path: &Path) -> Option<&'static [u8]> {
+        let mut read = READ.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(bytes) = read.get(path) {
+            return Some(bytes);
+        }
+        let bytes: &'static [u8] = Box::leak(std::fs::read(path).ok()?.into_boxed_slice());
+        read.insert(path.to_path_buf(), bytes);
+        Some(bytes)
     }
 
     fn list(&self, dir: &Path) -> Vec<PathBuf> {
@@ -284,7 +307,11 @@ pub struct Resolved {
 }
 
 /// The fonts for `choice`: the system's interface and code fonts when it asks for them,
-/// and the CJK fonts of [`fallbacks`] that are there, each with its face.
+/// and the CJK fonts of [`fallbacks`] that are there, each with its face. Each is the first
+/// of its list that reads as a font ([`first_readable`]): a named font that does not is
+/// passed over like any other file, so the first CJK font may be another file than
+/// [`Choice::named`]; a list with no font in it leaves its font out (`None`, or no CJK
+/// font), and the interface library's own fonts draw instead.
 pub fn resolve(choice: &Choice<'_>) -> Resolved {
     let found = |list: &[&str]| {
         first_readable(list.iter().map(Path::new), choice.files).map(|(path, bytes)| Font { path, bytes })
@@ -311,12 +338,12 @@ mod tests {
         Choice { language, named: None, general: GENERAL, system_text: true, files: &NoFiles }
     }
 
-    /// No files at all: what is tried, not what is found
-    /// (`tests/fonts.rs` draws with this computer's).
+    /// No files at all: what is tried, not what is found (the tests that find fonts give
+    /// stand-in files, egui's own fonts, so they run whatever fonts a computer has).
     struct NoFiles;
 
     impl FontFiles for NoFiles {
-        fn read(&self, _path: &Path) -> Option<Vec<u8>> {
+        fn read(&self, _path: &Path) -> Option<&'static [u8]> {
             None
         }
         fn list(&self, _dir: &Path) -> Vec<PathBuf> {
@@ -343,7 +370,7 @@ mod tests {
     }
 
     /// Whatever the interface language, its own font comes first and
-    /// Chinese, Japanese and Korean fonts follow (#54): Yu Gothic, the
+    /// Chinese, Japanese and Korean fonts follow: Yu Gothic, the
     /// Japanese interface's font, has neither 简 nor Hangul.
     #[test]
     fn every_language_has_fonts_for_every_language_s_name() {
@@ -375,12 +402,21 @@ mod tests {
         assert_eq!(resolve(&editor("zh-Hans")), Resolved::default());
     }
 
+    #[test]
+    fn a_source_never_sees_the_files_another_has_read() {
+        // Any font will do: only that it was read matters, not what it draws.
+        let files = OneFont(epaint_default_fonts::HACK_REGULAR);
+        let one = Choice { files: &files, ..editor("zh-Hans") };
+        assert!(resolve(&one).code.is_some());
+        assert_eq!(resolve(&editor("zh-Hans")), Resolved::default());
+    }
+
     /// A stand-in file system holding one font, under the general list's first name.
-    struct OneFont(Vec<u8>);
+    struct OneFont(&'static [u8]);
 
     impl FontFiles for OneFont {
-        fn read(&self, path: &Path) -> Option<Vec<u8>> {
-            (path == Path::new(GENERAL[0]) || path == Path::new(CODE[0])).then(|| self.0.clone())
+        fn read(&self, path: &Path) -> Option<&'static [u8]> {
+            (path == Path::new(GENERAL[0]) || path == Path::new(CODE[0])).then_some(self.0)
         }
         fn list(&self, _dir: &Path) -> Vec<PathBuf> {
             Vec::new()
@@ -389,12 +425,9 @@ mod tests {
 
     #[test]
     fn a_found_file_is_resolved_once_per_face_and_a_named_one_comes_first() {
-        // Any parseable font will do; the test does not care what it draws.
-        let Some(bytes) = [GENERAL, INTERFACE, CODE].concat().iter().find_map(|path| std::fs::read(path).ok()) else {
-            eprintln!("skipped: no system font on this computer");
-            return;
-        };
-        let files = OneFont(bytes);
+        // Any parseable font will do, the test does not care what it draws: egui's own, so the
+        // test runs on every computer whatever fonts it has.
+        let files = OneFont(epaint_default_fonts::HACK_REGULAR);
         let choice = Choice { language: "zh-Hans", named: None, general: GENERAL, system_text: true, files: &files };
         let resolved = resolve(&choice);
         assert_eq!(resolved.code.as_ref().map(|font| font.path.as_path()), Some(Path::new(CODE[0])));
@@ -409,5 +442,69 @@ mod tests {
         let named = Path::new("/my/font.ttf");
         let plan = fallbacks(&Choice { named: Some(named), ..choice });
         assert_eq!(plan[0].1.first().map(PathBuf::as_path), Some(named));
+    }
+
+    /// A web font's header: a WOFF2 file is compressed, no font to draw with as it is.
+    const WOFF2: &[u8] = b"wOF2\x00\x01\x00\x00\x00\x00\x00\x30\x00\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\
+        \x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00";
+
+    /// Files that read but are no font to draw with, by what is wrong with them.
+    fn not_fonts() -> [(&'static str, &'static [u8]); 6] {
+        let font = epaint_default_fonts::HACK_REGULAR;
+        [
+            ("empty", b""),
+            ("not a font", b"not a font, only text in a file of the wrong kind"),
+            ("woff2", WOFF2),
+            ("cut in its header", &font[..12]),
+            ("cut in its table directory", &font[..40]),
+            ("cut in its tables", &font[..font.len() / 2]),
+        ]
+    }
+
+    /// A stand-in file system: these files, and no folders.
+    struct Files(Vec<(&'static str, &'static [u8])>);
+
+    impl FontFiles for Files {
+        fn read(&self, path: &Path) -> Option<&'static [u8]> {
+            self.0.iter().find(|(at, _)| path == Path::new(at)).map(|(_, bytes)| *bytes)
+        }
+        fn list(&self, _dir: &Path) -> Vec<PathBuf> {
+            Vec::new()
+        }
+    }
+
+    /// Whichever list a file that is no font is first in, the program's named font too, the
+    /// next file is used; and where none is left, nothing is.
+    #[test]
+    fn a_file_that_is_no_font_is_passed_over_for_the_next() {
+        let font = epaint_default_fonts::HACK_REGULAR;
+        for (what, bad) in not_fonts() {
+            let named = "/settings/named.ttf";
+            let files = Files(vec![
+                (named, bad),
+                (INTERFACE[0], bad),
+                (INTERFACE[1], font),
+                (CODE[0], bad),
+                (CODE[1], font),
+                (GENERAL[0], bad),
+                (GENERAL[1], font),
+            ]);
+            let choice = Choice {
+                language: "en",
+                named: Some(Path::new(named)),
+                general: GENERAL,
+                system_text: true,
+                files: &files,
+            };
+            assert_eq!(first_readable([Path::new(named)], &files), None, "{what}");
+            let resolved = resolve(&choice);
+            let path = |font: &Option<Font>| font.as_ref().map(|font| font.path.clone());
+            assert_eq!(path(&resolved.interface), Some(PathBuf::from(INTERFACE[1])), "{what}");
+            assert_eq!(path(&resolved.code), Some(PathBuf::from(CODE[1])), "{what}");
+            assert_eq!(resolved.cjk.first().map(|cjk| cjk.name), Some("cjk"), "{what}");
+            assert!(resolved.cjk.iter().all(|cjk| cjk.font.path == Path::new(GENERAL[1])), "{what}: {resolved:?}");
+            let only_bad = Files(files.0.iter().copied().filter(|(_, bytes)| *bytes == bad).collect());
+            assert_eq!(resolve(&Choice { files: &only_bad, ..choice }), Resolved::default(), "{what}");
+        }
     }
 }

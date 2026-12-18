@@ -5,7 +5,7 @@ components:
   label: trellis-i18n
   paths:
   - crates/trellis-i18n
-  summary: L0 基础（不启动进程、不联网）：Fluent 语言包的机制。
+  summary: L0 基础（不启动进程、不联网）：Fluent 语言包的机制、进程唯一的界面语言、系统 locale（sys-locale）、按英文宽度选写法、语言包检查。
 - id: fonts
   label: trellis-fonts
   paths:
@@ -15,18 +15,77 @@ components:
   label: trellis-winframe
   paths:
   - crates/trellis-winframe
-  summary: L1 界面：Windows 系统框架内的标题栏；唯一允许 unsafe 的 crate（ffi 模块）。
+  summary: L1 界面：窗口与系统的接口：Windows 系统框架内的标题栏；窗口的系统材质（material：Windows 的 Mica/Acrylic、macOS 的 vibrancy，经 window-vibrancy；Linux 返回不可用）；系统外观设置（preferences：高对比、减少透明度，Windows 经 ffi，macOS 经 objc2-app-kit 的安全绑定）；唯一允许 unsafe 的 crate（仅 ffi 模块）。
 - id: egui
   label: trellis-egui
   paths:
   - crates/trellis-egui
-  summary: L1 界面：共用的 egui 部件。
+  summary: L1 界面：共用的 egui 部件与桌面应用框架。公开模块：canvas、controls、conventions、data、dialog、empty、feedback、fonts、history、host_key、icons、layout、live、look、nav、pager、shell、shortcuts、testing、text、texture、window。其中 live 是实时画面（任意线程放入 RGBA 帧的最新帧槽位，或 wgpu feature 下由程序自己的 wgpu 设备渲染进的目标纹理，经 egui-wgpu 注册为 egui 纹理；2D 复用 canvas，3D 把输入交给程序；不含解码/拉流）；texture 是 RGBA 校验与整帧/局部纹理上传；icons 是所有程序共用的唯一一套图标（24 网格线稿 SVG、名称白名单、着色与深度副本）；shell 是程序外壳（标题栏布局、窗口尺寸补偿、菜单栏、命令中心、工作台骨架、分栏、欢迎页、偏好窗口）；fonts 把系统字体装进 egui；window 是自绘边框时的窗口边缘与对话框背后的指针；host_key 是主机密钥对话框；conventions 是源码约定检查；testing 是测试辅助，在 feature testing 后面公开（chart、annotate、markdown 只在 dev-dependencies 开启）。模块列表由 crates/trellis/tests/layers.rs 与 src/lib.rs 对照检查。外部依赖只有 egui 与 unicode-segmentation（按字素缩写名字），可选 egui-wgpu（feature wgpu，仅 live::gpu），测试另用 egui_kittest 驱动菜单与行。
+- id: markdown
+  label: trellis-markdown
+  paths:
+  - crates/trellis-markdown
+  summary: L2 界面内容：Markdown 读成块（pulldown-cmark）并按 look 绘制，含 LaTeX 公式与 Mermaid 流程图；打开链接、代码着色、宿主自绘的图和复制图标由宿主经 Host 注入。
+- id: files
+  label: trellis-files
+  paths:
+  - crates/trellis-files
+  summary: L1 界面：系统文件对话框（rfd 异步对话框，macOS 上为窗口的 sheet，避开 runModal），答复按调用方的 egui Id 在之后的帧取走。
+- id: chart
+  label: trellis-chart
+  paths:
+  - crates/trellis-chart
+  summary: L2 界面内容：统计图表。列式数据 Frame（数值列 NaN 缺失、分类列保序）；统计纯函数（numpy auto 分箱、Scott 带宽高斯 KDE、ECDF、均值与固定种子 bootstrap 置信区间/sd、Tukey 箱线、小提琴、最小二乘与 t 置信带，自带 SplitMix64 与 t 分位数，无数值库依赖）；nice numbers 刻度、数字格式、分类轴；十一种图（scatter、line、hist、kde、ecdf、bar、count、box、violin、heatmap、reg）的构建器、hue/size/style 语义（超过 8 类归并为 Other）、egui Painter 自绘、悬停提示、滚轮缩放与拖动平移、图例开关、复用 data::table 的表格视图与 AccessKit 摘要；状态存 egui memory。图表配色、点形、线型与尺寸只取 look（trellis-egui 的 look::chart），文字取 trellis-egui 的词表。
+- id: annotate
+  label: trellis-annotate
+  paths:
+  - crates/trellis-annotate
+  summary: L2 界面内容：画布上的几何形状绘制与编辑（mask、像素层与选区属于产品需求，由程序在 trellis-egui 的 canvas 与 texture 之上自建）。纯运算（只用 egui 的 Pos2/Rect/Vec2 值类型，不画不读输入）：几何（多边形、四边形、矩形与旋转矩形、点；点在多边形内、边上最近点、顶点增删移、边界内平移、旋转矩形角点与 8 手柄、面积、简单性、多边形填充、耳切三角化）；命中测试按屏幕像素触达（取 look）；工具状态机（多边形逐点放置、拖矩形、选择/移动/缩放/旋转/插删顶点），事件进、编辑结果出，数据与撤销由程序持有；绘制尺寸与标记色取 look::annotate，形状颜色是程序给的数据色（ClassColour，经 look::chart::data_colour 进 painter）。
 - id: entry
   label: trellis
   paths:
   - crates/trellis
-  summary: 入口：每个 crate 一个模块、一个 feature，只做 re-export；没有 crate 依赖它。
+  summary: 入口：每个 crate 一个模块、一个 feature，只做 re-export（另有 live-wgpu 透传 trellis-egui/wgpu，i18n-test-isolation 与 egui-testing 供程序的测试二进制使用）；库 crate 都不依赖它，只有画廊程序依赖它。
+- id: gallery
+  label: trellis-gallery
+  paths:
+  - examples/gallery
+  summary: 程序（不是库，没有 crate 依赖它）：画廊，按分区展示所有组件、外壳和图标，可切换深浅主题与八种语言；--shots 用 egui_kittest 的 wgpu 渲染无窗口地把每个分区按深浅主题写成 PNG。只经入口 crate 调用 Trellis，另依赖 eframe、egui_extras（SVG）、egui_kittest、image。
 relations:
+- from: gallery
+  to: entry
+  label: 经入口的全部 feature 展示组件（Cargo 依赖只有入口 crate）
+  evidence:
+  - file: examples/gallery/Cargo.toml
+    line: 14
+    quote: 'trellis = { workspace = true, features = ["egui", "i18n", "fonts", "winframe", "markdown", "files", "chart", "annotate", "live-wgpu"] }'
+- from: gallery
+  to: egui
+  label: 经入口 trellis::egui 调用（re-export，调用解析到下层 crate；画廊不直接依赖它）
+- from: gallery
+  to: chart
+  label: 经入口 trellis::chart 调用（re-export，调用解析到下层 crate；画廊不直接依赖它）
+- from: gallery
+  to: annotate
+  label: 经入口 trellis::annotate 调用（re-export，调用解析到下层 crate；画廊不直接依赖它）
+- from: gallery
+  to: markdown
+  label: 经入口 trellis::markdown 调用（re-export，调用解析到下层 crate；画廊不直接依赖它）
+- from: gallery
+  to: files
+  label: 经入口 trellis::files 调用（re-export，调用解析到下层 crate；画廊不直接依赖它）
+- from: gallery
+  to: i18n
+  label: 经入口 trellis::i18n 调用（re-export，调用解析到下层 crate；画廊不直接依赖它）
+- from: gallery
+  to: winframe
+  label: 经入口 trellis::winframe 调用（re-export，调用解析到下层 crate；画廊不直接依赖它）
+- from: chart
+  to: i18n
+  label: 经 trellis-egui 的 words() 取得的 Catalog 的方法（不直接依赖 trellis-i18n）
+- from: markdown
+  to: i18n
+  label: 经 trellis-egui 的 words() 取得的 Catalog 的方法（不直接依赖 trellis-i18n）
 - from: egui
   to: i18n
   label: 部件文案的语言包与界面语言
@@ -35,32 +94,69 @@ relations:
   label: 系统字体与基线
 - from: egui
   to: winframe
-  label: Windows 标题栏
+  label: Windows 标题栏；Look::with_system 合并系统外观设置（SystemLook）
+- from: chart
+  to: egui
+  label: look 的图表配色（ChartColours）、点形、线型与 CHART_* 尺寸；data::table 表格视图、按钮、callout 与 trellis-chart-* 词
+- from: annotate
+  to: egui
+  label: canvas 的 View/Canvas 坐标变换；texture 的局部上传；look::annotate 的 ANNOTATE_* 尺寸与 AnnotateColours 标记色；data_colour 把数据色送进 painter
+- from: markdown
+  to: egui
+  label: look 的颜色与尺寸、按钮与通用词
+- from: entry
+  to: markdown
+  label: re-export 为 trellis::markdown
+  evidence:
+  - file: crates/trellis/src/lib.rs
+    line: 43
+    quote: pub use trellis_markdown as markdown;
+- from: entry
+  to: files
+  label: re-export 为 trellis::files
+  evidence:
+  - file: crates/trellis/src/lib.rs
+    line: 37
+    quote: pub use trellis_files as files;
 - from: entry
   to: i18n
   label: re-export 为 trellis::i18n
   evidence:
   - file: crates/trellis/src/lib.rs
-    line: 8
+    line: 41
     quote: pub use trellis_i18n as i18n;
 - from: entry
   to: fonts
   label: re-export 为 trellis::fonts
   evidence:
   - file: crates/trellis/src/lib.rs
-    line: 6
+    line: 39
     quote: pub use trellis_fonts as fonts;
 - from: entry
   to: winframe
   label: re-export 为 trellis::winframe
   evidence:
   - file: crates/trellis/src/lib.rs
-    line: 10
+    line: 45
     quote: pub use trellis_winframe as winframe;
 - from: entry
   to: egui
   label: re-export 为 trellis::egui
   evidence:
   - file: crates/trellis/src/lib.rs
-    line: 4
+    line: 35
     quote: pub use trellis_egui as egui;
+- from: entry
+  to: chart
+  label: re-export 为 trellis::chart
+  evidence:
+  - file: crates/trellis/src/lib.rs
+    line: 33
+    quote: pub use trellis_chart as chart;
+- from: entry
+  to: annotate
+  label: re-export 为 trellis::annotate
+  evidence:
+  - file: crates/trellis/src/lib.rs
+    line: 31
+    quote: pub use trellis_annotate as annotate;

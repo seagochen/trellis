@@ -5,6 +5,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
+license.workspace = true
 
 [lints]
 workspace = true
@@ -13,4 +14,6 @@ workspace = true
 skrifa = "0.44"
 
 [dev-dependencies]
+# A font to parse in the tests, whatever fonts the computer has (egui ships it, so it is in the lock).
+epaint_default_fonts = "0.36"
 trellis-i18n.workspace = true

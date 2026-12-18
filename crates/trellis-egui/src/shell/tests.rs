@@ -1,0 +1,468 @@
+//! The shell: the title bar's layout, the menu bar, the command centre, the workbench's parts,
+//! split panes, the welcome page and the preferences window, each in both themes, disabled
+//! where it can be, clicked and sized from the look.
+
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+
+use egui::{Event, Key, Pos2, Rect, Ui};
+
+use super::*;
+use crate::look::{
+    ACTIVITY_SIZE, COMMAND_CENTRE_MAX_WIDTH, EDITOR_MIN_WIDTH, MENU_BAR_MENU_WIDTH, PANEL_HEIGHT, ROW_HEIGHT,
+    SIDE_BAR_MIN_WIDTH, SIDE_BAR_WIDTH, SPACE_S, STATUS_BAR_HEIGHT, TAB_HEIGHT, TITLE_BAR_HEIGHT, WELCOME_MAX_WIDTH,
+    WINDOW_BUTTON_WIDTH,
+};
+use crate::testing::icon;
+use crate::testing::{click, frame_ctx, key, screen, themed};
+
+/// One frame per event of `events` (a click is three), `add` drawing each.
+fn frames(ctx: &egui::Context, events: Vec<Event>, add: impl Fn(&mut Ui)) {
+    for event in events {
+        frame_ctx(ctx, vec![event], &add);
+    }
+    frame_ctx(ctx, Vec::new(), &add);
+}
+
+/// The title bar lays out the program's parts the way each system has it, on any computer:
+/// leading at the left after the room for macOS's buttons, trailing before the window's
+/// buttons (where the bar draws them), the centre box in the middle; the whole bar is
+/// registered, so a click on it does not dismiss a dialog in front.
+#[test]
+fn the_title_bar_places_the_program_s_parts_and_registers_the_whole_bar() {
+    let _regions = title_bar::CAPTION_REGIONS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    for theme in crate::look::Theme::ALL {
+        for platform in title_bar::Platform::ALL {
+            title_bar_on(theme, platform);
+        }
+    }
+}
+
+/// [`the_title_bar_places_the_program_s_parts_and_registers_the_whole_bar`] in `theme`, the way
+/// `platform` has the bar.
+fn title_bar_on(theme: crate::look::Theme, platform: title_bar::Platform) {
+    let ctx = crate::testing::in_theme(theme);
+    let placed: RefCell<HashMap<Slot, Rect>> = RefCell::new(HashMap::new());
+    let bar = Cell::new(Rect::NOTHING);
+    let draw = |ui: &mut Ui| {
+        let shown = TitleBar::new("bar").centre().show_on(platform, ui, |ui, slot| {
+            let (rect, _) = ui.allocate_exact_size(egui::vec2(60.0, ROW_HEIGHT), egui::Sense::click());
+            placed.borrow_mut().insert(slot, if slot == Slot::Centre { ui.max_rect() } else { rect });
+        });
+        bar.set(shown.rect);
+    };
+    frame_ctx(&ctx, Vec::new(), draw);
+    assert_eq!(bar.get().height(), TITLE_BAR_HEIGHT, "the look's height");
+    let placed = placed.borrow().clone();
+    let (leading, trailing, centre) = (placed[&Slot::Leading], placed[&Slot::Trailing], placed[&Slot::Centre]);
+    let room = platform.leading_room();
+    assert_eq!(leading.left(), bar.get().left() + room + SPACE_S, "{platform:?}: {leading:?}");
+    let buttons = if platform.drawn() { 3.0 * WINDOW_BUTTON_WIDTH } else { 0.0 };
+    assert_eq!(trailing.right(), bar.get().right() - buttons - SPACE_S, "{platform:?}: {trailing:?}");
+    assert!(
+        leading.right() < centre.left() && centre.right() < trailing.left(),
+        "{platform:?}: {leading:?} {centre:?} {trailing:?}"
+    );
+    assert!((centre.center().x - screen().center().x).abs() < 1.0, "{platform:?}: centred: {centre:?}");
+    assert!(centre.width() <= COMMAND_CENTRE_MAX_WIDTH);
+    frames(&ctx, click(egui::pos2(300.0, 10.0)), draw);
+    let input =
+        egui::RawInput { screen_rect: Some(screen()), events: click(egui::pos2(300.0, 10.0)), ..Default::default() };
+    let mut seen = false;
+    let mut output = ctx.run_ui(input, |ui| {
+        draw(ui);
+        seen |= crate::window::clicked_on_bar(ui.ctx());
+    });
+    output.textures_delta.clear();
+    assert!(seen, "{platform:?}: a click on the bar is the bar's");
+}
+
+/// A narrow bar leaves the centre box out rather than over the program's parts.
+#[test]
+fn a_narrow_bar_leaves_the_centre_out() {
+    let bar = Rect::from_min_size(Pos2::ZERO, egui::vec2(400.0, TITLE_BAR_HEIGHT));
+    assert_eq!(title_bar::Slot::Centre, Slot::Centre);
+    let ctx = themed(false);
+    let mut asked = Vec::new();
+    let input = egui::RawInput { screen_rect: Some(bar.expand2(egui::vec2(0.0, 200.0))), ..Default::default() };
+    let mut output = ctx.run_ui(input, |ui| {
+        TitleBar::new("narrow").centre().show(ui, |ui, slot| {
+            asked.push(slot);
+            if slot == Slot::Leading {
+                ui.allocate_exact_size(egui::vec2(250.0, ROW_HEIGHT), egui::Sense::hover());
+            }
+        });
+    });
+    output.textures_delta.clear();
+    assert!(!asked.contains(&Slot::Centre), "{asked:?}");
+    assert!(asked.contains(&Slot::Leading) && asked.contains(&Slot::Trailing));
+}
+
+/// A menu opens its entries on a click, at least the look's width; moving onto another name
+/// while it is open opens that one; a disabled bar opens nothing.
+#[test]
+fn menus_open_on_a_click_and_follow_the_pointer_across_the_bar() {
+    for theme in crate::look::Theme::ALL {
+        let ctx = crate::testing::in_theme(theme);
+        let names: RefCell<Vec<Rect>> = RefCell::new(Vec::new());
+        let shown: RefCell<Vec<(&str, f32)>> = RefCell::new(Vec::new());
+        let enabled = Cell::new(true);
+        let draw = |ui: &mut Ui| {
+            names.borrow_mut().clear();
+            shown.borrow_mut().clear();
+            ui.add_enabled_ui(enabled.get(), |ui| {
+                ui.horizontal(|ui| {
+                    for name in ["File", "Edit"] {
+                        let (response, inner) = menu(ui, name, |ui| {
+                            crate::nav::menu_item(ui, "Open");
+                            ui.min_rect().width()
+                        });
+                        names.borrow_mut().push(response.rect);
+                        if let Some(width) = inner {
+                            shown.borrow_mut().push((name, width));
+                        }
+                    }
+                });
+            });
+        };
+        frame_ctx(&ctx, Vec::new(), draw);
+        assert!(names.borrow().iter().all(|rect| rect.height() >= ROW_HEIGHT));
+        let (file, edit) = (names.borrow()[0], names.borrow()[1]);
+        frames(&ctx, click(file.center()), draw);
+        assert_eq!(shown.borrow().len(), 1, "{shown:?}");
+        assert_eq!(shown.borrow()[0].0, "File");
+        assert!(shown.borrow()[0].1 >= MENU_BAR_MENU_WIDTH - 1.0, "{shown:?}");
+        frames(&ctx, vec![Event::PointerMoved(edit.center())], draw);
+        assert_eq!(shown.borrow().iter().map(|(name, _)| *name).collect::<Vec<_>>(), ["Edit"]);
+        egui::Popup::close_all(&ctx);
+        enabled.set(false);
+        frames(&ctx, click(file.center()), draw);
+        assert!(shown.borrow().is_empty(), "disabled: {shown:?}");
+    }
+}
+
+/// The command centre is as wide as asked and a row high, read out by its text, and clicks.
+#[test]
+fn the_command_centre_is_sized_from_the_look_and_clicks() {
+    for theme in crate::look::Theme::ALL {
+        let ctx = crate::testing::in_theme(theme);
+        let rect = Cell::new(Rect::NOTHING);
+        let clicked = Cell::new(false);
+        let draw = |ui: &mut Ui| {
+            let response = command_centre(ui, icon(), "project", 300.0);
+            rect.set(response.rect);
+            clicked.set(clicked.get() || response.clicked());
+        };
+        frame_ctx(&ctx, Vec::new(), draw);
+        assert_eq!(rect.get().size(), egui::vec2(300.0, ROW_HEIGHT));
+        frames(&ctx, click(rect.get().center()), draw);
+        assert!(clicked.get());
+    }
+}
+
+/// `actual` is `expected` give or take what a panel's separator line takes (two points under
+/// high contrast).
+fn near(actual: f32, expected: f32) {
+    assert!((actual - expected).abs() <= crate::look::LINE_WIDTH_HIGH, "{actual} is not {expected}");
+}
+
+/// What each part of a workbench was given this frame.
+fn workbench_frame(ctx: &egui::Context, size: egui::Vec2, bench: &Workbench) -> HashMap<Part, Rect> {
+    let mut parts = HashMap::new();
+    let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)), ..Default::default() };
+    let mut output = ctx.run_ui(input, |ui| {
+        bench.clone().show(ui, |ui, part| {
+            parts.insert(part, ui.max_rect());
+        });
+    });
+    output.textures_delta.clear();
+    parts
+}
+
+/// The parts go where the workbench puts them, at the look's sizes, and only the parts shown
+/// are drawn.
+#[test]
+fn the_workbench_places_its_parts_at_the_look_s_sizes() {
+    for theme in crate::look::Theme::ALL {
+        let ctx = crate::testing::in_theme(theme);
+        let bench = Workbench::new("bench")
+            .status_bar(StatusTone::Plain)
+            .activity_bar()
+            .side_bar(SideWidth::Dragged)
+            .auxiliary_bar()
+            .panel(PanelShape::Open);
+        let size = egui::vec2(1200.0, 800.0);
+        workbench_frame(&ctx, size, &bench);
+        let parts = workbench_frame(&ctx, size, &bench);
+        assert_eq!(parts.len(), 6);
+        assert_eq!(parts[&Part::Status].height(), STATUS_BAR_HEIGHT);
+        assert_eq!(parts[&Part::Status].bottom(), 800.0);
+        near(parts[&Part::Activity].width(), ACTIVITY_SIZE);
+        assert!(parts[&Part::Activity].bottom() <= parts[&Part::Status].top());
+        near(parts[&Part::Side].left(), ACTIVITY_SIZE);
+        assert!(
+            (parts[&Part::Side].width() - SIDE_BAR_WIDTH).abs() <= crate::look::LINE_WIDTH_HIGH,
+            "{:?}",
+            parts[&Part::Side]
+        );
+        assert!(parts[&Part::Auxiliary].right() > 1180.0, "at the right, in egui's panel frame");
+        let (panel, editor) = (parts[&Part::Panel], parts[&Part::Editor]);
+        assert!(panel.top() > editor.bottom(), "the editing area leaves the panel's edge to drag");
+        assert!(editor.left() >= parts[&Part::Side].right() && editor.right() <= parts[&Part::Auxiliary].left());
+        assert!(panel.height() <= PANEL_HEIGHT && panel.height() > PANEL_HEIGHT - 20.0, "{panel:?}");
+        assert_eq!(bench.id(Part::Side), egui::Id::new("bench-side"));
+
+        let alone = workbench_frame(&ctx, size, &Workbench::new("alone"));
+        assert_eq!(alone.keys().copied().collect::<Vec<_>>(), [Part::Editor]);
+        assert_eq!(alone[&Part::Editor], Rect::from_min_size(Pos2::ZERO, size));
+    }
+}
+
+/// A side bar dragged keeps the editing area's least width in a narrow window; a fixed one is
+/// as wide as asked.
+#[test]
+fn a_side_bar_leaves_the_editing_area_room_or_keeps_its_width() {
+    let ctx = themed(false);
+    let bench = Workbench::new("narrow").activity_bar().side_bar(SideWidth::Dragged);
+    for _ in 0..3 {
+        workbench_frame(&ctx, egui::vec2(240.0, 600.0), &bench);
+    }
+    let parts = workbench_frame(&ctx, egui::vec2(240.0, 600.0), &bench);
+    assert!(parts[&Part::Side].right() <= 240.0 - EDITOR_MIN_WIDTH + 1.0, "{:?}", parts[&Part::Side]);
+    const { assert!(SIDE_BAR_MIN_WIDTH > 240.0 - EDITOR_MIN_WIDTH - ACTIVITY_SIZE, "the least gives way") };
+    let fixed = Workbench::new("fixed").side_bar(SideWidth::Fixed(216.0));
+    let parts = workbench_frame(&ctx, egui::vec2(800.0, 600.0), &fixed);
+    near(parts[&Part::Side].width(), 216.0);
+    near(parts[&Part::Editor].left(), 216.0);
+}
+
+/// Folded, the panel is its tab row; maximized, all but a tab row of the editing area; neither
+/// takes the editing area's bottom edge.
+#[test]
+fn the_panel_folds_to_its_tab_row_and_maximizes_to_all_but_one() {
+    for theme in crate::look::Theme::ALL {
+        let ctx = crate::testing::in_theme(theme);
+        let size = egui::vec2(1000.0, 700.0);
+        let folded = workbench_frame(&ctx, size, &Workbench::new("p").panel(PanelShape::Folded));
+        let maximized = workbench_frame(&ctx, size, &Workbench::new("p").panel(PanelShape::Maximized));
+        let margin = crate::look::PANEL_MARGIN;
+        near(folded[&Part::Panel].height(), TAB_HEIGHT - f32::from(margin.top + margin.bottom));
+        near(folded[&Part::Editor].bottom(), 700.0 - TAB_HEIGHT);
+        near(maximized[&Part::Editor].height(), TAB_HEIGHT);
+        let accented = Workbench::new("a").status_bar(StatusTone::Accent);
+        assert_eq!(workbench_frame(&ctx, size, &accented)[&Part::Status].height(), STATUS_BAR_HEIGHT);
+    }
+}
+
+/// The lowest floating message, a toast, stands clear of a workbench's status bar by the gap
+/// that parts two messages.
+#[test]
+fn the_lowest_floating_message_stands_clear_of_the_status_bar() {
+    use crate::feedback::{Floor, bottom_message, toast};
+    for theme in crate::look::Theme::ALL {
+        let ctx = crate::testing::in_theme(theme);
+        let bench = Workbench::new("bench").status_bar(StatusTone::Plain);
+        let (mut status, mut message) = (Rect::NOTHING, Rect::NOTHING);
+        for _ in 0..3 {
+            frame_ctx(&ctx, Vec::new(), |ui| {
+                bench.clone().show(ui, |ui, part| {
+                    if part == Part::Status {
+                        status = ui.max_rect();
+                    }
+                });
+                message = bottom_message(ui.ctx(), Floor::Status, false, |ui| {
+                    toast(ui, crate::look::Tone::Muted, "Copying", false, |_| ());
+                    ui.min_rect()
+                });
+            });
+        }
+        assert_eq!(status.bottom(), screen().bottom());
+        assert!(message.bottom() + crate::look::FLOOR_GAP <= status.top() + 0.5, "{message:?} over {status:?}");
+    }
+}
+
+/// Split panes: their places in order, the press's pane read before drawing, one pane drawn in
+/// the area itself.
+#[test]
+fn panes_are_laid_out_and_a_press_chooses_one() {
+    let area = Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(401.0, 301.0));
+    assert_eq!(Split::One.rects(area, 1.0), [area]);
+    let two = Split::Two.rects(area, 1.0);
+    assert_eq!((two[0].width(), two[1].left()), (200.0, 201.0));
+    let four = Split::Four.rects(area, 1.0);
+    assert_eq!((four.len(), four[2].top(), four[3].left()), (4, 151.0, 201.0));
+    assert_eq!((Split::of(4), Split::of(3), Split::Four.panes()), (Some(Split::Four), None, MOST_PANES));
+    for theme in crate::look::Theme::ALL {
+        let ctx = crate::testing::in_theme(theme);
+        let pressed: Cell<Option<usize>> = Cell::new(None);
+        let drawn: RefCell<Vec<(usize, Rect)>> = RefCell::new(Vec::new());
+        let draw = |ui: &mut Ui| {
+            let panes = Panes::new(ui, Split::Two);
+            pressed.set(pressed.get().or(panes.pressed()));
+            drawn.borrow_mut().clear();
+            panes.show(ui, |ui, pane| drawn.borrow_mut().push((pane, ui.max_rect())));
+        };
+        frames(&ctx, click(egui::pos2(800.0, 300.0)), draw);
+        assert_eq!(pressed.get(), Some(1));
+        let drawn = drawn.borrow();
+        assert_eq!(drawn.len(), 2);
+        let width = theme.palette().line_width();
+        assert_eq!(drawn[1].1.left() - drawn[0].1.right(), width, "the gap is the line, bold under high contrast");
+        let mut one = Vec::new();
+        frame_ctx(&ctx, Vec::new(), |ui| {
+            Panes::new(ui, Split::One).show(ui, |ui, pane| one.push((pane, ui.max_rect())))
+        });
+        assert_eq!(one, [(0, screen())]);
+    }
+}
+
+/// The welcome page's column, its links (inert when disabled) and its recent list (five, then
+/// a menu of every entry; a note when there are none).
+#[test]
+fn the_welcome_page_lists_links_and_recent_entries() {
+    for theme in crate::look::Theme::ALL {
+        let ctx = crate::testing::in_theme(theme);
+        let starts = [
+            welcome::Start { icon: icon(), label: "Open".into(), hint: String::new(), enabled: true },
+            welcome::Start { icon: icon(), label: "Run".into(), hint: "why".into(), enabled: false },
+        ];
+        let entries: Vec<welcome::Recent> = (0..7)
+            .map(|at| welcome::Recent {
+                name: format!("f{at}"),
+                place: "dir".into(),
+                hint: String::new(),
+                full: format!("dir/f{at}"),
+            })
+            .collect();
+        let mut column = Rect::NOTHING;
+        let mut started: Option<usize> = None;
+        let mut recent: Option<usize> = None;
+        let mut rows = Vec::new();
+        let mut draw = |ui: &mut Ui| {
+            welcome::page(ui, "welcome", 0.2, |ui| {
+                column = ui.max_rect();
+                welcome::heading(ui, "Editor", "Edit code");
+                welcome::section(ui, "Start");
+                ui.spacing_mut().item_spacing.y = 0.0;
+                started = started.or(welcome::start_list(ui, &starts));
+                let top = ui.cursor().top();
+                recent = recent.or(welcome::recent_list(ui, &entries, "none", Some((icon(), "More"))));
+                rows.push(ui.cursor().top() - top);
+            });
+        };
+        frame_ctx(&ctx, Vec::new(), &mut draw);
+        assert!(column.width() <= WELCOME_MAX_WIDTH);
+        let shown = rows.pop().expect("the welcome page was drawn");
+        assert_eq!(shown, ROW_HEIGHT * (welcome::RECENT_SHOWN as f32 + 1.0), "five and More");
+        let mut none = 0;
+        frame_ctx(&ctx, Vec::new(), |ui| {
+            let top = ui.cursor().top();
+            assert_eq!(welcome::recent_list(ui, &[], "none", None), None);
+            none = (ui.cursor().top() - top) as i32;
+        });
+        assert!(none > 0, "the note shows");
+    }
+}
+
+/// Following a start link gives its index; a disabled one gives nothing.
+#[test]
+fn a_start_link_is_followed_unless_disabled() {
+    for enabled in [true, false] {
+        let ctx = themed(false);
+        let starts = [welcome::Start { icon: icon(), label: "Open folder".into(), hint: String::new(), enabled }];
+        let rect = Cell::new(Rect::NOTHING);
+        let chosen: Cell<Option<usize>> = Cell::new(None);
+        let draw = |ui: &mut Ui| {
+            chosen.set(chosen.get().or(welcome::start_list(ui, &starts)));
+            rect.set(ui.min_rect());
+        };
+        frame_ctx(&ctx, Vec::new(), draw);
+        assert_eq!(rect.get().height(), ROW_HEIGHT);
+        frames(&ctx, click(rect.get().center()), draw);
+        assert_eq!(chosen.get(), enabled.then_some(0), "enabled: {enabled}");
+    }
+}
+
+/// The preferences window keeps its toggles on one line, stays open, and Escape closes it.
+#[test]
+fn the_preferences_window_closes_on_escape() {
+    for theme in crate::look::Theme::ALL {
+        let ctx = crate::testing::in_theme(theme);
+        let bounds = Cell::new(Rect::NOTHING);
+        let on = Cell::new(true);
+        let open = Cell::new(true);
+        let draw = |ui: &mut Ui| {
+            let kept = preferences::window(ui.ctx(), "prefs", "Preferences", |ui| {
+                let mut value = on.get();
+                crate::controls::toggle(ui, &mut value, "Semantic Completion");
+                on.set(value);
+                bounds.set(ui.min_rect());
+            });
+            open.set(kept);
+        };
+        frame_ctx(&ctx, Vec::new(), draw);
+        assert!(open.get());
+        let shown = bounds.get();
+        assert!(shown.width() > 80.0);
+        assert!(shown.height() <= crate::look::CONTROL_HEIGHT * 2.0, "{shown:?}");
+        frame_ctx(&ctx, vec![key(Key::Escape)], draw);
+        assert!(!open.get(), "Escape closes it");
+    }
+}
+
+/// Drawn in place, the preferences window stays in the page's column (no floating window of
+/// its own) and fits a narrow one.
+#[test]
+fn the_preferences_window_drawn_in_place_stays_in_its_column() {
+    for theme in crate::look::Theme::ALL {
+        let ctx = crate::testing::in_theme(theme);
+        let column = Rect::from_min_size(egui::pos2(40.0, 40.0), egui::vec2(300.0, 400.0));
+        let drawn = Cell::new(Rect::NOTHING);
+        let closed = Cell::new(false);
+        let draw = |ui: &mut Ui| {
+            let mut child = ui.new_child(egui::UiBuilder::new().max_rect(column));
+            let clicked = preferences::inline(&mut child, "Preferences", |ui| {
+                let mut value = true;
+                crate::controls::toggle(ui, &mut value, "Semantic Completion");
+            });
+            closed.set(clicked);
+            drawn.set(child.min_rect());
+        };
+        frame_ctx(&ctx, Vec::new(), draw);
+        frame_ctx(&ctx, Vec::new(), draw);
+        let shown = drawn.get();
+        assert!(column.expand(0.5).contains_rect(shown), "{shown:?} in {column:?}");
+        assert!(shown.width() > 200.0, "{shown:?}");
+        assert!(shown.height() < crate::look::PREFERENCES_SIZE / 2.0, "as tall as its settings: {shown:?}");
+        assert!(ctx.memory(|memory| memory.area_rect(egui::Id::new("Preferences"))).is_none(), "no window");
+        assert!(!closed.get(), "not closed unless its × is clicked");
+    }
+}
+
+/// The preferences window cannot be folded to its title, and is as tall as its settings, not
+/// the look's whole size.
+#[test]
+fn the_preferences_window_fits_its_settings_and_does_not_fold() {
+    for theme in crate::look::Theme::ALL {
+        let ctx = crate::testing::in_theme(theme);
+        let draw = |ui: &mut Ui| {
+            preferences::window(ui.ctx(), "prefs", "Preferences", |ui| {
+                let mut value = true;
+                crate::controls::toggle(ui, &mut value, "Semantic Completion");
+            });
+        };
+        let mut output = frame_ctx(&ctx, Vec::new(), draw);
+        for _ in 0..2 {
+            output = frame_ctx(&ctx, Vec::new(), draw);
+        }
+        let window =
+            ctx.memory(|memory| memory.area_rect(egui::Id::new("prefs"))).expect("the preferences window was shown");
+        assert!(window.height() < crate::look::PREFERENCES_SIZE / 2.0, "{window:?}");
+        // egui's fold button is a filled triangle: a closed path of three points.
+        let triangle = output.shapes.iter().any(|shape| {
+            matches!(&shape.shape, egui::Shape::Path(path) if path.closed && path.points.len() == 3)
+                && window.contains_rect(shape.shape.visual_bounding_rect())
+        });
+        assert!(!triangle, "no ▼ to fold the window");
+    }
+}

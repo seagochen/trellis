@@ -1,0 +1,20 @@
+[package]
+name = "trellis-markdown"
+description = "Markdown drawn with egui in the Trellis look: headings, lists, quotes, tables, code, LaTeX maths and Mermaid flowcharts, the host opening links and drawing what it renders itself"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+egui.workspace = true
+pulldown-cmark.workspace = true
+trellis-egui.workspace = true
+
+[dev-dependencies]
+# The tests share Trellis's test helpers: a context in each theme, frames with events.
+trellis-egui = { workspace = true, features = ["testing"] }

@@ -1,0 +1,15 @@
+[package]
+name = "trellis-files"
+description = "The system's file dialogs for an egui window, opened without blocking the frame (rfd's asynchronous dialogs, a sheet on macOS)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+egui.workspace = true
+rfd.workspace = true
