@@ -1,0 +1,11 @@
+# The brand's palette, added to colours.toml when the look page's switch is on: the accent
+# made the brand's violet (its ink, hover, soft and solid fills derived from it) and the page
+# a warm white. Every theme's palette, once changed, keeps the built-in contract.
+
+[slot.accent]
+light = "#6D28D9"
+dark = "#6D28D9"
+
+[slot.page]
+light = "#FAF8F5"
+dark = "#121014"

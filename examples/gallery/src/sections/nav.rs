@@ -5,7 +5,7 @@ use egui::{Frame, Ui};
 use trellis::egui::controls;
 use trellis::egui::icons::Icon;
 use trellis::egui::layout;
-use trellis::egui::look::{self as tokens, Palette, Tone};
+use trellis::egui::look::{self as tokens, Ink, Tone};
 use trellis::egui::nav::{self, EditorTab, MenuItem, StatusEmphasis, TreeRow};
 use trellis::egui::shell::{Part, StatusTone, Workbench};
 
@@ -79,7 +79,6 @@ fn tabs(ui: &mut Ui, state: &mut State) {
         }
     });
     ui.add_space(tokens::SPACE_S);
-    let palette = Palette::of(ui);
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 0.0;
         let tabs = [("main.rs", true, false, false), ("lib.rs", false, true, false), ("theme.rs", false, false, true)];
@@ -87,7 +86,7 @@ fn tabs(ui: &mut Ui, state: &mut State) {
             let tab = EditorTab {
                 name,
                 icon: Icon::FileCode.into(),
-                tint: palette.accent_ink,
+                tint: Ink::Accent,
                 selected,
                 pane_chosen: true,
                 dirty,
@@ -140,12 +139,11 @@ fn side(ui: &mut Ui, state: &mut State) {
 /// Tree rows: a folder, files chosen, muted and in conflict, one loading, one being renamed,
 /// and quick input's rows.
 fn tree(ui: &mut Ui, state: &mut State) {
-    let palette = Palette::of(ui);
     let row = |depth, twistie, icon: Icon, text, tone, detail, selected| TreeRow {
         depth,
         twistie,
         icon: icon.into(),
-        tint: palette.text_muted,
+        tint: Ink::Muted,
         text,
         tone,
         detail,
@@ -165,7 +163,7 @@ fn tree(ui: &mut Ui, state: &mut State) {
     }
     ui.add_space(tokens::SPACE_S);
     caption(ui, "Quick input's rows:");
-    let tint = palette.text_muted;
+    let tint = Ink::Muted;
     nav::quick_row(ui, Some((Icon::File.into(), tint)), "main.rs", "src", "", true);
     nav::quick_row(ui, Some((Icon::Settings.into(), tint)), "Preferences", "", "Ctrl+,", false);
     nav::quick_row(ui, None, "Go to line…", "", "Ctrl+G", false);

@@ -88,7 +88,7 @@ pub fn overlay_badge_with_icon(
             Pos2::new(badge.min.x + OVERLAY_BADGE_PAD.x, badge.center().y - OVERLAY_SIZE / 2.0),
             Vec2::splat(OVERLAY_SIZE),
         );
-        crate::icons::paint(ui.painter(), at.intersect(badge), icon, ink);
+        crate::icons::paint_raw(ui.painter(), at.intersect(badge), icon, ink);
     }
     let pos = Pos2::new(badge.min.x + OVERLAY_BADGE_PAD.x + icon_room, badge.center().y - galley.size().y / 2.0);
     painter.with_clip_rect(badge.intersect(painter.clip_rect())).galley(pos, galley, ink);
@@ -203,7 +203,7 @@ pub fn overlay_caption_bar(painter: &Painter, shown: Rect, caption: &str, size: 
 /// Single-line text at [`OVERLAY_SIZE`], cut short with an ellipsis at `max_width` by
 /// [`crate::text::elided_galley`].
 fn single_line_galley(painter: &Painter, text: &str, max_width: f32, ink: Color32) -> Arc<Galley> {
-    crate::text::elided_galley(painter, text, max_width.max(1.0), FontId::proportional(OVERLAY_SIZE), ink)
+    crate::text::elided_galley_raw(painter, text, max_width.max(1.0), FontId::proportional(OVERLAY_SIZE), ink)
 }
 
 /// Maximum rows of `size`-point caption text over a picture `height` tall: at least one.

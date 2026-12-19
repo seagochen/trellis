@@ -2,8 +2,8 @@
 //! choices, and the suggestion list under text being typed.
 
 use crate::look::{
-    BODY_SIZE, CHOICE_ROOM, CONTROL_HEIGHT, ICON_SMALL, MENU_MAX_HEIGHT, MENU_MAX_WIDTH, MENU_MIN_WIDTH, MIX_HOVER,
-    Palette, SLIDER_HEIGHT, SPACE_S, SPACE_XS, SUGGESTIONS_HEIGHT, SUGGESTIONS_WIDTH, mix,
+    BODY_SIZE, CHOICE_ROOM, CONTROL_HEIGHT, ICON_SMALL, Ink, MENU_MAX_HEIGHT, MENU_MAX_WIDTH, MENU_MIN_WIDTH,
+    MIX_HOVER, Palette, SLIDER_HEIGHT, SPACE_S, SPACE_XS, SUGGESTIONS_HEIGHT, SUGGESTIONS_WIDTH, mix,
 };
 use egui::{ImageSource, Rect, Response, RichText, Sense, Ui, Vec2};
 
@@ -78,7 +78,7 @@ fn chevron_button(ui: &mut Ui, label: &str) -> Response {
         shown.response
     });
     if let Some((rect, ink)) = mark {
-        crate::icons::paint(ui.painter(), rect, Icon::ChevronDown, ink);
+        crate::icons::paint_raw(ui.painter(), rect, Icon::ChevronDown, ink);
     }
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::ComboBox, ui.is_enabled(), label));
     super::button::ring_outside(ui, &response);
@@ -164,7 +164,7 @@ pub fn suggestions(
     egui::Area::new(id).order(egui::Order::Foreground).fixed_pos(position).show(ui.ctx(), |ui| {
         egui::Frame::popup(ui.style()).show(ui, |ui| {
             ui.set_width(width);
-            let tint = Palette::of(ui).text_muted;
+            let tint = Ink::Muted;
             crate::layout::popup_scroll(ui, SUGGESTIONS_HEIGHT, |ui| {
                 // The rows of a quick pick: lit when selected, not buttons.
                 ui.spacing_mut().item_spacing.y = 0.0;

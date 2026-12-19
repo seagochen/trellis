@@ -3,8 +3,10 @@
 //! line widths, and egui's styles made from them ([`install`]). Nothing else makes a colour
 //! or a size: the parts of this crate and the programs read them here, so a change of look
 //! is a change of this file alone. Controls take no colour; a drawing function (text, an
-//! icon, a border, a label, a chip) takes a palette slot or a data colour, one the program
-//! gives at run time (a colour map's, a class's) entering through [`chart::data_colour`].
+//! icon, a border, a label, a chip) takes an [`Ink`], [`Fill`] or [`Edge`]: a palette slot,
+//! a data colour (a [`chart::ClassColour`], one the program gives at run time entering through
+//! [`chart::data_colour`]) or a colour of the program's own [`Scheme`], which [`install_scheme`]
+//! keeps in the context and which is checked against the same [`contract`] as the built-ins.
 //!
 //! A theme is light or dark × a [`Material`] × a [`Contrast`]. egui's own light and dark
 //! themes carry the first (so following the system's theme keeps working); the other two make
@@ -16,6 +18,8 @@
 //! or dark: [`Theme::ALL`] lists the six that differ once in effect, each named.
 #![expect(clippy::disallowed_methods, reason = "the look: where every colour is made from numbers, once")]
 
+use std::sync::Arc;
+
 use egui::{Color32, CornerRadius, FontFamily, FontId, Margin, Shadow, Stroke, TextStyle, Ui, Vec2};
 /// What [`Look::with_system`] takes, re-exported so a program with only the egui feature can
 /// name it: the one item this crate re-exports from another Trellis crate.
@@ -23,11 +27,19 @@ pub use trellis_winframe::SystemLook;
 
 pub mod annotate;
 pub mod chart;
+pub mod contract;
 mod focus;
+mod ink;
+pub mod scheme;
 mod theme;
 pub use annotate::AnnotateColours;
 pub use chart::{ChartColours, MarkerShape};
 pub use focus::{focus_ring_for, paint_focus_ring};
+pub use ink::{Edge, Fill, Ink};
+pub use scheme::{
+    BorderColour, DataHue, FillColour, Handle, Scheme, SchemeError, SchemeErrors, TextColour, Usage, install_scheme,
+    uninstall_scheme,
+};
 pub use theme::Theme;
 
 /// What a window's grounds are made of.
@@ -198,6 +210,9 @@ pub const MIX_TINT_DARK: f32 = 0.28;
 /// How many steps a tag's colour may take towards the text's colour to read on its tint
 /// ([`Palette::tag_ink`]).
 pub const TAG_INK_STEPS: u8 = 8;
+/// How many steps a colour scheme's left-out value takes towards the theme's text, surface
+/// or built-in value until it keeps the contract ([`scheme`]).
+pub const SCHEME_STEPS: u8 = 16;
 /// How opaque a glass theme's page, surface and muted grounds are: enough that text keeps
 /// [`TEXT_CONTRAST`] and quieter text [`INK_CONTRAST`] over a white or a black desktop.
 pub const GLASS_ALPHA: u8 = 208;
@@ -288,11 +303,16 @@ pub struct Palette {
     pub overlay_neutral: Color32,
     /// Text on [`Palette::overlay_neutral`].
     pub on_overlay_neutral: Color32,
-    /// Ink of a contextual help icon.
+    /// Ink of a contextual help icon when hovered; at rest it fades
+    /// ([`Palette::info_resting`]). Both keep [`EDGE_CONTRAST`] on the grounds it sits on
+    /// ([`TEXT_CONTRAST`] under high contrast), glass over any desktop.
     pub info_ink: Color32,
     /// Behind an image or a diagram being worked on: dark grey in both themes, so the
     /// picture, not the page, sets the brightness.
     pub canvas: Color32,
+    /// A chart's plot: opaque in every theme, glass included. A colour scheme changes it as
+    /// `plot`, apart from the surface.
+    pub plot: Color32,
     /// A log or terminal's paper.
     pub log: Color32,
     /// A log or terminal's text.
@@ -332,8 +352,9 @@ pub const LIGHT: Palette = Palette {
     warning_soft: Color32::from_rgb(0xFE, 0xF7, 0xE6),
     overlay_neutral: Color32::from_rgb(0x52, 0x52, 0x5B),
     on_overlay_neutral: Color32::WHITE,
-    info_ink: Color32::from_rgb(0x7B, 0x85, 0x8B),
+    info_ink: Color32::from_rgb(0x69, 0x71, 0x76),
     canvas: Color32::from_rgb(0x3A, 0x3A, 0x40),
+    plot: Color32::WHITE,
     log: Color32::from_rgb(0xF8, 0xF5, 0xEC),
     log_ink: Color32::from_rgb(0x1A, 0x1A, 0x1A),
     dark: false,
@@ -371,6 +392,7 @@ pub const DARK: Palette = Palette {
     on_overlay_neutral: Color32::from_rgb(0xF4, 0xF4, 0xF5),
     info_ink: Color32::from_rgb(0xAC, 0xB5, 0xBA),
     canvas: Color32::from_rgb(0x0B, 0x0B, 0x0D),
+    plot: Color32::from_rgb(0x19, 0x19, 0x1C),
     log: Color32::from_rgb(0x0B, 0x0B, 0x0D),
     log_ink: Color32::from_rgb(0x9A, 0xE6, 0xA6),
     dark: true,
@@ -411,6 +433,7 @@ pub const HIGH_CONTRAST_LIGHT: Palette = Palette {
     on_overlay_neutral: Color32::WHITE,
     info_ink: Color32::from_rgb(0x3F, 0x3F, 0x46),
     canvas: Color32::from_rgb(0x3A, 0x3A, 0x40),
+    plot: Color32::WHITE,
     log: Color32::WHITE,
     log_ink: Color32::BLACK,
     dark: false,
@@ -449,6 +472,7 @@ pub const HIGH_CONTRAST_DARK: Palette = Palette {
     on_overlay_neutral: Color32::BLACK,
     info_ink: Color32::from_rgb(0xE4, 0xE4, 0xE7),
     canvas: Color32::from_rgb(0x0B, 0x0B, 0x0D),
+    plot: Color32::from_rgb(0x0D, 0x0D, 0x0F),
     log: Color32::BLACK,
     log_ink: Color32::WHITE,
     dark: true,
@@ -465,6 +489,7 @@ pub const GLASS_LIGHT: Palette = Palette {
     danger: Color32::from_rgb(0x9D, 0x1B, 0x1B),
     success: Color32::from_rgb(0x15, 0x5C, 0x31),
     warning: Color32::from_rgb(0x85, 0x3A, 0x0E),
+    info_ink: Color32::from_rgb(0x44, 0x49, 0x4C),
     ..glass(LIGHT)
 };
 
@@ -476,6 +501,7 @@ pub const GLASS_DARK: Palette = Palette {
     text_muted: Color32::from_rgb(0xC4, 0xC4, 0xCC),
     accent_ink: Color32::from_rgb(0x8F, 0xC2, 0xFD),
     danger: Color32::from_rgb(0xFC, 0xA8, 0xA8),
+    info_ink: Color32::from_rgb(0xAF, 0xB8, 0xBD),
     ..glass(DARK)
 };
 
@@ -503,14 +529,37 @@ pub fn opaque(colour: Color32) -> Color32 {
 }
 
 impl Palette {
-    /// The palette of the theme `ui` is drawn in: its light or dark, in the [`Look`] installed.
+    /// The palette of the theme `ui` is drawn in: its light or dark, in the [`Look`] installed,
+    /// with the slots the [`Scheme`] installed changes ([`install_scheme`]).
     pub fn of(ui: &Ui) -> Palette {
-        Look::of_ctx(ui.ctx()).palette(ui.visuals().dark_mode)
+        Palette::in_ctx(ui.ctx(), ui.visuals().dark_mode)
     }
 
     /// The palette of the theme `ctx` is in: for what is drawn before there is a `Ui`.
     pub fn of_ctx(ctx: &egui::Context) -> Palette {
-        Look::of_ctx(ctx).palette(ctx.theme() == egui::Theme::Dark)
+        Palette::in_ctx(ctx, ctx.theme() == egui::Theme::Dark)
+    }
+
+    /// The palette of `ctx`'s look in light or `dark`, with the scheme installed in `ctx`.
+    fn in_ctx(ctx: &egui::Context, dark: bool) -> Palette {
+        let (look, scheme) =
+            ctx.data(|data| (data.get_temp::<Look>(look_id()), data.get_temp::<Arc<Scheme>>(scheme::scheme_id())));
+        let theme = Theme { look: look.unwrap_or_default().effective(), dark };
+        scheme.map_or_else(|| theme.palette(), |scheme| scheme.palette(theme))
+    }
+
+    /// A help icon's ink at rest: [`Palette::info_ink`] faded [`MIX_RESTING`] into the
+    /// opaque surface, or under high contrast the ink itself (states shown by more than
+    /// colour). The look's contract holds it on the grounds as it holds the ink.
+    pub fn info_resting(&self) -> Color32 {
+        self.by_contrast(mix(self.info_ink, opaque(self.surface), MIX_RESTING), self.info_ink)
+    }
+
+    /// The ink of a disabled mark (a tool button's icon): the quieter text faded into the
+    /// surface, or under high contrast the quieter text itself, egui's fade of the disabled
+    /// `Ui` being the only one there ([`Palette::disabled_alpha`]).
+    pub(crate) fn disabled_ink(&self) -> Color32 {
+        self.by_contrast(mix(self.text_muted, self.surface, MIX_FAINT), self.text_muted)
     }
 
     /// Whether this is a dark theme's palette.
@@ -644,9 +693,7 @@ impl Palette {
     /// [`TAG_INK_STEPS`] steps until it does (the text's colour reads on every tint).
     pub fn tag_ink(&self, colour: Color32) -> Color32 {
         let (colour, fill) = (opaque(colour), self.tint(colour));
-        (0..=TAG_INK_STEPS)
-            .map(|step| mix(colour, self.text, f32::from(step) / f32::from(TAG_INK_STEPS)))
-            .find(|ink| contrast_ratio(*ink, fill) >= self.ink_floor())
+        contract::step_until(colour, self.text, TAG_INK_STEPS, |ink| contrast_ratio(ink, fill) >= self.ink_floor())
             .unwrap_or(self.text)
     }
 }
@@ -1081,12 +1128,14 @@ pub fn install(ctx: &egui::Context) {
 
 /// Install both themes' styles in `look`, and keep `look` in `ctx` for [`Palette::of`]. Call
 /// it again to change the look; light or dark stays egui's theme (the system's, until the
-/// program picks one).
+/// program picks one). With a [`Scheme`] installed ([`install_scheme`]), the styles take its
+/// palettes.
 pub fn install_look(ctx: &egui::Context, look: Look) {
     let look = look.effective();
     ctx.data_mut(|data| data.insert_temp(look_id(), look));
     for (theme, dark) in [(egui::Theme::Light, false), (egui::Theme::Dark, true)] {
-        ctx.style_mut_of(theme, |style| apply(style, &look.palette(dark)));
+        let palette = Palette::in_ctx(ctx, dark);
+        ctx.style_mut_of(theme, |style| apply(style, &palette));
     }
     ctx.add_plugin(focus::FocusRing::default());
 }
@@ -1302,51 +1351,70 @@ mod tests {
         assert_eq!(Look::HIGH_CONTRAST.with_system(system(Some(false), None), false), Look::HIGH_CONTRAST);
     }
 
-    /// Every tone, in the order the tables below take them.
-    const TONES: [Tone; 5] = [Tone::Danger, Tone::Warning, Tone::Success, Tone::Info, Tone::Muted];
-
     /// The page, surface and muted grounds of `palette`: what text and lines sit on.
     fn grounds(palette: &Palette) -> [Color32; 3] {
-        [palette.page, palette.surface, palette.muted]
+        contract::grounds(palette).map(|(_, ground)| ground)
+    }
+
+    /// Every built-in theme's breaches of one rule of the contract ([`contract`]), each with
+    /// its theme's label: empty when every theme keeps it.
+    fn breaches_of(rule: fn(&Palette) -> Vec<contract::Breach>) -> Vec<String> {
+        Theme::ALL
+            .into_iter()
+            .flat_map(|theme| {
+                rule(&theme.palette()).into_iter().map(move |breach| format!("{}: {breach}", theme.label()))
+            })
+            .collect()
     }
 
     /// Body text is readable on every ground: 7:1 in every theme, glass over any desktop.
     #[test]
     fn text_is_readable_on_every_surface_in_every_theme() {
-        for palette in Theme::ALL.map(Theme::palette) {
-            for ground in grounds(&palette).into_iter().chain([palette.accent_soft]) {
-                let ratio = least_contrast(palette.text, ground);
-                assert!(ratio >= TEXT_CONTRAST, "{:?} dark {}: on {ground:?}: {ratio:.2}", palette.look, palette.dark);
-            }
-        }
-    }
-
-    /// Each ink drawn as text, on every ground it is drawn on: `(what, ink, ground)`. A tone's
-    /// ink (danger, warning, success, the accent's for info, the quieter text for muted) on
-    /// the page, the surface, the muted ground and its own soft fill (a banner, a chosen tab or
-    /// row); the quieter text on a chosen row too.
-    fn inks_on_their_grounds(palette: &Palette) -> Vec<(String, Color32, Color32)> {
-        let mut pairs = Vec::new();
-        for tone in TONES {
-            for ground in grounds(palette).into_iter().chain([tone.fill(palette)]) {
-                pairs.push((format!("{tone:?}"), tone.ink(palette), ground));
-            }
-        }
-        pairs.push(("text_muted on accent_soft".into(), palette.text_muted, palette.accent_soft));
-        pairs
+        assert_eq!(breaches_of(contract::text_breaches), Vec::<String>::new());
     }
 
     /// The contract of every ink with the ground it actually sits on: 4.5:1 in the standard
     /// and glass themes (glass over any desktop), 7:1 under high contrast. In all six themes.
     #[test]
     fn every_ink_reads_on_the_grounds_it_sits_on() {
-        for theme in Theme::ALL {
-            let palette = theme.palette();
-            for (what, ink, ground) in inks_on_their_grounds(&palette) {
-                let ratio = least_contrast(ink, ground);
-                let least = palette.ink_floor();
-                assert!(ratio >= least, "{}: {what} {ink:?} on {ground:?}: {ratio:.2} < {least}", theme.label());
-            }
+        assert_eq!(breaches_of(contract::ink_breaches), Vec::<String>::new());
+    }
+
+    /// The whole contract, every rule at once: what a colour scheme's palettes are held to.
+    #[test]
+    fn every_built_in_palette_keeps_the_whole_contract() {
+        assert_eq!(breaches_of(contract::palette_breaches), Vec::<String>::new());
+    }
+
+    /// A breach says its rule, its slots, the contrast found and the one asked.
+    #[test]
+    fn a_breach_names_its_rule_slots_and_contrasts() {
+        let palette = Palette { text_muted: LIGHT.surface, ..LIGHT };
+        let breaches = contract::ink_breaches(&palette);
+        let breach = breaches.iter().find(|breach| breach.ground == "surface").expect("muted text on the surface");
+        assert_eq!((breach.rule, breach.ink.as_str(), breach.least), (contract::Rule::Ink, "text-muted", INK_CONTRAST));
+        assert_eq!(breach.to_string(), "ink on the grounds it sits on: text-muted on surface: 1.00:1, at least 4.5:1");
+    }
+
+    /// A chart's plot is its own slot, apart from the surface, and the contract holds the
+    /// series' hues, the "Other" grey and the axes on it; and the status text drawn on a canvas, in the ink that reads there,
+    /// at body text's contrast. A glass chart is drawn on its solid theme's opaque grounds.
+    #[test]
+    fn the_chart_s_marks_and_a_canvas_s_text_keep_the_contract() {
+        let grey = Color32::from_rgb(0x77, 0x77, 0x77);
+        let warm = Color32::from_rgb(0xF5, 0xF0, 0xE6);
+        assert_eq!(contract::chart_breaches(&Palette { surface: warm, ..LIGHT }), Vec::new(), "not the plot");
+        let breaches = contract::chart_breaches(&Palette { plot: warm, ..LIGHT });
+        assert!(breaches.iter().all(|breach| breach.rule == contract::Rule::Chart && breach.ground == "plot"));
+        assert!(breaches.iter().any(|breach| breach.ink.starts_with("series")), "{breaches:?}");
+        let canvas = contract::canvas_breaches(&Palette { canvas: grey, ..DARK });
+        assert_eq!(canvas.len(), 1);
+        assert_eq!(
+            (canvas[0].rule, canvas[0].ground.as_str(), canvas[0].least),
+            (contract::Rule::Canvas, "canvas", TEXT_CONTRAST)
+        );
+        for (glass, solid) in [(GLASS_LIGHT, LIGHT), (GLASS_DARK, DARK)] {
+            assert_eq!(glass.chart(), solid.chart());
         }
     }
 
@@ -1399,16 +1467,8 @@ mod tests {
             theme.install(&ctx);
             let resting = ctx.style_of(theme.egui_theme()).visuals.widgets.inactive.bg_stroke.color;
             assert_eq!(resting, palette.border_strong, "{}", theme.label());
-            let divider = palette.by_contrast(DIVIDER_CONTRAST, EDGE_CONTRAST);
-            for ground in grounds(&palette) {
-                for (what, edge, least) in
-                    [("border_strong", palette.border_strong, EDGE_CONTRAST), ("border", palette.border, divider)]
-                {
-                    let ratio = least_contrast(edge, ground);
-                    assert!(ratio >= least, "{}: {what} {edge:?} on {ground:?}: {ratio:.2}", theme.label());
-                }
-            }
         }
+        assert_eq!(breaches_of(contract::edge_breaches), Vec::<String>::new());
     }
 
     /// The least distance between two status colours under high contrast, in OKLab ΔE ×100
@@ -1454,26 +1514,16 @@ mod tests {
             theme.install(&ctx);
             let alpha = ctx.style_of(theme.egui_theme()).visuals.disabled_alpha;
             assert_eq!(alpha, palette.disabled_alpha(), "{}", theme.label());
-            let mut pairs = inks_on_their_grounds(&palette);
-            pairs.extend(grounds(&palette).map(|ground| ("text".to_string(), palette.text, ground)));
-            for (what, ink, ground) in pairs {
-                let label = theme.label();
-                for amount in [MIX_FAINT, MIX_INAPPLICABLE, MIX_DISABLED_TEXT] {
-                    let faint = palette.faint(ink, ground, amount);
-                    if palette.is_high_contrast() {
-                        let ratio = least_contrast(faint, ground);
-                        assert!(ratio >= INK_CONTRAST, "{label}: {what} faint {amount} on {ground:?}: {ratio:.2}");
-                    } else {
-                        assert_eq!(faint, mix(ink, ground, amount), "{label}: {what}");
+            if !palette.is_high_contrast() {
+                for ((what, ink), (_, ground)) in contract::inks_on_their_grounds(&palette) {
+                    for amount in [MIX_FAINT, MIX_INAPPLICABLE, MIX_DISABLED_TEXT] {
+                        let faint = palette.faint(ink, ground, amount);
+                        assert_eq!(faint, mix(ink, ground, amount), "{}: {what}", theme.label());
                     }
-                }
-                if palette.is_high_contrast() {
-                    let shown = over(ink.gamma_multiply(alpha), ground);
-                    let ratio = contrast_ratio(shown, ground);
-                    assert!(ratio >= INK_CONTRAST, "{label}: {what} disabled on {ground:?}: {ratio:.2}");
                 }
             }
         }
+        assert_eq!(breaches_of(contract::faint_breaches), Vec::<String>::new());
     }
 
     /// A translucent ground can match any ink between its colours over black and over white.
@@ -1492,26 +1542,7 @@ mod tests {
     /// shade); AAA (7:1) under high contrast. No theme and no fill is let off.
     #[test]
     fn text_on_solid_fills_is_readable_in_every_theme() {
-        for palette in Theme::ALL.map(Theme::palette) {
-            let least = if palette.is_high_contrast() { 7.0 } else { 4.5 };
-            let shaded =
-                |fill: Color32| [fill, mix(fill, palette.shade(), MIX_HOVER), mix(fill, palette.shade(), MIX_PRESS)];
-            let accent = [palette.accent, palette.accent_hover, press_from(palette.accent_hover, palette.on_accent)];
-            for (states, text) in [
-                (accent, palette.on_accent),
-                (shaded(palette.accent_solid), palette.on_accent_solid),
-                (shaded(palette.success_solid), palette.on_success),
-                (shaded(palette.warning_solid), palette.on_warning),
-                (shaded(palette.danger), palette.on_danger),
-                (shaded(palette.overlay_neutral), palette.on_overlay_neutral),
-            ] {
-                for shown in states {
-                    let ratio = contrast_ratio(shown, text);
-                    assert!(ratio >= least, "{:?}: {shown:?} under {text:?}: {ratio:.2}", palette.look);
-                }
-            }
-            assert!(contrast_ratio(palette.log_ink, palette.log) >= 7.0);
-        }
+        assert_eq!(breaches_of(contract::solid_breaches), Vec::<String>::new());
     }
 
     /// High contrast: the accent and the focus ring 3:1 against every ground (a focus ring, a
@@ -1521,19 +1552,10 @@ mod tests {
     fn high_contrast_meets_aaa_and_its_borders_stand_out() {
         for palette in [HIGH_CONTRAST_LIGHT, HIGH_CONTRAST_DARK] {
             assert!(palette.is_high_contrast() && !palette.is_glass());
-            for ground in grounds(&palette) {
-                assert!(contrast_ratio(palette.accent, ground) >= EDGE_CONTRAST);
-                assert!(contrast_ratio(palette.focus_ring().color, ground) >= EDGE_CONTRAST);
-            }
-            let inner = contrast_ratio(palette.page, palette.accent);
-            assert!(inner >= EDGE_CONTRAST, "the ring's inner line on a primary button: {inner:.2}");
-            for (ink, ground) in [(palette.accent, palette.accent_soft), (palette.text, palette.muted)] {
-                let ratio = contrast_ratio(ink, ground);
-                assert!(ratio >= TEXT_CONTRAST, "chosen: {ink:?} on {ground:?}: {ratio:.2}");
-            }
             assert_eq!(palette.line_width(), LINE_WIDTH_HIGH);
             assert_eq!(palette.focus_width(), FOCUS_WIDTH_HIGH);
         }
+        assert_eq!(breaches_of(contract::high_contrast_breaches), Vec::<String>::new());
     }
 
     /// Glass: the page, surface and muted grounds are translucent, everything that needs a

@@ -146,6 +146,12 @@ const LOOK: &[&str] = &[
     "crates/trellis-egui/src/look.rs",
     "crates/trellis-egui/src/look/annotate.rs",
     "crates/trellis-egui/src/look/chart.rs",
+    "crates/trellis-egui/src/look/contract.rs",
+    "crates/trellis-egui/src/look/scheme.rs",
+    "crates/trellis-egui/src/look/scheme/derive.rs",
+    "crates/trellis-egui/src/look/scheme/parse.rs",
+    "crates/trellis-egui/src/look/scheme/slots.rs",
+    "crates/trellis-egui/src/look/scheme/tests.rs",
 ];
 
 #[test]

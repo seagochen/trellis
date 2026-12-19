@@ -99,7 +99,7 @@ impl Notifications {
                     } else {
                         (icons.info.clone(), colours.info_ink)
                     };
-                    ui.add(crate::icons::image(icon, ICON_SIZE, tint));
+                    ui.add(crate::icons::image_raw(icon, ICON_SIZE, tint));
                     ui.add(egui::Label::new(RichText::new(&notice.text).color(colours.text)).wrap());
                 });
             }

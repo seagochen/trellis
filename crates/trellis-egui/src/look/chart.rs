@@ -42,7 +42,7 @@
 
 use egui::Color32;
 
-use super::{Contrast, Look, Material, Palette, RADIUS_SMALL};
+use super::{Contrast, Look, Material, Palette, RADIUS_SMALL, opaque};
 
 /// A chart's lines (series, regression fits, outlines): 2 points.
 pub const CHART_LINE: f32 = 2.0;
@@ -114,6 +114,45 @@ pub const CHART_RANGE_BAR_STEPS: usize = 64;
 #[expect(clippy::disallowed_methods, reason = "the one door from the data's colours into the painter")]
 pub fn data_colour([r, g, b, a]: [u8; 4]) -> Color32 {
     Color32::from_rgba_unmultiplied(r, g, b, a)
+}
+
+/// A colour the program's data gives, as the data says it (a class's colour, an
+/// annotation's shapes', a canvas label's, a [`chip`](crate::controls::chip())'s): red, green,
+/// blue and alpha, not premultiplied. It is data, not a look: chosen by whoever defines the
+/// classes, it travels with the labels the way a colour map's colours travel with a heat map.
+/// So it is the type a colour from outside the look comes in as; the look decides how it is
+/// drawn (an outline's width, how translucent a fill is, how an ink is moved to read), and it
+/// reaches the painter through [`data_colour`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct ClassColour([u8; 4]);
+
+impl ClassColour {
+    /// An opaque colour.
+    pub const fn rgb(r: u8, g: u8, b: u8) -> Self {
+        ClassColour([r, g, b, 255])
+    }
+
+    /// A colour with its alpha, not premultiplied.
+    pub const fn rgba(r: u8, g: u8, b: u8, a: u8) -> Self {
+        ClassColour([r, g, b, a])
+    }
+
+    /// Its red, green, blue and alpha.
+    pub const fn to_array(self) -> [u8; 4] {
+        self.0
+    }
+
+    /// The colour egui paints with: the look's one door from data's numbers into the painter.
+    pub fn colour(self) -> Color32 {
+        data_colour(self.0)
+    }
+}
+
+impl From<Color32> for ClassColour {
+    /// A colour a program already holds as egui's.
+    fn from(colour: Color32) -> Self {
+        ClassColour(colour.to_srgba_unmultiplied())
+    }
 }
 
 /// The colours a theme draws charts with.
@@ -283,7 +322,10 @@ const DIVERGING_DARK: [Color32; 9] = [
 
 impl Palette {
     /// This theme's chart colours: glass shares its solid theme's (the plot is opaque), high
-    /// contrast has hues of its own and asks for markers and dashes.
+    /// contrast has hues of its own and asks for markers and dashes. The plot is
+    /// [`Palette::plot`] and its furniture the edges and quieter text of this palette, so a
+    /// colour scheme that changes them changes the chart too; one that changes the surface
+    /// does not.
     pub fn chart(&self) -> ChartColours {
         let high = self.look.contrast == Contrast::High;
         let categorical = match (self.dark, high) {
@@ -293,11 +335,9 @@ impl Palette {
         };
         let (sequential, diverging) =
             if self.dark { (SEQUENTIAL_DARK, DIVERGING_DARK) } else { (SEQUENTIAL_LIGHT, DIVERGING_LIGHT) };
-        // The plot is opaque, so glass shares its solid theme's chart colours: its own edges
-        // and quieter text are set for a translucent ground.
-        let solid = Look { material: Material::Solid, ..self.look }.palette(self.dark);
+        let solid = self.solid();
         ChartColours {
-            plot: solid.surface,
+            plot: opaque(self.plot),
             categorical,
             sequential,
             diverging,
@@ -305,6 +345,25 @@ impl Palette {
             grid: solid.border,
             axis: solid.border_strong,
             other: solid.text_muted,
+        }
+    }
+
+    /// The palette the plot's furniture is drawn with: this one, or in glass its solid theme's
+    /// edges and quieter text (glass sets its own for a translucent ground). A slot a colour
+    /// scheme changed in glass (its value not the built-in glass one) is kept, opaque, so the
+    /// chart follows the scheme as the rest of the window does.
+    fn solid(&self) -> Palette {
+        if !self.is_glass() {
+            return *self;
+        }
+        let built_in = self.look.palette(self.dark);
+        let solid = Look { material: Material::Solid, ..self.look }.palette(self.dark);
+        let kept = |own: Color32, glass: Color32, solid: Color32| if own == glass { solid } else { opaque(own) };
+        Palette {
+            border: kept(self.border, built_in.border, solid.border),
+            border_strong: kept(self.border_strong, built_in.border_strong, solid.border_strong),
+            text_muted: kept(self.text_muted, built_in.text_muted, solid.text_muted),
+            ..solid
         }
     }
 }
@@ -315,6 +374,7 @@ pub(super) mod tests {
         DARK, GLASS_DARK, GLASS_LIGHT, HIGH_CONTRAST_DARK, HIGH_CONTRAST_LIGHT, LIGHT, Theme, contrast_ratio,
         linear_rgb,
     };
+    use super::ClassColour;
     use super::*;
 
     /// `colour` as linear light.
@@ -443,5 +503,15 @@ pub(super) mod tests {
         assert_eq!(ChartColours::marker(9), MARKERS[1]);
         assert!(ChartColours::dash(0).is_empty() && ChartColours::dash(1).len().is_multiple_of(2));
         assert!(DASHES.iter().all(|dash| dash.len().is_multiple_of(2) && dash.iter().all(|len| *len > 0.0)));
+    }
+
+    #[test]
+    fn a_class_colour_is_its_numbers_and_comes_from_egui_unchanged() {
+        let colour = ClassColour::rgba(200, 40, 10, 128);
+        assert_eq!(colour.to_array(), [200, 40, 10, 128]);
+        let [r, g, b, a] = colour.colour().to_srgba_unmultiplied();
+        assert!(r.abs_diff(200) <= 1 && (g, b, a) == (40, 10, 128), "premultiplied, within rounding");
+        assert_eq!(ClassColour::rgb(200, 40, 10).colour().to_srgba_unmultiplied(), [200, 40, 10, 255]);
+        assert_eq!(ClassColour::from(ClassColour::rgb(1, 2, 3).colour()), ClassColour::rgb(1, 2, 3));
     }
 }

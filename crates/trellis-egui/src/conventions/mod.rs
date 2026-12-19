@@ -30,7 +30,7 @@
 //!     # … `Checkbox`, `RadioButton`, `Link` and `Hyperlink`'s constructors, `Ui::toggle_value`,
 //!     # `radio`, `radio_value`, `hyperlink`, `hyperlink_to`, `collapsing` and the
 //!     # `menu_*button`s, as in Trellis's clippy.toml
-//!     { path = "egui::Color32::from_rgb", reason = "take colours from look::Palette or Tone" },
+//!     { path = "egui::Color32::from_rgb", reason = "take colours from look::Palette, Tone or the colour scheme" },
 //!     # … every `Color32::from_*` constructor, `egui::Rgba::from_*` and `egui::ecolor::Hsva::new`,
 //!     # as in Trellis's clippy.toml
 //! ]
@@ -125,7 +125,7 @@ impl Rule {
 pub const RULES: &[Rule] = &[
     Rule {
         name: "colour",
-        hint: "named colour outside the look: take it from look::Palette or Tone",
+        hint: "named colour outside the look: take it from look::Palette, Tone or the colour scheme",
         find: Find::Constant { of: "Color32::", except: &["TRANSPARENT", "PLACEHOLDER"] },
         owners: &[],
     },

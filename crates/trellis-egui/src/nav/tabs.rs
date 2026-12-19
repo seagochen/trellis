@@ -7,8 +7,8 @@ use super::{badge, badge_width, faint, hover_fill, line, paint_line};
 use crate::icons;
 use crate::icons::Icon;
 use crate::look::{
-    BODY_SIZE, CARD_RADIUS, CONTROL_HEIGHT, DISMISS_SIZE, ICON_SIZE, ICON_SMALL, Palette, RADIUS, SEGMENT_MIN_WIDTH,
-    SPACE_M, SPACE_S, SPACE_XS, SPACE_XXS, STEP_MIN_WIDTH, TAB_HEIGHT, TAB_MIN_WIDTH, VEIL_CLOSE,
+    BODY_SIZE, CARD_RADIUS, CONTROL_HEIGHT, DISMISS_SIZE, ICON_SIZE, ICON_SMALL, Ink, Palette, RADIUS,
+    SEGMENT_MIN_WIDTH, SPACE_M, SPACE_S, SPACE_XS, SPACE_XXS, STEP_MIN_WIDTH, TAB_HEIGHT, TAB_MIN_WIDTH, VEIL_CLOSE,
 };
 
 /// A segmented control: a pill of options, the current one raised; the option clicked (never
@@ -183,8 +183,9 @@ pub struct EditorTab<'a> {
     pub name: &'a str,
     /// The file's icon (the program's).
     pub icon: ImageSource<'a>,
-    /// The icon's colour, from the program's colour set (a file's kind), made from the palette.
-    pub tint: Color32,
+    /// The icon's colour: a palette slot, a tone, a colour of the program's scheme (a file's
+    /// kind) or data.
+    pub tint: Ink,
     /// The tab shown in its pane.
     pub selected: bool,
     /// Whether its pane is the one chosen.
@@ -225,7 +226,7 @@ pub fn editor_tab(ui: &mut Ui, tab: &EditorTab<'_>) -> TabResponse {
     paint_line(ui, galley, x + ICON_SIZE + SPACE_S, rect, ink);
     if let Some(mark) = conflict_mark {
         let at = egui::pos2(name_right + SPACE_XS + ICON_SMALL / 2.0, rect.center().y);
-        icons::paint(ui.painter(), Rect::from_center_size(at, Vec2::splat(ICON_SMALL)), mark, ink);
+        icons::paint_raw(ui.painter(), Rect::from_center_size(at, Vec2::splat(ICON_SMALL)), mark, ink);
     }
     let close_rect = Rect::from_center_size(
         egui::pos2(rect.right() - CONTROL_HEIGHT / 2.0, rect.center().y),
@@ -238,9 +239,9 @@ pub fn editor_tab(ui: &mut Ui, tab: &EditorTab<'_>) -> TabResponse {
     }
     let mark = Rect::from_center_size(close_rect.center(), Vec2::splat(ICON_SMALL));
     if tab.dirty && !close.hovered() {
-        crate::icons::paint(ui.painter(), mark, Icon::Dot, ink);
+        crate::icons::paint_raw(ui.painter(), mark, Icon::Dot, ink);
     } else if tab.selected || over_tab {
-        crate::icons::paint(ui.painter(), mark, Icon::Close, ink);
+        crate::icons::paint_raw(ui.painter(), mark, Icon::Close, ink);
     }
     response.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Button, true, tab.selected, tab.name));
     let shown = tab.selected || over_tab || tab.dirty;

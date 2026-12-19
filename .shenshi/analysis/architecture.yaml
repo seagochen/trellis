@@ -40,7 +40,7 @@ components:
   label: trellis-annotate
   paths:
   - crates/trellis-annotate
-  summary: L2 界面内容：画布上的几何形状绘制与编辑（mask、像素层与选区属于产品需求，由程序在 trellis-egui 的 canvas 与 texture 之上自建）。纯运算（只用 egui 的 Pos2/Rect/Vec2 值类型，不画不读输入）：几何（多边形、四边形、矩形与旋转矩形、点；点在多边形内、边上最近点、顶点增删移、边界内平移、旋转矩形角点与 8 手柄、面积、简单性、多边形填充、耳切三角化）；命中测试按屏幕像素触达（取 look）；工具状态机（多边形逐点放置、拖矩形、选择/移动/缩放/旋转/插删顶点），事件进、编辑结果出，数据与撤销由程序持有；绘制尺寸与标记色取 look::annotate，形状颜色是程序给的数据色（ClassColour，经 look::chart::data_colour 进 painter）。
+  summary: L2 界面内容：画布上的几何形状绘制与编辑（mask、像素层与选区属于产品需求，由程序在 trellis-egui 的 canvas 与 texture 之上自建）。纯运算（只用 egui 的 Pos2/Rect/Vec2 值类型，不画不读输入）：几何（多边形、四边形、矩形与旋转矩形、点；点在多边形内、边上最近点、顶点增删移、边界内平移、旋转矩形角点与 8 手柄、面积、简单性、多边形填充、耳切三角化）；命中测试按屏幕像素触达（取 look）；工具状态机（多边形逐点放置、拖矩形、选择/移动/缩放/旋转/插删顶点），事件进、编辑结果出，数据与撤销由程序持有；绘制尺寸与标记色取 look::annotate，形状颜色是程序给的数据色（trellis-egui 的 look::chart::ClassColour，经 look::chart::data_colour 进 painter）。
 - id: entry
   label: trellis
   paths:

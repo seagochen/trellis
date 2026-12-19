@@ -14,7 +14,7 @@ use egui::emath::GuiRounding as _;
 use egui::load::{SizeHint, TexturePoll};
 use egui::{Color32, ImageSource, Painter, Pos2, Rect, Response, Sense, TextureOptions, Ui, Vec2, Widget};
 
-use crate::look::{FOLD_LEAD, ICON_DEPTH_MIN, ICON_DEPTH_SHIFT, ICON_SMALL, icon_depth};
+use crate::look::{FOLD_LEAD, ICON_DEPTH_MIN, ICON_DEPTH_SHIFT, ICON_SMALL, Ink, icon_depth};
 
 /// Declares [`Icon`], [`Icon::ALL`], each icon's name and its SVG from one list: each icon
 /// once, with its file `icons/<name>.svg`.
@@ -350,21 +350,37 @@ impl From<Icon> for ImageSource<'static> {
 /// The folding mark of a tree row, a navigation group or a collapsing header, centred on
 /// `centre`: the chevron right (›) while `folded`, down (⌄) when open, [`ICON_SMALL`] square,
 /// in `ink`. Every folding control draws its mark here, so they all fold alike.
-pub fn paint_fold(painter: &Painter, centre: Pos2, folded: bool, ink: Color32) {
+pub fn paint_fold(painter: &Painter, centre: Pos2, folded: bool, ink: Ink) {
+    paint_fold_raw(painter, centre, folded, ink.resolve_ctx(painter.ctx()));
+}
+
+/// [`paint_fold`] in a colour a part of Trellis works out itself (a widget state's).
+fn paint_fold_raw(painter: &Painter, centre: Pos2, folded: bool, ink: Color32) {
     let mark = if folded { Icon::ChevronRight } else { Icon::ChevronDown };
-    paint(painter, Rect::from_center_size(centre, Vec2::splat(ICON_SMALL)), mark, ink);
+    paint_raw(painter, Rect::from_center_size(centre, Vec2::splat(ICON_SMALL)), mark, ink);
 }
 
 /// The folding mark before a title ([`paint_fold`]), its left edge at `left`, centred on `y`.
 /// Where the title starts: [`FOLD_LEAD`] past `left`, so every folding title keeps one gap.
-pub fn paint_fold_before(painter: &Painter, left: f32, y: f32, folded: bool, ink: Color32) -> f32 {
-    paint_fold(painter, Pos2::new(left + ICON_SMALL / 2.0, y), folded, ink);
+pub fn paint_fold_before(painter: &Painter, left: f32, y: f32, folded: bool, ink: Ink) -> f32 {
+    paint_fold_before_raw(painter, left, y, folded, ink.resolve_ctx(painter.ctx()))
+}
+
+/// [`paint_fold_before`] in a colour a part of Trellis works out itself (a widget state's).
+pub(crate) fn paint_fold_before_raw(painter: &Painter, left: f32, y: f32, folded: bool, ink: Color32) -> f32 {
+    paint_fold_raw(painter, Pos2::new(left + ICON_SMALL / 2.0, y), folded, ink);
     left + FOLD_LEAD
 }
 
-/// Paint `icon` filling `rect` in `ink`, with its depth copy when `rect` is large enough
-/// ([`ICON_DEPTH_MIN`]). Nothing is drawn until the image is loaded.
-pub fn paint<'a>(painter: &Painter, rect: Rect, icon: impl Into<ImageSource<'a>>, ink: Color32) {
+/// Paint `icon` filling `rect` in `ink` (in the theme of the painter's context), with its
+/// depth copy when `rect` is large enough ([`ICON_DEPTH_MIN`]). Nothing is drawn until the
+/// image is loaded.
+pub fn paint<'a>(painter: &Painter, rect: Rect, icon: impl Into<ImageSource<'a>>, ink: Ink) {
+    paint_raw(painter, rect, icon, ink.resolve_ctx(painter.ctx()));
+}
+
+/// [`paint`] in a colour a part of Trellis works out itself (a widget state's, a tag's).
+pub(crate) fn paint_raw<'a>(painter: &Painter, rect: Rect, icon: impl Into<ImageSource<'a>>, ink: Color32) {
     let ctx = painter.ctx();
     let pixels = ctx.pixels_per_point();
     let rect = rect.round_to_pixels(pixels);
@@ -384,8 +400,22 @@ pub fn paint<'a>(painter: &Painter, rect: Rect, icon: impl Into<ImageSource<'a>>
 
 /// `icon` as a widget `size` points square in `ink`; decorative (hidden from screen readers)
 /// unless given a [`IconImage::label`].
-pub fn image<'a>(icon: impl Into<ImageSource<'a>>, size: f32, ink: Color32) -> IconImage<'a> {
-    IconImage { source: icon.into(), size, ink, label: None }
+pub fn image<'a>(icon: impl Into<ImageSource<'a>>, size: f32, ink: Ink) -> IconImage<'a> {
+    IconImage { source: icon.into(), size, ink: Tint::Look(ink), label: None }
+}
+
+/// [`image`] in a colour a part of Trellis works out itself (a help icon's).
+pub(crate) fn image_raw<'a>(icon: impl Into<ImageSource<'a>>, size: f32, ink: Color32) -> IconImage<'a> {
+    IconImage { source: icon.into(), size, ink: Tint::Raw(ink), label: None }
+}
+
+/// An icon widget's tint: an ink resolved when drawn, or a colour worked out already.
+#[derive(Clone, Copy)]
+enum Tint {
+    /// Resolved in the theme the icon is drawn in.
+    Look(Ink),
+    /// As it is.
+    Raw(Color32),
 }
 
 /// An icon added as a widget: see [`image`].
@@ -396,7 +426,7 @@ pub struct IconImage<'a> {
     /// Its side in points.
     size: f32,
     /// Its tint.
-    ink: Color32,
+    ink: Tint,
     /// What it says to a screen reader; none when decorative.
     label: Option<String>,
 }
@@ -417,7 +447,11 @@ impl Widget for IconImage<'_> {
             response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Image, enabled, label));
         }
         if ui.is_rect_visible(rect) {
-            paint(ui.painter(), rect, self.source, self.ink);
+            let ink = match self.ink {
+                Tint::Look(ink) => ink.resolve(ui),
+                Tint::Raw(colour) => colour,
+            };
+            paint_raw(ui.painter(), rect, self.source, ink);
         }
         response
     }

@@ -5,8 +5,8 @@
 
 use crate::icons::{self, Icon};
 use crate::look::{
-    ACTION_SIZE, CONTROL_HEIGHT, COUNTED_OVERLAP, COUNTED_PADDING, DISMISS_SIZE, ICON_SIZE, ICON_SMALL,
-    MIX_DISABLED_FILL, MIX_DISABLED_TEXT, MIX_FAINT, MIX_HOVER, MIX_PRESS, MIX_PRESS_STEP, Palette, RADIUS, ROW_HEIGHT,
+    ACTION_SIZE, CONTROL_HEIGHT, COUNTED_OVERLAP, COUNTED_PADDING, DISMISS_SIZE, ICON_SIZE, ICON_SMALL, Ink,
+    MIX_DISABLED_FILL, MIX_DISABLED_TEXT, MIX_HOVER, MIX_PRESS, MIX_PRESS_STEP, Palette, RADIUS, ROW_HEIGHT,
     SMALL_SIZE, SPACE_XXS, focus_ring_for, mix, press_from,
 };
 use egui::{Color32, ImageSource, Rect, Response, RichText, Sense, Stroke, Ui, Vec2};
@@ -204,7 +204,7 @@ fn atom_button(
         }
         if let Some(rect) = mark {
             let ink = ui.style().interact(&response).fg_stroke.color;
-            icons::paint(ui.painter(), rect, icon, ink);
+            icons::paint_raw(ui.painter(), rect, icon, ink);
         }
         ring_outside(ui, &response);
         response
@@ -308,7 +308,7 @@ fn paint_action(ui: &Ui, rect: Rect, response: &Response, label: &str, on: bool)
     if !enabled {
         // Under high contrast egui's fade of the disabled `Ui` is the only one, which keeps
         // the mark readable (`Palette::disabled_alpha`).
-        colours.by_contrast(mix(colours.text_muted, colours.surface, MIX_FAINT), colours.text_muted)
+        colours.disabled_ink()
     } else if on || response.hovered() || response.has_focus() {
         colours.text
     } else {
@@ -337,7 +337,7 @@ pub fn icon_action_lit<'a>(ui: &mut Ui, icon: impl Into<ImageSource<'a>>, label:
 fn action(ui: &mut Ui, icon: ImageSource<'_>, label: &str, on: bool, side: f32, mark: f32) -> Response {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(side), Sense::click());
     let ink = paint_action(ui, rect, &response, label, on);
-    icons::paint(ui.painter(), Rect::from_center_size(rect.center(), Vec2::splat(mark)), icon, ink);
+    icons::paint_raw(ui.painter(), Rect::from_center_size(rect.center(), Vec2::splat(mark)), icon, ink);
     hand(ui, response)
 }
 
@@ -364,7 +364,7 @@ pub fn counted_action<'a>(ui: &mut Ui, icon: impl Into<ImageSource<'a>>, label: 
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     let ink = paint_action(ui, rect, &response, &format!("{label} {counts}"), false);
     let square = Rect::from_min_size(rect.min, Vec2::splat(ACTION_SIZE));
-    icons::paint(ui.painter(), Rect::from_center_size(square.center(), Vec2::splat(ICON_SIZE)), icon, ink);
+    icons::paint_raw(ui.painter(), Rect::from_center_size(square.center(), Vec2::splat(ICON_SIZE)), icon, ink);
     let text = counted_text(ui, counts, ink);
     let at = egui::pos2(square.right() - COUNTED_OVERLAP, rect.center().y - text.size().y / 2.0);
     ui.painter().with_clip_rect(ui.clip_rect().intersect(rect)).galley(at, text, ink);
@@ -401,7 +401,7 @@ pub fn refresh<'a>(ui: &mut Ui, icon: impl Into<ImageSource<'a>>, text: &str, he
     let response = shown.response;
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), text));
     if let Some(rect) = mark {
-        icons::paint(ui.painter(), rect, icon, Palette::of(ui).text_muted);
+        icons::paint(ui.painter(), rect, icon, Ink::Muted);
     }
     response.on_hover_text(text)
 }

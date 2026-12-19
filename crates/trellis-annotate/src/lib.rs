@@ -17,14 +17,13 @@
 //! The program holds the shapes and the undo history: a tool hands over what an edit made
 //! ([`tools::Edit::Done`]) and the program stores it as one step. Sizes, widths and the marks'
 //! colours are the look's (`trellis_egui::look::annotate`); a shape's colour is the program's
-//! data, given as a [`ClassColour`] ([`colour`] says why).
+//! data, given as a `trellis_egui::look::chart::ClassColour`.
 //!
 //! Pixel editing (masks, brushes, pixel selections) is not here: a program that needs it
 //! holds its own pixels and builds on `trellis_egui::canvas` (where the content is, what the
 //! pointer does over it) and `trellis_egui::texture` (the pixels uploaded whole or where they
 //! changed); those modules' documents show how.
 
-pub mod colour;
 pub mod geometry;
 pub mod hit;
 pub mod paint;
@@ -33,5 +32,4 @@ pub mod tools;
 #[cfg(test)]
 mod tests;
 
-pub use colour::ClassColour;
 pub use geometry::Geometry;

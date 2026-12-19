@@ -10,7 +10,7 @@ use egui::{Color32, Pos2, Rect, RichText, Stroke, Ui, Vec2};
 use trellis_egui::look::chart::{CHART_GAP, CHART_GRID, CHART_HIT, CHART_KEY, CHART_LINE};
 use trellis_egui::look::{Palette, SPACE_XS};
 
-use crate::paint::{Ink, cell_rect, marker, slot_most, span_px};
+use crate::paint::{Inks, cell_rect, marker, slot_most, span_px};
 use crate::scene::{At, Hit, HitArea, Hover, Scene, Tag, Tip, TipRow};
 use crate::spec::Kind;
 use crate::view::{Shown, Transform};
@@ -109,7 +109,7 @@ fn grown(rect: Rect) -> Rect {
 
 /// Paint what shows the pointer was found: the hovered mark outlined in the text colour, or
 /// the crosshair's hairline and a marker on each line.
-pub(crate) fn paint_found(painter: &egui::Painter, scene: &Scene, transform: &Transform, ink: &Ink, found: &Found) {
+pub(crate) fn paint_found(painter: &egui::Painter, scene: &Scene, transform: &Transform, ink: &Inks, found: &Found) {
     match found {
         Found::Item { outline: Outline::Point(centre, size), .. } => {
             painter.circle_stroke(*centre, size / 2.0 + CHART_GAP, Stroke::new(CHART_LINE, ink.text));
@@ -167,7 +167,7 @@ pub(crate) fn tip(scene: &Scene, found: &Found) -> Tip {
 }
 
 /// Draw `tip` in a tooltip's `ui`.
-pub(crate) fn tip_ui(ui: &mut Ui, scene: &Scene, ink: &Ink, tip: &Tip) {
+pub(crate) fn tip_ui(ui: &mut Ui, scene: &Scene, ink: &Inks, tip: &Tip) {
     let palette = Palette::of(ui);
     if !tip.title.is_empty() {
         ui.label(RichText::new(&tip.title).color(palette.text_muted));

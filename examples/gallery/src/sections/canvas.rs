@@ -3,11 +3,10 @@
 //! each with the bar of zoom buttons under it and a labelled box drawn on the content.
 
 use egui::{Pos2, Rect, Ui, Vec2};
-use trellis::annotate::ClassColour;
 use trellis::annotate::geometry::Geometry;
 use trellis::annotate::paint::{Emphasis, paint_shape};
 use trellis::egui::canvas::{self, Canvas, Fit, IMAGE_ZOOMS, ViewBar};
-use trellis::egui::look::chart::data_colour;
+use trellis::egui::look::chart::{ClassColour, data_colour};
 use trellis::egui::look::{self as tokens, Palette};
 
 use super::{boxed, caption, group};
@@ -64,7 +63,7 @@ fn view(ui: &mut Ui, canvas: &mut Canvas, title: &str) {
         let class = ClassColour::from(Palette::of(ui).chart().categorical[1]);
         paint_shape(&painter, &view, &Geometry::Rect(BOX), class, Emphasis::Plain);
         let corner = view.rect_to_screen(BOX).left_top();
-        canvas::label_chip(&painter, corner, "car".to_string(), tokens::OVERLAY_SIZE, class.to_array());
+        canvas::label_chip(&painter, corner, "car".to_string(), tokens::OVERLAY_SIZE, class);
     });
 }
 

@@ -508,8 +508,7 @@ fn an_outlined_frame_has_the_look_s_line_in_every_theme() {
         let ctx = crate::testing::in_theme(theme);
         let mut frame = None;
         frame_ctx(&ctx, Vec::new(), |ui| {
-            let palette = Palette::of(ui);
-            frame = Some(outlined_frame(ui, palette.surface, palette.border));
+            frame = Some(outlined_frame(ui, crate::look::Fill::Surface, crate::look::Edge::Divider));
         });
         let palette = Palette::of_ctx(&ctx);
         let frame = frame.expect("the frame was made");

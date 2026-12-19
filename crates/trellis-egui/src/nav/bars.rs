@@ -54,7 +54,7 @@ pub fn status_item(ui: &mut Ui, icon: Option<ImageSource<'_>>, text: &str, empha
     let mut x = rect.left() + padding;
     if let Some(icon) = icon {
         let at = Rect::from_center_size(egui::pos2(x + ICON_SIZE / 2.0, rect.center().y), Vec2::splat(ICON_SIZE));
-        icons::paint(ui.painter(), at, icon, ink);
+        icons::paint_raw(ui.painter(), at, icon, ink);
         x += ICON_SIZE + gap;
     }
     if let Some(galley) = galley {
@@ -102,7 +102,7 @@ fn activity_button(ui: &mut Ui, mark: Mark<'_>, label: &str, active: bool, count
     let ink = if lit { palette.text } else { palette.text_muted };
     match mark {
         Mark::Icon(icon) => {
-            icons::paint(ui.painter(), Rect::from_center_size(rect.center(), Vec2::splat(ICON_LARGE)), icon, ink)
+            icons::paint_raw(ui.painter(), Rect::from_center_size(rect.center(), Vec2::splat(ICON_LARGE)), icon, ink)
         }
         Mark::Word(word) => {
             let galley = line(ui, word, HEADLINE_SIZE, ink);

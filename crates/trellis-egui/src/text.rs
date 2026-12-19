@@ -9,7 +9,7 @@ use egui::{Color32, FontId, Galley, Painter, Rect, RichText, Ui};
 use trellis_i18n::{Arg, Catalog, Fitted};
 use unicode_segmentation::UnicodeSegmentation;
 
-use crate::look::Palette;
+use crate::look::{Ink, Palette};
 
 /// Full-width punctuation a line must not start with. epaint's line breaker keeps `、` and `。`
 /// off a line start, not these.
@@ -111,9 +111,15 @@ pub fn abbreviated(text: &str) -> String {
     short
 }
 
-/// `text` on one line in `font`, cut short with `…` to `width` points when longer (whole when
-/// `width` is not finite). The single owner of eliding one line of text; see [`elided_job`].
-pub fn elided_galley(painter: &Painter, text: &str, width: f32, font: FontId, ink: Color32) -> Arc<Galley> {
+/// `text` on one line in `font` and `ink` (in the theme of the painter's context), cut short
+/// with `…` to `width` points when longer (whole when `width` is not finite). The single
+/// owner of eliding one line of text; see [`elided_job`].
+pub fn elided_galley(painter: &Painter, text: &str, width: f32, font: FontId, ink: Ink) -> Arc<Galley> {
+    elided_galley_raw(painter, text, width, font, ink.resolve_ctx(painter.ctx()))
+}
+
+/// [`elided_galley`] in a colour a part of Trellis works out itself (a state's, a tag's).
+pub(crate) fn elided_galley_raw(painter: &Painter, text: &str, width: f32, font: FontId, ink: Color32) -> Arc<Galley> {
     elided_job(painter, LayoutJob::simple_singleline(text.to_owned(), font, ink), width)
 }
 
@@ -172,7 +178,8 @@ fn paint_in(ui: &Ui, galley: Arc<Galley>, rect: Rect, ink: Color32) -> f32 {
 /// Paint a name whole when it fits `rect`, otherwise [`abbreviated`], `size` points in `ink`
 /// (the row's), clipped inside `rect`; the width painted, so a description after it can use
 /// the rest. The name itself stays the row's identity.
-pub fn paint_name(ui: &Ui, text: &str, rect: Rect, size: f32, ink: Color32) -> f32 {
+pub fn paint_name(ui: &Ui, text: &str, rect: Rect, size: f32, ink: Ink) -> f32 {
+    let ink = ink.resolve(ui);
     let font = FontId::proportional(size);
     let full = ui.painter().layout_no_wrap(text.to_owned(), font.clone(), ink);
     let galley =
@@ -182,14 +189,16 @@ pub fn paint_name(ui: &Ui, text: &str, rect: Rect, size: f32, ink: Color32) -> f
 
 /// Paint as much of `text` as fits `rect`, ending in `…` when cut short; the width painted.
 /// For names whose readable start matters more than a short form.
-pub fn paint_elided(ui: &Ui, text: &str, rect: Rect, size: f32, ink: Color32) -> f32 {
-    let galley = elided_galley(ui.painter(), text, rect.width(), FontId::proportional(size), ink);
+pub fn paint_elided(ui: &Ui, text: &str, rect: Rect, size: f32, ink: Ink) -> f32 {
+    let ink = ink.resolve(ui);
+    let galley = elided_galley_raw(ui.painter(), text, rect.width(), FontId::proportional(size), ink);
     paint_in(ui, galley, rect, ink)
 }
 
 /// Paint `text` in `rect` only when it fits whole; whether it was painted. For details of low
 /// priority that the caller also shows on hover.
-pub fn paint_whole(ui: &Ui, text: &str, rect: Rect, size: f32, ink: Color32) -> bool {
+pub fn paint_whole(ui: &Ui, text: &str, rect: Rect, size: f32, ink: Ink) -> bool {
+    let ink = ink.resolve(ui);
     let galley = ui.painter().layout_no_wrap(text.to_owned(), FontId::proportional(size), ink);
     if galley.size().x > rect.width() {
         return false;
@@ -279,7 +288,7 @@ mod tests {
         for theme in crate::look::Theme::ALL {
             let ctx = crate::testing::in_theme(theme);
             crate::testing::frame_ctx(&ctx, Vec::new(), |ui| {
-                let ink = Palette::of(ui).text;
+                let ink = Ink::Text;
                 let narrow = Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(40.0, 20.0));
                 let wide = Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(400.0, 20.0));
                 let long = "publication_recovery.rs";
@@ -298,7 +307,7 @@ mod tests {
     fn elision_cuts_between_graphemes() {
         let ctx = crate::testing::in_theme(crate::look::Theme::ALL[0]);
         crate::testing::frame_ctx(&ctx, Vec::new(), |ui| {
-            let ink = Palette::of(ui).text;
+            let ink = Ink::Text;
             for text in ["cafe\u{301} cre\u{300}me bru\u{302}le\u{301}e", "go 👩‍👩‍👧 and 👍🏽 back", "plain ascii name"]
             {
                 for width in (0..300).step_by(3) {

@@ -20,8 +20,8 @@ use egui::{Align2, FontId, ImageSource, Rect, Sense, Ui, Vec2};
 
 use crate::icons;
 use crate::look::{
-    BODY_SIZE, ICON_SIZE, LABEL_SIZE, MENU_MIN_WIDTH, POPUP_MARGIN, Palette, ROW_HEIGHT, SPACE_S, SPACE_XS, SPACE_XXS,
-    TABLE_COLUMN_MAX_WIDTH, TABLE_COLUMN_MIN_WIDTH, TABLE_NUMBER_WIDTH, VEIL_STRIPE,
+    BODY_SIZE, ICON_SIZE, Ink, LABEL_SIZE, MENU_MIN_WIDTH, POPUP_MARGIN, Palette, ROW_HEIGHT, SPACE_S, SPACE_XS,
+    SPACE_XXS, TABLE_COLUMN_MAX_WIDTH, TABLE_COLUMN_MIN_WIDTH, TABLE_NUMBER_WIDTH, Tone, VEIL_STRIPE,
 };
 
 /// Where a table's cells come from.
@@ -642,7 +642,7 @@ fn title_ui(ui: &Ui, grid: &Grid<'_>, model: &dyn TableModel, state: &TableState
     {
         let at =
             Rect::from_center_size(egui::pos2(text_left + ICON_SIZE / 2.0, rect.center().y), Vec2::splat(ICON_SIZE));
-        icons::paint(ui.painter(), at, icon, palette.warning);
+        icons::paint(ui.painter(), at, icon, Ink::Tone(Tone::Warning));
         text_left += ICON_SIZE + SPACE_XS;
     }
     clip.galley(egui::pos2(text_left, rect.center().y - galley.size().y / 2.0), galley, palette.text);

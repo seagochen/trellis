@@ -20,7 +20,7 @@ use trellis_egui::look::{Palette, RADIUS, SPACE_S, SPACE_XS, Tone};
 use crate::axes::Axes;
 use crate::hover::{find, paint_found, tip, tip_ui};
 use crate::pace::scene_for;
-use crate::paint::{Ink, marks};
+use crate::paint::{Inks, marks};
 use crate::scene::{Axis, Scene};
 use crate::spec::{Chart, ChartError};
 use crate::view::{ChartState, Range, Shown, Transform, panned, zoomed};
@@ -35,7 +35,7 @@ impl Chart<'_> {
         let id = ui.make_persistent_id(id_salt);
         let mut state = ChartState::load(ui.ctx(), id);
         let scene = scene_for(ui.ctx(), id, self.frame, &self.spec, self.revision);
-        let ink = Ink::of(&Palette::of(ui));
+        let ink = Inks::of(&Palette::of(ui));
         let height = self.height.unwrap_or(CHART_HEIGHT);
         let name = self.title.clone().unwrap_or_else(|| word(self.spec.kind.word()));
         let response = ui
@@ -93,7 +93,7 @@ fn problem(ui: &mut Ui, error: &ChartError, height: f32) {
 }
 
 /// The plot (or table view) of `scene`, `height` tall.
-fn body(ui: &mut Ui, id: egui::Id, scene: &Scene, ink: &Ink, height: f32, name: &str, state: &mut ChartState) {
+fn body(ui: &mut Ui, id: egui::Id, scene: &Scene, ink: &Inks, height: f32, name: &str, state: &mut ChartState) {
     let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), height), Sense::hover());
     let shown = Shown::of(scene, state);
     if state.table {
@@ -136,7 +136,7 @@ fn body(ui: &mut Ui, id: egui::Id, scene: &Scene, ink: &Ink, height: f32, name: 
 /// The "Back to live" button in the plot's top right corner, over the marks on the plot's
 /// opaque ground (a glass surface would let the lines show through): clicked, the chart
 /// follows its newest data again.
-fn resume(ui: &mut Ui, id: egui::Id, plot: Rect, ink: &Ink, state: &mut ChartState) {
+fn resume(ui: &mut Ui, id: egui::Id, plot: Rect, ink: &Inks, state: &mut ChartState) {
     let area = plot.shrink(SPACE_S);
     let mut corner = ui.new_child(
         UiBuilder::new().id_salt(id.with("resume")).max_rect(area).layout(Layout::right_to_left(Align::Min)),

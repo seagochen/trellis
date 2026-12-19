@@ -5,7 +5,7 @@ use egui::{Rect, RichText, ScrollArea, Sense, Ui};
 use trellis::egui::controls;
 use trellis::egui::data::{self, QuickAnswer, QuickPick, QuickPopup, RowMark, TableAction, TableModel, TableState};
 use trellis::egui::icons::Icon;
-use trellis::egui::look::{self as tokens, Palette};
+use trellis::egui::look::{self as tokens, Ink, Palette};
 use trellis::egui::nav;
 
 use super::{boxed, caption, group};
@@ -183,7 +183,7 @@ fn quick(ui: &mut Ui, state: &mut State) {
     boxed(ui, 300.0, |ui| area = ui.max_rect());
     let Some(pick) = &mut state.quick else { return };
     let shown = matches(&pick.text);
-    let tint = Palette::of(ui).text_muted;
+    let tint = Ink::Muted;
     let popup = QuickPopup { id: ui.id().with("gallery-quick"), area, hint: "Type a file or a command" };
     let answer = pick.show(ui, popup, shown.len(), |ui, selected, moved| {
         data::pick_rows(ui, &shown, selected, moved, "Nothing matches", |ui, at, chosen| {

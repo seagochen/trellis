@@ -12,13 +12,13 @@ use trellis_egui::look::annotate::{
 use trellis_egui::look::{Look, Theme};
 use trellis_egui::testing;
 
-use crate::colour::ClassColour;
 use crate::geometry::Geometry;
 use crate::hit::Handles;
 use crate::paint::{Emphasis, paint_drawing, paint_handles, paint_placing, paint_selection_marks, paint_shape};
 use crate::tools::{
     Edit, Event as ToolEvent, Modifiers as ToolModifiers, PolygonTool, RectTool, SelectTool, read_events,
 };
+use trellis_egui::look::chart::ClassColour;
 
 /// The picture's size, content units.
 const PICTURE: Vec2 = Vec2::new(200.0, 100.0);

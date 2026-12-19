@@ -4,7 +4,7 @@ use egui::Ui;
 use trellis::egui::controls::{self, ButtonVariant};
 use trellis::egui::history::History;
 use trellis::egui::icons::Icon;
-use trellis::egui::look::{self as tokens, Palette};
+use trellis::egui::look::{self as tokens, Ink};
 
 use super::{caption, group};
 
@@ -60,11 +60,10 @@ pub fn show(ui: &mut Ui, state: &mut State) {
             }
         });
         ui.add_space(tokens::SPACE_S);
-        let palette = Palette::of(ui);
         ui.horizontal_wrapped(|ui| {
             ui.label("Now:");
             for shape in &state.shapes {
-                controls::chip(ui, shape.as_str(), palette.accent_ink, None);
+                controls::chip(ui, shape.as_str(), Ink::Accent, None);
             }
         });
         ui.add_space(tokens::SPACE_S);

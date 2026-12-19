@@ -1,12 +1,89 @@
 //! The look: the palette's every slot, every theme's palette side by side, what following the
-//! system makes of a look, the tones, the line widths, the type scale, the spacing scale, the
-//! radii and the heights, read from `trellis::egui::look` as the theme shown has them.
+//! system makes of a look, the tones, the colour scheme (the gallery's own colours, the brand's
+//! palette switched on and off, a scheme written wrong), the line widths, the type scale, the
+//! spacing scale, the radii and the heights, read from `trellis::egui::look` as the theme shown
+//! has them.
 
 use egui::{Color32, Grid, RichText, Sense, StrokeKind, Ui, Vec2};
-use trellis::egui::controls::tag_frame;
-use trellis::egui::look::{self as tokens, Look, Palette, SystemLook, Theme, Tone};
+use trellis::egui::controls::{self, tag_frame};
+use trellis::egui::icons::{self, Icon};
+use trellis::egui::layout::outlined_frame;
+use trellis::egui::look::{self as tokens, Edge, Fill, Ink, Look, Palette, Scheme, SystemLook, Theme, Tone};
 
 use super::{caption, group};
+use crate::scheme::{BRAND_EDGE, BRAND_FILL, BRAND_INK, LANE_GPU};
+
+/// A scheme written wrong, to show what its errors say: a colour without its dark value, a
+/// high-contrast value too light, a name given twice.
+const BROKEN: &str = "version = 1\n\
+    [colour.title]\nuse = \"text\"\nlight = \"#6D28D9\"\n\
+    [colour.badge]\nuse = \"text\"\nlight = \"#6D28D9\"\ndark = \"#C4B5FD\"\ncontrast-light = \"#A78BFA\"\n\
+    [colour.badge]\n";
+
+/// The colour scheme: the switch to the brand's palette, the gallery's colours in every
+/// theme, what they draw, and a scheme written wrong.
+fn colour_scheme(ui: &mut Ui) {
+    caption(
+        ui,
+        "look::Scheme: a program's own colours, each declared once in a TOML file with its use (text, fill, \
+         border, data) and its light and dark values; glass and high contrast are derived where left out. \
+         Drawing functions take Ink, Fill and Edge, never a Color32, so these colours enter by name. Slots \
+         the scheme changes are held to the built-in palettes' contract in all six themes.",
+    );
+    let ctx = ui.ctx().clone();
+    let mut brand = crate::scheme::is_brand(&ctx);
+    if controls::toggle(ui, &mut brand, "Brand palette: the accent made violet, the page warm (brand.toml)") {
+        crate::scheme::install(&ctx, brand);
+    }
+    ui.add_space(tokens::SPACE_S);
+    let Some(scheme) = Scheme::of_ctx(&ctx) else { return };
+    let palette = Palette::of(ui);
+    for colour in scheme.colours() {
+        let about = colour.about().unwrap_or_default();
+        caption(
+            ui,
+            &format!(
+                "{} ({}): {about}. A dot marks a value given, the rest are derived.",
+                colour.name(),
+                colour.usage().name()
+            ),
+        );
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = Vec2::splat(tokens::SPACE_S);
+            for theme in Theme::ALL {
+                let mark = if colour.is_given(theme) { " •" } else { "" };
+                swatch(ui, &format!("{}{mark}", theme.name()), colour.value(theme), &palette);
+            }
+        });
+    }
+    caption(
+        ui,
+        "Drawn with them: an icon and text in Ink::Custom, a frame in Fill::Custom and Edge::Custom, a chip in \
+         the data hue.",
+    );
+    ui.horizontal(|ui| {
+        ui.add(icons::image(Icon::Dashboard, tokens::ICON_LARGE, Ink::Custom(BRAND_INK)));
+        ui.label(
+            RichText::new("Trellis").size(tokens::HEADLINE_SIZE).strong().color(Ink::Custom(BRAND_INK).resolve(ui)),
+        );
+        controls::chip(ui, "GPU", Ink::Data(LANE_GPU.colour(ui)), None);
+    });
+    outlined_frame(ui, Fill::Custom(BRAND_FILL), Edge::Custom(BRAND_EDGE)).show(ui, |ui| {
+        ui.label(RichText::new("A note on the brand's fill, inside the brand's edge.").color(palette.text));
+    });
+    ui.add_space(tokens::SPACE_S);
+    caption(
+        ui,
+        "egui's own Painter and RichText::color still take any colour: there the rule rests on clippy.toml, the \
+         conventions and review, and a program hands them a colour from Ink::resolve.",
+    );
+    if let Err(errors) = Scheme::parse(BROKEN) {
+        caption(ui, "A scheme written wrong is refused with every error, each naming its colour and theme:");
+        for error in &errors.0 {
+            ui.label(RichText::new(error.to_string()).monospace().size(tokens::SMALL_SIZE).color(palette.danger));
+        }
+    }
+}
 
 /// A swatch's size: its colour over its name and value.
 const SWATCH: Vec2 = Vec2::new(148.0, 64.0);
@@ -14,7 +91,7 @@ const SWATCH: Vec2 = Vec2::new(148.0, 64.0);
 const SWATCH_COLOUR: f32 = 32.0;
 
 /// Every slot of `palette` with its name.
-fn slots(palette: &Palette) -> [(&'static str, Color32); 31] {
+fn slots(palette: &Palette) -> [(&'static str, Color32); 32] {
     [
         ("page", palette.page),
         ("surface", palette.surface),
@@ -45,6 +122,7 @@ fn slots(palette: &Palette) -> [(&'static str, Color32); 31] {
         ("on_overlay_neutral", palette.on_overlay_neutral),
         ("info_ink", palette.info_ink),
         ("canvas", palette.canvas),
+        ("plot", palette.plot),
         ("log", palette.log),
         ("log_ink", palette.log_ink),
     ]
@@ -90,12 +168,14 @@ const CHIP: f32 = 22.0;
 /// The width of a theme's name before its row of small swatches.
 const THEME_NAME_WIDTH: f32 = 170.0;
 
-/// Every theme's palette, a row each: its name, then a small swatch per slot. Each swatch lies
-/// over white on its left half and black on its right, so a glass ground shows through.
+/// Every theme's palette with the colour scheme installed, a row each: its name, then a small
+/// swatch per slot. Each swatch lies over white on its left half and black on its right, so a
+/// glass ground shows through.
 fn every_palette(ui: &mut Ui, shown: &Palette) {
     let (white, black) = (tokens::HIGH_CONTRAST_LIGHT.page, tokens::HIGH_CONTRAST_DARK.page);
+    let scheme = Scheme::of_ctx(ui.ctx());
     for theme in Theme::ALL {
-        let palette = theme.palette();
+        let palette = scheme.as_ref().map_or_else(|| theme.palette(), |scheme| scheme.palette(theme));
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = tokens::SPACE_XXS;
             let name = theme.label();
@@ -307,13 +387,15 @@ pub fn show(ui: &mut Ui) {
         caption(ui, "Tone::fill with Tone::ink, and Tone::solid for badges over pictures.");
         for tone in [Tone::Danger, Tone::Warning, Tone::Success, Tone::Info, Tone::Muted] {
             ui.horizontal(|ui| {
-                tag_frame(tone.fill(&palette))
+                tag_frame(ui, Fill::Tone(tone))
                     .show(ui, |ui| ui.label(RichText::new(format!("{tone:?}")).color(tone.ink(&palette))));
-                let (fill, ink) = tone.solid(&palette);
-                tag_frame(fill).show(ui, |ui| ui.label(RichText::new(format!("{tone:?} solid")).color(ink)));
+                let (_, ink) = tone.solid(&palette);
+                tag_frame(ui, Fill::Solid(tone))
+                    .show(ui, |ui| ui.label(RichText::new(format!("{tone:?} solid")).color(ink)));
             });
         }
     });
+    group(ui, "Colour scheme", colour_scheme);
     group(ui, "Type scale", |ui| {
         for (name, size) in SIZES {
             let sample = format!("{name} {size} · The quick brown fox · 敏捷的狐狸 · 素早い狐");

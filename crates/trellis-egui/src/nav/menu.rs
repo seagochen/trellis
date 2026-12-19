@@ -96,7 +96,7 @@ impl<'a> MenuItem<'a> {
                 egui::pos2(rect.left() + MENU_TEXT_INSET / 2.0, rect.center().y),
                 Vec2::splat(ICON_SMALL),
             );
-            crate::icons::paint(ui.painter(), mark, Icon::Check, ink);
+            crate::icons::paint_raw(ui.painter(), mark, Icon::Check, ink);
         }
         if let Some(galley) = keys {
             let x = rect.right() - MENU_TRAILING_INSET - galley.size().x;
@@ -169,7 +169,7 @@ pub fn submenu_item<R>(ui: &mut Ui, text: &str, enabled: bool, content: impl FnO
         egui::pos2(rect.right() - MENU_TRAILING_INSET - ICON_SMALL / 2.0, rect.center().y),
         Vec2::splat(ICON_SMALL),
     );
-    crate::icons::paint(ui.painter(), at, Icon::ChevronRight, ink);
+    crate::icons::paint_raw(ui.painter(), at, Icon::ChevronRight, ink);
     if !enabled {
         return None;
     }

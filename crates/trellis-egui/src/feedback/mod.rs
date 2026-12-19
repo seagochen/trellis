@@ -16,7 +16,8 @@ use egui::{Frame, RichText, Ui};
 
 use crate::icons::{Icon, IconImage};
 use crate::look::{
-    BANNER_MARGIN, CARD_RADIUS, FLOOR_BASE, FLOOR_GAP, ICON_SIZE, Palette, RADIUS, TOAST_DOT, TOAST_MAX_WIDTH, Tone,
+    BANNER_MARGIN, CARD_RADIUS, FLOOR_BASE, FLOOR_GAP, ICON_SIZE, Ink, Palette, RADIUS, TOAST_DOT, TOAST_MAX_WIDTH,
+    Tone,
 };
 
 /// A message for the window to show: what was done, or what failed.
@@ -77,7 +78,7 @@ pub fn tone_icon(tone: Tone) -> Option<Icon> {
 /// other looks, where the tone's colours say it.
 fn tone_mark(palette: &Palette, tone: Tone) -> Option<IconImage<'static>> {
     let icon = tone_icon(tone).filter(|_| palette.is_high_contrast())?;
-    Some(crate::icons::image(icon, ICON_SIZE, tone.ink(palette)))
+    Some(crate::icons::image(icon, ICON_SIZE, Ink::Tone(tone)))
 }
 
 /// The frame of a banner or a callout in `tone`: its soft fill and, under high contrast, an

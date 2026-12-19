@@ -18,7 +18,7 @@ A program depends only on the entry crate `trellis`. Every feature is off by def
 | chart | Statistical charts after seaborn's statistics and declarative mapping, drawn with egui's painter: a columnar `Frame`; eleven kinds (scatter, line, hist, kde, ecdf, bar, count, box, violin, heatmap, reg) with hue, size and style semantics, legend, hover tips, zoom and pan, a table view; live data (rows pushed into a rolling frame with `Frame::push_row` and `Frame::set_max_rows`, `Chart::revision`, `Chart::follow_x`); numeric images: `colormap` (grayscale, viridis, inferno, turbo, jet, ironbow, hot), `scale` (auto, percentile and manual display ranges) and the `RangePicker` control. One y axis |
 | annotate | Shapes edited over a canvas: polygons, quadrilaterals, upright and turned boxes, points, their hit tests and handles; tools that place and edit them. The program keeps the data and the undo history. Pixel editing (masks, brushes) is the program's own, built on `canvas` and `texture`: their module docs show where the canvas is, how to read the pointer, and how to draw and upload pixels |
 
-A look's colours and sizes come only from `look`. Controls (buttons, fields, navigation and the like) take no colours or radii; the drawing functions (text, icons, borders, labels and chips) take a palette slot or a data colour: a colour the program gives at run time (one a colour map computes, an annotation's or a chip's class colour) enters through `look::chart::data_colour`, never a control's look made up by the program, and the `clippy.toml` list that `conventions` recommends refuses colours made from numbers. A colour scheme that enforces this is planned (see #38). Shared wording is in `crates/trellis-egui/locales/`, its message ids prefixed `trellis-`.
+A look's colours and sizes come only from `look`. Controls (buttons, fields, navigation and the like) take no colours or radii. The drawing functions (text, icons, borders, tags and chips, a tree row's or tab's tint) take no `Color32` either, but what a colour is drawn as: `look::Ink` (text, an icon, a chip's hue), `look::Fill` (a ground under text) or `look::Edge` (a frame's edge), each a palette slot, a tone, a colour the program declares in its colour scheme, or data. A program's own interface colours (a brand's) are declared once in a scheme, a small TOML file embedded with `include_str!`, each with its use (`text`, `fill`, `border` or `data`) and its light and dark values (glass and high contrast derived where left out); `Scheme::parse` checks it at start against the same contrast contract as the built-in palettes and returns every error with its colour and theme, `Scheme::require` checks that every colour the program draws with is declared, and `look::install_scheme` installs it, so its colours change with the theme. A scheme may also change any palette slot (the accent made the brand's), as long as every theme's palette keeps the contract. A chart's plot is a slot of its own, `plot`, opaque in every theme: changing the surface leaves charts as they are, and a plot changed must keep the series' hues, the "Other" grey, the axes and the grid readable on it. A colour the program's data gives at run time (one a colour map computes, an annotation's or a chip's class colour) comes as `look::chart::ClassColour` and enters through `look::chart::data_colour`, as `Ink::Data` where it is drawn as ink. egui's own `Painter` and `RichText::color` still take any colour: there the `clippy.toml` list that `conventions` recommends refuses colours made from numbers, the conventions refuse named colours, and review does the rest; a program hands them a colour from `Ink::resolve`. Shared wording is in `crates/trellis-egui/locales/`, its message ids prefixed `trellis-`.
 
 ## Themes
 
@@ -28,7 +28,7 @@ A theme has three dimensions:
 - **Material**: solid, or glass (`Material::Glass`): translucent page, surface and muted grounds over the system's window material. Canvases, code, chart plots, logs, inputs, menus and dialogs stay opaque;
 - **Contrast**: standard (body text at least 7:1, quieter text and every ink drawn as text, such as a tone's, the accent's or a chip's, at least 4.5:1 on the ground it actually sits on, glass over any desktop; control edges at least 3:1), or high (`Contrast::High`): all text at least 7:1 on its ground, borders at least 3:1, thicker borders and focus rings, states marked by more than colour (a tone's icon and edge on banners, callouts and toasts, a chosen row's bar, a chart's markers and dashes in the plot and its legend). Disabled text (a control that cannot be used, an entry or a step that does not apply) is exempt from these floors in both, as WCAG exempts inactive components, so that it stands back from what can be used; under high contrast it still keeps 4.5:1 on its ground as shown. High contrast ignores glass.
 
-A program installs one with `look::install_look(ctx, Look { material, contrast })`; `look::install(ctx)` is the solid, standard look. `Look::with_system` merges what the system asks for (read with `trellis::winframe::system_look`) and falls back to solid when the window got no material.
+A program installs one with `look::install_look(ctx, Look { material, contrast })`; `look::install(ctx)` is the solid, standard look. `Look::with_system` merges what the system asks for (read with `trellis::winframe::system_look`) and falls back to solid when the window got no material. `look::install_scheme` adds a program's colour scheme to every theme: its declared colours, and the palette slots it changes, checked in all six; the gallery's look page shows one and switches a brand's palette on and off.
 
 | Platform | Glass material | System high contrast | System reduce transparency |
 |---|---|---|---|
@@ -43,6 +43,22 @@ The macOS paths are compiled but not yet verified on a Mac.
 ```toml
 [dependencies]
 trellis = { git = "https://github.com/seagochen/trellis", rev = "<commit>", features = ["egui", "i18n"] }
+```
+
+A program's own colours, declared in `colours.toml` beside its code and drawn by name:
+
+```rust
+use trellis::egui::look::{self, Handle, Ink, Scheme, TextColour};
+
+const BRAND: TextColour = TextColour::named("brand");
+
+fn start(ctx: &egui::Context) -> Result<(), look::SchemeErrors> {
+    let scheme = Scheme::parse(include_str!("colours.toml"))?;
+    scheme.require(&[Handle::from(BRAND)])?;
+    look::install_scheme(ctx, scheme);
+    Ok(())
+}
+// Where it draws: trellis::egui::icons::paint(painter, rect, icon, Ink::Custom(BRAND)).
 ```
 
 ## Gallery
@@ -65,7 +81,7 @@ The screenshots below were made this way and are kept in [`docs/screenshots/`](d
 
 | Page | Light | Dark |
 |---|---|---|
-| `look`<br>Both palettes, following the system, tones, type, spacing and radius scales, heights | <a href="docs/screenshots/01-look-light.png"><img src="docs/screenshots/01-look-light.png" width="360" alt="look, light"></a> | <a href="docs/screenshots/01-look-dark.png"><img src="docs/screenshots/01-look-dark.png" width="360" alt="look, dark"></a> |
+| `look`<br>Both palettes, following the system, tones, the colour scheme, type, spacing and radius scales, heights | <a href="docs/screenshots/01-look-light.png"><img src="docs/screenshots/01-look-light.png" width="360" alt="look, light"></a> | <a href="docs/screenshots/01-look-dark.png"><img src="docs/screenshots/01-look-dark.png" width="360" alt="look, dark"></a> |
 | `controls`<br>Buttons, tool buttons, fields, chips, toggles, sliders, choices | <a href="docs/screenshots/02-controls-light.png"><img src="docs/screenshots/02-controls-light.png" width="360" alt="controls, light"></a> | <a href="docs/screenshots/02-controls-dark.png"><img src="docs/screenshots/02-controls-dark.png" width="360" alt="controls, dark"></a> |
 | `feedback`<br>Banners, callouts, toasts, notifications | <a href="docs/screenshots/03-feedback-light.png"><img src="docs/screenshots/03-feedback-light.png" width="360" alt="feedback, light"></a> | <a href="docs/screenshots/03-feedback-dark.png"><img src="docs/screenshots/03-feedback-dark.png" width="360" alt="feedback, dark"></a> |
 | `dialog`<br>The dialog builder, its widths and kinds, confirm | <a href="docs/screenshots/04-dialog-light.png"><img src="docs/screenshots/04-dialog-light.png" width="360" alt="dialog, light"></a> | <a href="docs/screenshots/04-dialog-dark.png"><img src="docs/screenshots/04-dialog-dark.png" width="360" alt="dialog, dark"></a> |

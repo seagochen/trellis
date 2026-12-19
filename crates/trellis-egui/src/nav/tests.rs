@@ -8,8 +8,8 @@ use egui_kittest::kittest::Queryable;
 use super::menu::MENU_TRAILING_INSET;
 use super::*;
 use crate::look::{
-    ACTIVITY_SIZE, CONTROL_HEIGHT, DARK, LIGHT, MENU_TEXT_INSET, NAV_ROW_HEIGHT, ROW_HEIGHT, TAB_HEIGHT, TAB_MIN_WIDTH,
-    Tone,
+    ACTIVITY_SIZE, CONTROL_HEIGHT, DARK, Ink, LIGHT, MENU_TEXT_INSET, NAV_ROW_HEIGHT, ROW_HEIGHT, TAB_HEIGHT,
+    TAB_MIN_WIDTH, Tone,
 };
 use crate::testing::{click, frame_ctx, key, themed, with_icons};
 use crate::testing::{fills, icon};
@@ -35,7 +35,7 @@ fn file_row<'a>(text: &'a str, depth: usize, detail: Option<&'a str>, hint: Opti
         depth,
         twistie: None,
         icon: icon(),
-        tint: LIGHT.text,
+        tint: Ink::Text,
         text,
         tone: None,
         detail,
@@ -242,7 +242,7 @@ fn a_quick_row_is_filled_when_chosen() {
     let ctx = themed(true);
     let output = frame_ctx(&ctx, Vec::new(), |ui| {
         ui.set_width(300.0);
-        let row = quick_row(ui, Some((icon(), DARK.accent)), "Open File", "src", "Ctrl+O", true);
+        let row = quick_row(ui, Some((icon(), Ink::Accent)), "Open File", "src", "Ctrl+O", true);
         assert_eq!(row.rect.height(), ROW_HEIGHT);
         tool_separator(ui);
     });
@@ -670,7 +670,7 @@ fn an_editor_tab_closes_by_its_button_only() {
         let tab = |selected| EditorTab {
             name: "main.rs",
             icon: icon(),
-            tint: LIGHT.accent,
+            tint: Ink::Accent,
             selected,
             pane_chosen: true,
             dirty: false,
@@ -710,7 +710,7 @@ fn an_editor_tab_in_conflict_is_marked_by_more_than_colour_under_high_contrast()
             let tab = EditorTab {
                 name: "lib.rs",
                 icon: icon(),
-                tint: palette.accent,
+                tint: Ink::Accent,
                 selected: false,
                 pane_chosen: true,
                 dirty: false,

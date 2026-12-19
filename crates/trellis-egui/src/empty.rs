@@ -1,6 +1,6 @@
 //! Empty views measured at the available width before centering.
 use crate::icons::{self, Icon};
-use crate::look::{EMPTY_BADGE, EMPTY_BADGE_ICON, HEADLINE_SIZE, Palette, SPACE_M};
+use crate::look::{EMPTY_BADGE, EMPTY_BADGE_ICON, HEADLINE_SIZE, Ink, Palette, SPACE_M};
 use egui::{Rect, RichText, Sense, Ui, UiBuilder, Vec2};
 
 /// Draw `icon` in a soft circle, `title`, `body` and `actions` (buttons, or nothing; a
@@ -21,7 +21,7 @@ pub fn empty_state(
                 let (circle, _) = ui.allocate_exact_size(Vec2::splat(EMPTY_BADGE), Sense::hover());
                 ui.painter().circle_filled(circle.center(), EMPTY_BADGE / 2.0, colours.accent_soft);
                 let at = Rect::from_center_size(circle.center(), Vec2::splat(EMPTY_BADGE_ICON));
-                icons::paint(ui.painter(), at, icon, colours.accent_ink);
+                icons::paint(ui.painter(), at, icon, Ink::Accent);
                 ui.add_space(SPACE_M);
             }
             if let Some(title) = title {

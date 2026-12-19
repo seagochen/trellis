@@ -8,10 +8,10 @@ use trellis_egui::look::chart::{
     CHART_COLOUR_BAR, CHART_COLOUR_BAR_STEPS, CHART_GRID, CHART_LABEL_SHARE, CHART_TICK, CHART_TICK_SPACING_X,
     CHART_TICK_SPACING_Y,
 };
-use trellis_egui::look::{LABEL_SIZE, SMALL_SIZE, SPACE_M, SPACE_S, SPACE_XS};
+use trellis_egui::look::{Ink, LABEL_SIZE, SMALL_SIZE, SPACE_M, SPACE_S, SPACE_XS};
 use trellis_egui::text::elided_galley;
 
-use crate::paint::{Ink, gradient};
+use crate::paint::{Inks, gradient};
 use crate::scene::{Axis, ColourScale, Scene};
 use crate::ticks::{TickFormat, Ticks, ticks_within};
 use crate::view::{AxisView, ChartState, Range, Scale, Transform};
@@ -138,7 +138,7 @@ impl Axes {
 
     /// The plot's ground and grid, under the marks; no gridline beside a baseline
     /// (see `beside_baseline`).
-    pub fn paint_ground(&self, painter: &Painter, scene: &Scene, ink: &Ink) {
+    pub fn paint_ground(&self, painter: &Painter, scene: &Scene, ink: &Inks) {
         let plot = self.transform.plot;
         painter.rect_filled(plot, 0, ink.colours.plot);
         let grid = Stroke::new(CHART_GRID, ink.colours.grid);
@@ -161,7 +161,7 @@ impl Axes {
     }
 
     /// The baselines, ticks, labels, titles and colour bar, over the marks.
-    pub fn paint_frame(&self, ui: &Ui, painter: &Painter, scene: &Scene, ink: &Ink) {
+    pub fn paint_frame(&self, ui: &Ui, painter: &Painter, scene: &Scene, ink: &Inks) {
         let plot = self.transform.plot;
         let axis = Stroke::new(CHART_GRID, ink.colours.axis);
         painter.line_segment([plot.left_bottom(), plot.right_bottom()], axis);
@@ -169,10 +169,10 @@ impl Axes {
         self.x_labels(ui, painter, scene, ink, axis);
         self.y_labels(painter, scene, ink, axis);
         let title = title_font();
-        let x_title = elided_galley(painter, &scene.x_title, plot.width(), title.clone(), ink.text_muted);
+        let x_title = elided_galley(painter, &scene.x_title, plot.width(), title.clone(), Ink::Muted);
         let below = Pos2::new(plot.center().x - x_title.size().x / 2.0, self.outer.bottom() - x_title.size().y);
         painter.galley(below, x_title, ink.text_muted);
-        let galley = elided_galley(painter, &scene.y_title, plot.height(), title, ink.text_muted);
+        let galley = elided_galley(painter, &scene.y_title, plot.height(), title, Ink::Muted);
         let at = Pos2::new(self.outer.left(), plot.center().y + galley.size().x / 2.0);
         painter.add(egui::epaint::TextShape::new(at, galley, ink.text_muted).with_angle(-std::f32::consts::FRAC_PI_2));
         if let Some(bar) = &self.bar {
@@ -180,7 +180,7 @@ impl Axes {
         }
     }
 
-    fn x_labels(&self, ui: &Ui, painter: &Painter, scene: &Scene, ink: &Ink, axis: Stroke) {
+    fn x_labels(&self, ui: &Ui, painter: &Painter, scene: &Scene, ink: &Inks, axis: Stroke) {
         let plot = self.transform.plot;
         let band = match &scene.x {
             Axis::Categorical(_) => self.transform.x.points_per_unit() - SPACE_XS,
@@ -192,7 +192,7 @@ impl Axes {
                 continue;
             }
             painter.line_segment([Pos2::new(x, plot.bottom()), Pos2::new(x, plot.bottom() + CHART_TICK)], axis);
-            let galley = elided_galley(ui.painter(), &text, band, tick_font(), ink.text_muted);
+            let galley = elided_galley(ui.painter(), &text, band, tick_font(), Ink::Muted);
             // Kept inside the chart: the last label of a numeric axis would hang past its edge.
             let left = (x - galley.size().x / 2.0).min(self.outer.right() - galley.size().x).max(self.outer.left());
             let at = Pos2::new(left, plot.bottom() + CHART_TICK + SPACE_XS);
@@ -200,7 +200,7 @@ impl Axes {
         }
     }
 
-    fn y_labels(&self, painter: &Painter, scene: &Scene, ink: &Ink, axis: Stroke) {
+    fn y_labels(&self, painter: &Painter, scene: &Scene, ink: &Inks, axis: Stroke) {
         let plot = self.transform.plot;
         let title = painter.ctx().fonts_mut(|fonts| fonts.row_height(&title_font()));
         let room = plot.left() - self.outer.left() - title - SPACE_XS - CHART_TICK - SPACE_XS;
@@ -210,7 +210,7 @@ impl Axes {
                 continue;
             }
             painter.line_segment([Pos2::new(plot.left() - CHART_TICK, y), Pos2::new(plot.left(), y)], axis);
-            let galley = elided_galley(painter, &text, room, tick_font(), ink.text_muted);
+            let galley = elided_galley(painter, &text, room, tick_font(), Ink::Muted);
             let at = Pos2::new(plot.left() - CHART_TICK - SPACE_XS - galley.size().x, y - galley.size().y / 2.0);
             painter.galley(at, galley, ink.text_muted);
         }
@@ -219,7 +219,7 @@ impl Axes {
 
 impl ColourBar {
     /// The bar: its scale from low (bottom) to high (top), with its ticks.
-    fn paint(&self, painter: &Painter, ink: &Ink, axis: Stroke) {
+    fn paint(&self, painter: &Painter, ink: &Inks, axis: Stroke) {
         let rect = self.rect;
         // Each band takes the scale's colour at its middle.
         let colours: Vec<Color32> = (0..CHART_COLOUR_BAR_STEPS)
