@@ -88,7 +88,8 @@ fn drag(harness: &mut Harness<'_, Picked>, from: Pos2, to: Pos2) {
     harness.run_steps(2);
 }
 
-fn press(harness: &mut Harness<'_, Picked>, key: egui::Key, modifiers: Modifiers) {
+/// Press and release `key` with `modifiers`, then let the picker answer.
+fn press<State>(harness: &mut Harness<'_, State>, key: egui::Key, modifiers: Modifiers) {
     harness.event(Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers });
     harness.event(Event::Key { key, physical_key: None, pressed: false, repeat: false, modifiers });
     harness.run_steps(2);
@@ -317,18 +318,12 @@ fn the_arrows_stay_with_the_picker() {
     let histogram = ValueHistogram::of(&values());
     let mut harness = between_buttons(&histogram, (200.0, 600.0));
     for key in [egui::Key::ArrowDown, egui::Key::ArrowUp, egui::Key::ArrowDown] {
-        press_on(&mut harness, key, Modifiers::NONE);
+        press(&mut harness, key, Modifiers::NONE);
         assert!(harness.get_by_label("Display range").accesskit_node().is_focused(), "{key:?} moved the focus");
         assert_eq!(*harness.state(), (200.0, 600.0), "{key:?} moved the range");
     }
-    press_on(&mut harness, egui::Key::Tab, Modifiers::NONE);
+    press(&mut harness, egui::Key::Tab, Modifiers::NONE);
     assert!(!harness.get_by_label("Display range").accesskit_node().is_focused(), "Tab moves on");
-}
-
-fn press_on(harness: &mut Harness<'_, (f64, f64)>, key: egui::Key, modifiers: Modifiers) {
-    harness.event(Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers });
-    harness.event(Event::Key { key, physical_key: None, pressed: false, repeat: false, modifiers });
-    harness.run_steps(2);
 }
 
 /// Over values as far apart as the finite numbers go, every key and drag leaves a finite,
@@ -354,7 +349,7 @@ fn a_span_past_the_largest_f64_keeps_a_finite_range() {
         for start in [(least, most), (0.0, 1.0), (f64::NAN, f64::INFINITY)] {
             let mut harness = between_buttons(&histogram, start);
             for (key, modifiers) in keys {
-                press_on(&mut harness, key, modifiers);
+                press(&mut harness, key, modifiers);
                 let (low, high) = *harness.state();
                 assert!(low.is_finite() && high.is_finite() && low <= high, "{values:?} {key:?}: {low}..{high}");
                 assert!(low >= least && high <= most, "{values:?} {key:?}: {low}..{high} past the values");
@@ -433,4 +428,11 @@ fn a_range_not_finite_is_no_change_until_moved() {
         assert_eq!(changed, 1, "{given:?}: a key is one change");
         assert!(low.is_finite() && high.is_finite() && low <= high, "{given:?}: {low}..{high}");
     }
+}
+
+/// The hover tip is one translated message: the value under the pointer, then the hint.
+#[test]
+fn the_tip_is_the_value_then_the_hint() {
+    let tip = crate::words::word_with("trellis-chart-range-tip", &[("value", "2.5")]);
+    assert_eq!(tip, format!("2.5\n{}", crate::words::word("trellis-chart-range-hint")));
 }

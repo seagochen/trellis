@@ -11,7 +11,7 @@ use trellis_egui::look::{self, ChartColours, Look, Theme};
 use trellis_egui::testing;
 
 use crate::frame::Frame;
-use crate::spec::{self, Chart};
+use crate::spec::{self, Chart, Kind};
 use crate::view::{ChartState, Semantic};
 
 mod live;
@@ -445,6 +445,102 @@ fn legends_carry_the_plot_s_redundant_code_under_high_contrast() {
         let (solid, dashed) = (segments(&boxes, first, true), segments(&boxes, second, true));
         assert_eq!(dashed > solid, high, "{look:?} {dark}: boxes' outlines dashed: {dashed} against {solid}");
         assert_eq!(segments(&boxes, second, false) > 0, high, "{look:?} {dark}: the swatch's edge dashed");
+    }
+}
+
+/// A chart of `kind` over [`frame`] with a second category `h`: every kind has an arm, so a
+/// new kind does not compile until it is drawn in [`every_kind_draws_in_every_theme`].
+fn chart_of(kind: Kind, frame: &Frame) -> Chart<'_> {
+    match kind {
+        Kind::Scatter => spec::scatter(frame).x("x").y("y").hue("g"),
+        Kind::Line => spec::line(frame).x("x").y("y").hue("g"),
+        Kind::Hist => spec::hist(frame).x("y").hue("g"),
+        Kind::Kde => spec::kde(frame).x("y").hue("g"),
+        Kind::Ecdf => spec::ecdf(frame).x("y").hue("g"),
+        Kind::Bar => spec::bar(frame).x("g").y("y").hue("h"),
+        Kind::Count => spec::count(frame).x("g").hue("h"),
+        Kind::Box => spec::boxplot(frame).x("g").y("y").hue("h"),
+        Kind::Violin => spec::violin(frame).x("g").y("y").hue("h"),
+        Kind::Heatmap => spec::heatmap(frame).x("g").y("h").value("y"),
+        Kind::Reg => spec::reg(frame).x("x").y("y").hue("g"),
+    }
+}
+
+/// The colours of a heatmap's cells in `colours`: its sequential ramp, the stops and every
+/// 256th between each pair.
+fn ramp_colours(colours: &ChartColours) -> Vec<Color32> {
+    colours
+        .sequential
+        .windows(2)
+        .flat_map(|pair| (0..=256).map(move |step| pair[0].lerp_to_gamma(pair[1], step as f32 / 256.0)))
+        .collect()
+}
+
+/// The colours a chart in `theme` may paint inside its plot: the ground, the grid and axis,
+/// the series' hues and those washed for bands and bodies, a heatmap's ramp, and the
+/// palette's ink (error bars).
+fn look_colours(theme: Theme) -> Vec<Color32> {
+    let palette = theme.palette();
+    let colours = palette.chart();
+    let mut allowed = vec![colours.plot, colours.grid, colours.axis, colours.other, palette.text, Color32::TRANSPARENT];
+    allowed.extend(colours.categorical);
+    allowed.extend(colours.diverging);
+    let washed: Vec<Color32> = allowed.iter().map(|colour| colour.gamma_multiply(look::chart::CHART_WASH)).collect();
+    allowed.extend(washed);
+    allowed.extend(ramp_colours(&colours));
+    allowed
+}
+
+/// Whether `colour` is one of `known`, within a unit a channel (a lerp's rounding).
+fn among(colour: Color32, known: &[Color32]) -> bool {
+    known.iter().any(|known| known.to_array().iter().zip(colour.to_array()).all(|(a, b)| a.abs_diff(b) <= 1))
+}
+
+/// The fill and stroke colours of a shape that is not text (text takes the palette's ink).
+fn shape_colours(shape: &Shape) -> Vec<Color32> {
+    match shape {
+        Shape::Circle(circle) => vec![circle.fill, circle.stroke.color],
+        Shape::LineSegment { stroke, .. } => vec![stroke.color],
+        Shape::Path(path) => match path.stroke.color {
+            egui::epaint::ColorMode::Solid(stroke) => vec![path.fill, stroke],
+            egui::epaint::ColorMode::UV(_) => vec![path.fill, Color32::PLACEHOLDER],
+        },
+        Shape::Rect(rect) => vec![rect.fill, rect.stroke.color],
+        Shape::Mesh(mesh) => mesh.vertices.iter().map(|vertex| vertex.color).collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// Every kind of chart ([`Kind::ALL`]) in every theme ([`Theme::ALL`]): it is drawn (a plot
+/// on the look's opaque ground, its first series in the look's first hue or, for a heatmap,
+/// its cells on the look's sequential ramp), every shape is finite, and every colour of a
+/// shape within the plot comes from the look.
+#[test]
+fn every_kind_draws_in_every_theme() {
+    let frame = frame().with_categorical("h", ["p", "q", "q", "p", "p", "q"]).expect("the test frame");
+    for kind in Kind::ALL {
+        assert_eq!(chart_of(kind, &frame).spec.kind, kind);
+        for theme in Theme::ALL {
+            let case = format!("{kind:?} in {}", theme.name());
+            let harness = harness(|| chart_of(kind, &frame), theme.look, theme.dark);
+            assert_finite_shapes(&harness, &case);
+            let plot = plot(&harness);
+            let colours = colours(theme.look, theme.dark);
+            let painted: Vec<Color32> = shapes(&harness)
+                .into_iter()
+                .filter(|shape| {
+                    !matches!(shape, Shape::Text(_)) && plot.expand(1.0).contains_rect(shape.visual_bounding_rect())
+                })
+                .flat_map(shape_colours)
+                .collect();
+            assert!(painted.contains(&colours.plot), "{case}: no plot ground");
+            let series = if kind == Kind::Heatmap { ramp_colours(&colours) } else { vec![colours.categorical[0]] };
+            assert!(painted.iter().any(|colour| among(*colour, &series)), "{case}: its first series is not drawn");
+            let allowed = look_colours(theme);
+            for colour in painted {
+                assert!(among(colour, &allowed), "{case}: {colour:?} is not the look's");
+            }
+        }
     }
 }
 

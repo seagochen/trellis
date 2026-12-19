@@ -102,6 +102,9 @@ trellis-chart-follow-resume = 실시간으로 돌아가기
 trellis-chart-range = 표시 범위
 trellis-chart-range-value = { $low } ~ { $high }
 trellis-chart-range-hint = 가장자리를 끌면 한쪽 끝이, 사이의 띠를 끌면 양쪽이 움직입니다. 두 번 클릭하면 초기화됩니다. 키: 왼쪽/오른쪽은 범위 이동, Shift와 함께 좁히기/넓히기, Ctrl과 함께 큰 단위 이동, Home은 초기화.
+trellis-chart-range-tip =
+    { $value }
+    { trellis-chart-range-hint }
 trellis-chart-range-empty = 표시할 값이 없습니다
 trellis-chart-summary = { $kind }, 계열 수: { $series }. { $x } { $y }
 trellis-chart-axis-range = { $axis }: { $low }에서 { $high }까지.

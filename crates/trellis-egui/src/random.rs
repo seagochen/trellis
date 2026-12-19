@@ -1,6 +1,7 @@
-//! A small deterministic random number generator for resampling: the same seed gives the same
-//! numbers on every platform and in every version, so a chart's intervals do not move between
-//! runs.
+//! A small deterministic random number generator: the same seed gives the same numbers on
+//! every platform and in every version. A chart's bootstrap resampling draws from it, so its
+//! intervals do not move between runs, and tests draw their operation sequences from it, so a
+//! failure repeats.
 
 /// SplitMix64 (Steele, Lea and Flood 2014): a 64-bit state advanced by a constant and mixed.
 /// Fast, statistically sound for resampling, not for secrets.

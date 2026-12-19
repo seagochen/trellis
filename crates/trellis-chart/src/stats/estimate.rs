@@ -11,7 +11,9 @@
 //! - [`ErrorBar::Sd`]: the mean ± `scale` standard deviations (one degree of freedom taken, as
 //!   pandas' `std`), seaborn's `("sd", scale)`.
 
-use super::{SplitMix64, StatError, finite, mean, quantile, variance};
+use trellis_egui::random::SplitMix64;
+
+use super::{StatError, finite, mean, quantile, variance};
 
 /// The error bar drawn around an estimate.
 #[derive(Clone, Copy, Debug, PartialEq)]

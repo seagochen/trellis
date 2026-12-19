@@ -6,7 +6,8 @@
 use egui::{MouseWheelUnit, TouchPhase, pos2, vec2};
 
 use super::*;
-use crate::testing::SplitMix64;
+use crate::random::SplitMix64;
+use crate::testing::unit;
 
 /// The seed the sequences are drawn from.
 const SEED: u64 = 0xe9e1_0005;
@@ -37,7 +38,7 @@ fn clicks(at: Pos2, double: bool) -> Vec<Event> {
 
 /// The events of the next frame.
 fn frame(rng: &mut SplitMix64) -> Vec<Event> {
-    let at = pos2(rng.unit() * 600.0, rng.unit() * 300.0);
+    let at = pos2(unit(rng) * 600.0, unit(rng) * 300.0);
     const KEYS: [Key; 8] =
         [Key::Enter, Key::F2, Key::Escape, Key::ArrowUp, Key::ArrowDown, Key::ArrowLeft, Key::ArrowRight, Key::Tab];
     match rng.below(7) {
@@ -47,7 +48,7 @@ fn frame(rng: &mut SplitMix64) -> Vec<Event> {
         4 => vec![Event::Text(["a", "9", "r1", "x y"][rng.below(4)].into())],
         5 => vec![Event::MouseWheel {
             unit: MouseWheelUnit::Point,
-            delta: vec2(0.0, -rng.unit() * 2000.0),
+            delta: vec2(0.0, -unit(rng) * 2000.0),
             modifiers: Modifiers::NONE,
             phase: TouchPhase::Move,
         }],
