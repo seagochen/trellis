@@ -9,7 +9,7 @@ use egui::{Color32, Pos2, Rect, Sense, Stroke, Ui, Vec2, WidgetInfo, WidgetType}
 use trellis_egui::look::chart::{CHART_GAP, CHART_KEY, CHART_LEGEND_VEIL, CHART_LINE, CHART_MARKER};
 use trellis_egui::look::{MarkerShape, Palette, SPACE_L, SPACE_XS};
 
-use crate::paint::{Ink, line, marker, marker_shapes, rect_edge};
+use crate::paint::{Inks, line, marker, marker_shapes, rect_edge};
 use crate::scene::{Key, Scene, Tag};
 use crate::view::{ChartState, Semantic};
 
@@ -19,7 +19,7 @@ pub(crate) fn wanted(scene: &Scene) -> bool {
 }
 
 /// Draw `scene`'s legend, toggling the entries clicked in `state`.
-pub(crate) fn show(ui: &mut Ui, id: egui::Id, scene: &Scene, ink: &Ink, state: &mut ChartState) {
+pub(crate) fn show(ui: &mut Ui, id: egui::Id, scene: &Scene, ink: &Inks, state: &mut ChartState) {
     let palette = Palette::of(ui);
     let groups = usize::from(scene.has_hue_legend())
         + usize::from(!scene.styles.is_empty())
@@ -75,7 +75,7 @@ impl EntryKey {
 }
 
 /// One entry: its key and name, a check box for its series.
-fn entry_ui(ui: &mut Ui, id: egui::Id, scene: &Scene, ink: &Ink, key: EntryKey, state: &mut ChartState) {
+fn entry_ui(ui: &mut Ui, id: egui::Id, scene: &Scene, ink: &Inks, key: EntryKey, state: &mut ChartState) {
     let (semantic, label) = key.entry(scene);
     let palette = Palette::of(ui);
     let hidden = state.is_hidden(semantic, label);
@@ -110,7 +110,7 @@ fn paint_key(
     painter: &egui::Painter,
     rect: Rect,
     scene: &Scene,
-    ink: &Ink,
+    ink: &Inks,
     key: EntryKey,
     hidden: bool,
     palette: &Palette,
@@ -184,7 +184,7 @@ fn outline_key(painter: &egui::Painter, swatch: Rect, colour: Color32, dash: &[f
 }
 
 /// A size entry: a circle of its diameter and its value; not a check box.
-fn size_entry(ui: &mut Ui, label: &str, diameter: f32, ink: &Ink, palette: &Palette) {
+fn size_entry(ui: &mut Ui, label: &str, diameter: f32, ink: &Inks, palette: &Palette) {
     let font = egui::TextStyle::Body.resolve(ui.style());
     let galley = ui.painter().layout_no_wrap(label.to_owned(), font, palette.text);
     let side = diameter.max(CHART_KEY);

@@ -1,0 +1,29 @@
+# The gallery's own colours. Every colour a program draws its interface with is declared
+# here, with its use and a value per theme; the glass and high-contrast values may be left
+# out and are derived from the light and dark ones (src/scheme.rs reads this file).
+version = 1
+
+[colour.brand]
+use = "text"
+about = "The product's name on the look page"
+light = "#6D28D9"
+dark = "#C4B5FD"
+contrast-light = "#3B0F7A"   # given: darker than the derived one
+
+[colour.brand-fill]
+use = "fill"
+about = "Behind the brand's note"
+light = "#F5F3FF"
+dark = "#2E1065"
+
+[colour.brand-edge]
+use = "border"
+about = "Round the brand's note"
+light = "#7C3AED"
+dark = "#A78BFA"
+
+[colour.lane-gpu]
+use = "data"
+about = "The GPU lane of a profiler's chart, the same hue in every run"
+light = "#0E7490"
+dark = "#22D3EE"

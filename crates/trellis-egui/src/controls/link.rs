@@ -50,7 +50,7 @@ fn paint_link(ui: &mut Ui, icon: Option<ImageSource<'_>>, text: RichText, height
     if let Some(icon) = icon {
         let at =
             Rect::from_center_size(egui::pos2(rect.left() + ICON_SIZE / 2.0, rect.center().y), Vec2::splat(ICON_SIZE));
-        icons::paint(ui.painter(), at, icon, ink);
+        icons::paint_raw(ui.painter(), at, icon, ink);
     }
     let text_rect =
         Rect::from_min_size(egui::pos2(rect.left() + lead, rect.center().y - galley.size().y / 2.0), galley.size());

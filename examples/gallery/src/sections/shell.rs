@@ -6,7 +6,7 @@ use egui::{RichText, Ui};
 use trellis::egui::controls;
 use trellis::egui::icons::Icon;
 use trellis::egui::layout;
-use trellis::egui::look::{self as tokens, Palette};
+use trellis::egui::look::{self as tokens, Ink};
 use trellis::egui::nav::{self, EditorTab, StatusEmphasis, TreeRow};
 use trellis::egui::shell::welcome::{self, Recent, Start};
 use trellis::egui::shell::{self, PanelShape, Panes, Part, SideWidth, Split, StatusTone, Workbench, preferences};
@@ -136,7 +136,7 @@ fn side(ui: &mut Ui) {
     nav::part_title(ui, "EXPLORER", |ui| {
         controls::icon_action(ui, Icon::NewFile, "New file");
     });
-    let tint = Palette::of(ui).text_muted;
+    let tint = Ink::Muted;
     for (depth, twistie, icon, text, selected) in [
         (0, Some(true), Icon::Folder, "src", false),
         (1, None, Icon::FileCode, "main.rs", true),
@@ -161,14 +161,13 @@ fn side(ui: &mut Ui) {
 
 /// The editing area: its tabs and some text.
 fn editor(ui: &mut Ui) {
-    let palette = Palette::of(ui);
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 0.0;
         for (name, selected) in [("main.rs", true), ("app.rs", false)] {
             let tab = EditorTab {
                 name,
                 icon: Icon::FileCode.into(),
-                tint: palette.accent_ink,
+                tint: Ink::Accent,
                 selected,
                 pane_chosen: true,
                 dirty: !selected,

@@ -77,6 +77,63 @@ fn plot(harness: &Harness<'_, Option<egui::Id>>) -> egui::Rect {
         .expect("the chart was drawn, so its plot rect is kept")
 }
 
+/// A scheme that changes the surface (warm in light) and the dividers, not the plot.
+const SURFACE_SCHEME: &str = "version = 1\n\
+    [slot.surface]\nlight = \"#FFFDF8\"\ndark = \"#1C1A17\"\n\
+    [slot.border]\nlight = \"#D6D3CC\"\ndark = \"#3A3631\"\n";
+
+/// A scheme that changes the plot: in dark; in light it stays white, as the series' hues keep
+/// only 3:1 on white.
+const PLOT_SCHEME: &str = "version = 1\n[slot.plot]\nlight = \"#FFFFFF\"\ndark = \"#1E1E22\"\n";
+
+/// Draw a scatter in `theme` with `scheme` installed: the chart's colours in effect, and
+/// whether its plot was painted in them.
+fn with_scheme(scheme: &look::Scheme, theme: Theme) -> (ChartColours, bool) {
+    let frame = frame();
+    let mut harness = harness(|| spec::scatter(&frame).x("x").y("y").hue("g"), theme.look, theme.dark);
+    look::install_scheme(&harness.ctx, scheme.clone());
+    harness.run_steps(2);
+    let colours = look::Palette::of_ctx(&harness.ctx).chart();
+    let painted = shapes(&harness)
+        .iter()
+        .any(|shape| matches!(shape, Shape::Rect(rect) if rect.fill == colours.plot && rect.rect.width() > 300.0));
+    (colours, painted)
+}
+
+/// A scheme that changes the surface (a warm light one included) is accepted and leaves the
+/// plot the built-in one in each of the six themes; its grid follows the scheme's divider.
+#[test]
+fn a_scheme_s_surface_leaves_the_plot_alone() {
+    let scheme = look::Scheme::parse(SURFACE_SCHEME).unwrap_or_else(|errors| panic!("{errors}"));
+    for theme in Theme::ALL {
+        let (colours, painted) = with_scheme(&scheme, theme);
+        assert_eq!(colours.plot, theme.palette().chart().plot, "{}", theme.name());
+        assert_eq!(colours.grid, look::opaque(scheme.palette(theme).border), "{}", theme.name());
+        assert!(painted, "{}: the plot painted", theme.name());
+    }
+}
+
+/// With a scheme that changes the plot installed, the plot is its value, opaque, in each of
+/// the six themes: the one given in light and dark, the one derived from it elsewhere.
+#[test]
+fn the_plot_follows_an_installed_scheme_s_plot_in_every_theme() {
+    let scheme = look::Scheme::parse(PLOT_SCHEME).unwrap_or_else(|errors| panic!("{errors}"));
+    for theme in Theme::ALL {
+        let (colours, painted) = with_scheme(&scheme, theme);
+        assert_eq!(colours.plot, scheme.palette(theme).plot, "{}", theme.name());
+        assert!(colours.plot.is_opaque(), "{}", theme.name());
+        if theme.look == Look::STANDARD {
+            #[expect(clippy::disallowed_methods, reason = "the value the test's scheme gives, as written there")]
+            let given = if theme.dark { Color32::from_rgb(0x1E, 0x1E, 0x22) } else { Color32::WHITE };
+            assert_eq!(colours.plot, given, "{}", theme.name());
+        }
+        if theme.dark {
+            assert_ne!(colours.plot, theme.palette().chart().plot, "{}: not the built-in plot", theme.name());
+        }
+        assert!(painted, "{}: the plot painted in the scheme's plot", theme.name());
+    }
+}
+
 /// In every theme the plot's ground is the look's opaque chart ground, points are the series'
 /// hues, and high contrast gives the second series its own marker (a square).
 #[test]

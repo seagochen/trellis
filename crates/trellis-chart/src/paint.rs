@@ -25,7 +25,7 @@ use crate::view::{Shown, Transform};
 
 /// What marks are painted with: the theme's chart colours and inks.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Ink {
+pub(crate) struct Inks {
     pub colours: ChartColours,
     /// Text, error bars and the hovered mark's outline.
     pub text: Color32,
@@ -33,10 +33,10 @@ pub(crate) struct Ink {
     pub text_muted: Color32,
 }
 
-impl Ink {
+impl Inks {
     /// The inks of `palette`.
-    pub fn of(palette: &Palette) -> Ink {
-        Ink { colours: palette.chart(), text: palette.text, text_muted: palette.text_muted }
+    pub fn of(palette: &Palette) -> Inks {
+        Inks { colours: palette.chart(), text: palette.text, text_muted: palette.text_muted }
     }
 
     /// The hue of `tag`'s series in `scene`: its slot's, or "Other"'s grey.
@@ -54,7 +54,7 @@ impl Ink {
         }
     }
 
-    /// The dash of `tag`'s series, as [`Ink::marker`] chooses.
+    /// The dash of `tag`'s series, as [`Inks::marker`] chooses.
     pub fn dash(&self, scene: &Scene, tag: Tag) -> &'static [f32] {
         match self.style_index(scene, tag) {
             Some(index) => ChartColours::dash(index),
@@ -62,7 +62,7 @@ impl Ink {
         }
     }
 
-    /// The marker cut out of `tag`'s bars and their legend swatch: its [`Ink::marker`] under
+    /// The marker cut out of `tag`'s bars and their legend swatch: its [`Inks::marker`] under
     /// high contrast when the chart keys its series in a legend, so a bar's series does not
     /// rest on its hue (a texture's job, done with the shapes points and lines already take);
     /// none otherwise.
@@ -141,7 +141,7 @@ pub(crate) fn ramp(stops: &[Color32], place: f32) -> Color32 {
 }
 
 /// Paint `scene`'s shown marks with `ink` through `transform`.
-pub(crate) fn marks(painter: &Painter, scene: &Scene, transform: &Transform, ink: &Ink, shown: &Shown) {
+pub(crate) fn marks(painter: &Painter, scene: &Scene, transform: &Transform, ink: &Inks, shown: &Shown) {
     let visible = |mark: &&Mark| shown.tag(mark.tag());
     for layer in 0..LAYERS {
         for mark in scene.marks.iter().filter(visible).filter(|mark| mark.layer() == layer) {
@@ -177,7 +177,7 @@ impl Mark {
     }
 
     /// Paint it.
-    fn paint(&self, painter: &Painter, scene: &Scene, transform: &Transform, ink: &Ink) {
+    fn paint(&self, painter: &Painter, scene: &Scene, transform: &Transform, ink: &Inks) {
         let most = slot_most(scene.kind);
         match self {
             Mark::Point { tag, at, size } => {
@@ -285,7 +285,7 @@ fn bar(painter: &Painter, rect: Rect, negative: bool, fill: Color32) {
     painter.rect_filled(rect, radius, fill);
 }
 
-/// A bar's series marker ([`Ink::cut_marker`]) near its data end: cut out of the bar in the
+/// A bar's series marker ([`Inks::cut_marker`]) near its data end: cut out of the bar in the
 /// plot's ground, or past the end in the bar's colour, ringed in the ground, where the bar is
 /// too short to hold it.
 fn bar_marker(painter: &Painter, rect: Rect, negative: bool, shape: MarkerShape, (fill, ground): (Color32, Color32)) {
@@ -376,7 +376,7 @@ fn box_glyph(
     (mid, room): (f32, f32),
     stats: &BoxStats,
     (colour, dash): (Color32, &[f32]),
-    ink: &Ink,
+    ink: &Inks,
 ) {
     let y = |value: f64| transform.y.place(value);
     let body = Rect::from_x_y_ranges(mid - room / 2.0..=mid + room / 2.0, y(stats.q3)..=y(stats.q1));

@@ -8,7 +8,7 @@ use egui::{Color32, FontId, ImageSource, Rect, Response, Sense, Ui, UiBuilder, V
 use super::{hover_fill, line, paint_line};
 use crate::icons;
 use crate::look::{
-    BODY_SIZE, FOLD_LEAD, ICON_SIZE, LABEL_SIZE, NAV_ROW_HEIGHT, Palette, RADIUS, ROW_HEIGHT, SEPARATOR_ROOM,
+    BODY_SIZE, FOLD_LEAD, ICON_SIZE, Ink, LABEL_SIZE, NAV_ROW_HEIGHT, Palette, RADIUS, ROW_HEIGHT, SEPARATOR_ROOM,
     SMALL_SIZE, SPACE_M, SPACE_S, SPACE_XS, SPACE_XXS, TAG_MARGIN, TITLE_BAR_HEIGHT, TREE_INDENT, Tone, focus_ring_for,
 };
 use crate::text::{elided_job, paint_elided, paint_name, paint_whole};
@@ -59,7 +59,7 @@ pub fn nav_item<'a>(ui: &mut Ui, icon: impl Into<ImageSource<'a>>, label: &str, 
     let (ink, icon_ink) =
         if selected { (palette.accent_ink, palette.accent_ink) } else { (palette.text, palette.text_muted) };
     let centre = rect.left_center() + Vec2::new(SPACE_M + ICON_SIZE / 2.0, 0.0);
-    icons::paint(ui.painter(), Rect::from_center_size(centre, Vec2::splat(ICON_SIZE)), icon.into(), icon_ink);
+    icons::paint_raw(ui.painter(), Rect::from_center_size(centre, Vec2::splat(ICON_SIZE)), icon.into(), icon_ink);
     let galley = line(ui, label, BODY_SIZE, ink);
     paint_line(ui, galley, rect.left() + NAV_TEXT_LEFT, rect, ink);
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
@@ -74,7 +74,7 @@ pub fn nav_group(ui: &mut Ui, title: &str, rows: usize, folded: bool) -> Respons
     row_background(ui, rect, false, response.hovered() || response.has_focus());
     // The title lines up with the rows' names; the mark keeps the folding gap before it.
     let left = rect.left() + NAV_TEXT_LEFT - FOLD_LEAD;
-    let text_left = icons::paint_fold_before(ui.painter(), left, rect.center().y, folded, palette.text_muted);
+    let text_left = icons::paint_fold_before(ui.painter(), left, rect.center().y, folded, Ink::Muted);
     let text = if folded { format!("{title} ({rows})") } else { title.to_string() };
     let galley = line(ui, &text, BODY_SIZE, palette.text_muted);
     paint_line(ui, galley, text_left, rect, palette.text_muted);
@@ -95,13 +95,12 @@ pub fn part_title_elided(ui: &mut Ui, title: &str, actions: impl FnOnce(&mut Ui)
 }
 
 /// A part's title row, its text painted by `paint` in the room the actions leave.
-fn title_row(ui: &mut Ui, title: &str, actions: impl FnOnce(&mut Ui), paint: fn(&Ui, &str, Rect, f32, Color32) -> f32) {
-    let palette = Palette::of(ui);
+fn title_row(ui: &mut Ui, title: &str, actions: impl FnOnce(&mut Ui), paint: fn(&Ui, &str, Rect, f32, Ink) -> f32) {
     let (rect, response) = ui.allocate_exact_size(egui::vec2(ui.available_width(), TITLE_BAR_HEIGHT), Sense::hover());
     response.on_hover_text(title);
     let right = trailing_ui(ui, rect, SPACE_S, actions);
     let text = text_rect(rect, rect.left() + HEADER_TEXT_LEFT, right);
-    paint(ui, &title.to_uppercase(), text, LABEL_SIZE, palette.text);
+    paint(ui, &title.to_uppercase(), text, LABEL_SIZE, Ink::Text);
 }
 
 /// A nonnegative text region within a row, also when controls take all the room.
@@ -125,16 +124,15 @@ fn trailing_ui(ui: &mut Ui, rect: Rect, padding: f32, actions: impl FnOnce(&mut 
 /// capitals across the whole row, which fold or unfold it; `hint` on hover (else the title);
 /// `actions` at the right while the pointer is over it, their clicks not folding it.
 pub fn section_header(ui: &mut Ui, title: &str, hint: Option<&str>, folded: &mut bool, actions: impl FnOnce(&mut Ui)) {
-    let palette = Palette::of(ui);
     let (rect, response) = ui.allocate_exact_size(egui::vec2(ui.available_width(), ROW_HEIGHT), Sense::click());
     response.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::CollapsingHeader, true, !*folded, title));
     focus_ring_for(ui, &response, rect.shrink(0.5));
     let left = rect.left() + HEADER_TEXT_LEFT - FOLD_LEAD;
-    let text_left = icons::paint_fold_before(ui.painter(), left, rect.center().y, *folded, palette.text);
+    let text_left = icons::paint_fold_before(ui.painter(), left, rect.center().y, *folded, Ink::Text);
     let over = ui.rect_contains_pointer(rect);
     let right = if over { trailing_ui(ui, rect, SPACE_S, actions) } else { rect.right() - SPACE_S };
     let text = text_rect(rect, text_left, right);
-    paint_name(ui, &title.to_uppercase(), text, LABEL_SIZE, palette.text);
+    paint_name(ui, &title.to_uppercase(), text, LABEL_SIZE, Ink::Text);
     let response = match hint {
         Some(hint) if !hint.is_empty() => response.on_hover_text(hint),
         _ => response.on_hover_text(title),
@@ -153,8 +151,9 @@ pub struct TreeRow<'a> {
     pub twistie: Option<bool>,
     /// The row's icon (the program's).
     pub icon: ImageSource<'a>,
-    /// The icon's colour, from the program's colour set (a file's kind), made from the palette.
-    pub tint: Color32,
+    /// The icon's colour: a palette slot, a tone, a colour of the program's scheme (a file's
+    /// kind) or data.
+    pub tint: Ink,
     /// The row's name.
     pub text: &'a str,
     /// What the name says beyond itself: `None` in the text colour, a tone's ink otherwise
@@ -224,13 +223,12 @@ pub fn tree_row_elided_with_trailing(ui: &mut Ui, row: &TreeRow<'_>, trailing: i
 
 /// The arrow and icon of a tree row in `rect`, its level's indent at `indent`.
 fn paint_tree_lead(ui: &Ui, rect: Rect, indent: f32, row: &TreeRow<'_>) {
-    let palette = Palette::of(ui);
     if let Some(open) = row.twistie {
         icons::paint_fold(
             ui.painter(),
             egui::pos2(indent + TREE_TWISTIE_LEFT + ICON_SIZE / 2.0, rect.center().y),
             !open,
-            palette.text,
+            Ink::Text,
         );
     }
     let centre = egui::pos2(indent + TREE_ICON_LEFT + ICON_SIZE / 2.0, rect.center().y);
@@ -244,7 +242,6 @@ fn tree_row_shortened(
     shortening: Shortening,
     trailing: impl FnOnce(&mut Ui, bool),
 ) -> Response {
-    let palette = Palette::of(ui);
     let (rect, response) = ui.allocate_exact_size(egui::vec2(ui.available_width(), ROW_HEIGHT), Sense::click());
     row_fill(ui, rect, row.selected, row.focused, response.hovered());
     focus_ring_for(ui, &response, rect.shrink(0.5));
@@ -254,7 +251,7 @@ fn tree_row_shortened(
     paint_tree_lead(ui, rect, indent, row);
     // The row chosen in a list with the keyboard reads in the text colour, whatever its tone.
     let toned = row.tone.filter(|_| !(row.selected && row.focused));
-    let ink = toned.map_or(palette.text, |tone| tone.ink(&palette));
+    let ink = toned.map_or(Ink::Text, Ink::Tone);
     let name_rect = text_rect(rect, indent + TREE_ROW_LEAD, right);
     // As `paint_name` and `paint_elided` decide it.
     let shortened = tree_name_width(ui, row.text) > name_rect.width();
@@ -265,9 +262,9 @@ fn tree_row_shortened(
     if let Some(detail) = row.detail.filter(|detail| !detail.is_empty()) {
         let detail_rect = text_rect(rect, name_rect.left() + width + SPACE_S, right);
         if shortening == Shortening::Abbreviate {
-            paint_name(ui, detail, detail_rect, SMALL_SIZE, palette.text_muted);
+            paint_name(ui, detail, detail_rect, SMALL_SIZE, Ink::Muted);
         } else {
-            paint_whole(ui, detail, detail_rect, SMALL_SIZE, palette.text_muted);
+            paint_whole(ui, detail, detail_rect, SMALL_SIZE, Ink::Muted);
         }
     }
     response
@@ -336,11 +333,11 @@ fn select_stem(ui: &Ui, id: egui::Id, text: &str) {
     }
 }
 
-/// A row of quick input's list: an icon in its colour, `text`, `detail` faint after it (a
+/// A row of quick input's list: an icon in its ink, `text`, `detail` faint after it (a
 /// file's folder) and `keys` faint at the right (a command's), filled when `selected`.
 pub fn quick_row(
     ui: &mut Ui,
-    icon: Option<(ImageSource<'_>, Color32)>,
+    icon: Option<(ImageSource<'_>, Ink)>,
     text: &str,
     detail: &str,
     keys: &str,

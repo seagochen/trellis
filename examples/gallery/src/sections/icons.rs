@@ -3,7 +3,7 @@
 
 use egui::{Align2, Color32, FontId, Rect, Sense, Ui, Vec2};
 use trellis::egui::icons::{self, Icon};
-use trellis::egui::look::{self as tokens, Palette};
+use trellis::egui::look::{self as tokens, Ink, Palette};
 
 use super::{caption, group};
 
@@ -15,12 +15,8 @@ const CELL_WIDTH: f32 = 148.0;
 const ROW: f32 = 44.0;
 
 /// The states drawn, as (name, fill behind, ink), as `controls::icon_action` draws them.
-fn states(palette: &Palette) -> [(&'static str, Option<Color32>, Color32); 3] {
-    [
-        ("rest", None, palette.text_muted),
-        ("hover", Some(palette.muted), palette.text),
-        ("disabled", None, tokens::mix(palette.text_muted, palette.surface, tokens::MIX_FAINT)),
-    ]
+fn states(palette: &Palette) -> [(&'static str, Option<Color32>, Ink); 3] {
+    [("rest", None, Ink::Muted), ("hover", Some(palette.muted), Ink::Text), ("disabled", None, Ink::Disabled)]
 }
 
 /// Draw the page.

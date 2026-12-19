@@ -12,8 +12,8 @@ use trellis_egui::look::annotate::{
     ANNOTATE_EMPHASIS, ANNOTATE_FILL, ANNOTATE_FILL_STRONG, ANNOTATE_HANDLE, ANNOTATE_RING, ANNOTATE_RING_WIDTH,
     ANNOTATE_VERTEX, ANNOTATE_VERTEX_PICKED, AnnotateColours,
 };
+use trellis_egui::look::chart::ClassColour;
 
-use crate::colour::ClassColour;
 use crate::geometry::{Geometry, box_handles, rotated_corners, triangulate};
 use crate::hit::Handles;
 use crate::tools::{PolygonTool, RectTool, SelectTool};

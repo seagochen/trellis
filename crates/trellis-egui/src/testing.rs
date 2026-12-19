@@ -153,7 +153,7 @@ pub fn focus_rings(theme: Theme, mut add: impl FnMut(&mut egui::Ui) -> egui::Res
     let output = frame_ctx(&ctx, Vec::new(), |ui| {
         add(ui);
     });
-    let ring = theme.palette().focus_ring();
+    let ring = crate::look::Palette::of_ctx(&ctx).focus_ring();
     shapes(&output.shapes)
         .into_iter()
         .filter(|shape| matches!(shape, egui::Shape::Rect(rect) if rect.stroke == ring))
@@ -228,7 +228,7 @@ mod tests {
                 depth: 0,
                 twistie: Some(false),
                 icon: icon(),
-                tint: crate::look::LIGHT.text,
+                tint: crate::look::Ink::Text,
                 text: "src",
                 tone: None,
                 detail: None,

@@ -4,7 +4,7 @@
 use egui::{Slider, Ui, Vec2};
 use trellis::egui::controls::{self, ButtonVariant, Suggestion};
 use trellis::egui::icons::Icon;
-use trellis::egui::look::{self as tokens, Palette};
+use trellis::egui::look::{self as tokens, Ink, Tone};
 use trellis::egui::words;
 
 use super::{caption, group};
@@ -176,19 +176,18 @@ fn suggestions(ui: &mut Ui, state: &mut State, anchor: egui::Rect) -> usize {
 
 /// Chips of each kind.
 fn chips(ui: &mut Ui) {
-    let palette = Palette::of(ui);
     ui.horizontal_wrapped(|ui| {
-        controls::chip(ui, "car", palette.accent_ink, None);
-        controls::chip(ui, "person", palette.success, Some(Icon::Tag.into()));
-        controls::chip(ui, "needs review", palette.warning, Some(Icon::Warning.into()));
-        controls::chip(ui, "rejected", palette.danger, None);
-        controls::chip_fitted(ui, "a class name far too long for its chip", palette.accent_ink, None, 140.0);
+        controls::chip(ui, "car", Ink::Accent, None);
+        controls::chip(ui, "person", Ink::Tone(Tone::Success), Some(Icon::Tag.into()));
+        controls::chip(ui, "needs review", Ink::Tone(Tone::Warning), Some(Icon::Warning.into()));
+        controls::chip(ui, "rejected", Ink::Tone(Tone::Danger), None);
+        controls::chip_fitted(ui, "a class name far too long for its chip", Ink::Accent, None, 140.0);
     });
     ui.add_space(tokens::SPACE_S);
     controls::chip_wrapped(
         ui,
         "a chip whose long text wraps onto a second line inside its width",
-        palette.success,
+        Ink::Tone(Tone::Success),
         None,
         220.0,
     );

@@ -6,8 +6,8 @@ use egui::{Color32, Frame, ImageSource, Response, RichText, Sense, Ui};
 
 use crate::icons::Icon;
 use crate::look::{
-    BANNER_MARGIN, CARD_MARGIN, CARD_RADIUS, FADE_HEIGHT, ICON_SIZE, ICON_SMALL, NAV_ROW_HEIGHT, Palette, RADIUS,
-    SMALL_SIZE, SPACE_M, SPACE_S, SPACE_XS, STAT_TILE_MIN_WIDTH, TITLE_SIZE, VEIL_HOVER,
+    BANNER_MARGIN, CARD_MARGIN, CARD_RADIUS, Edge, FADE_HEIGHT, Fill, ICON_SIZE, ICON_SMALL, Ink, NAV_ROW_HEIGHT,
+    Palette, RADIUS, SMALL_SIZE, SPACE_M, SPACE_S, SPACE_XS, STAT_TILE_MIN_WIDTH, TITLE_SIZE, VEIL_HOVER,
 };
 
 /// The frame of a card: a surface with a soft border.
@@ -24,15 +24,20 @@ pub fn card_frame(ui: &Ui) -> Frame {
         .inner_margin(CARD_MARGIN)
 }
 
-/// A rounded box in a program's own `fill` and `border` (made from the palette): a
-/// question an agent waits on, a highlighted note. Its border is the look's line in `ui`'s
-/// theme, wider under high contrast like every other border.
+/// A rounded box in a `fill` and `border` the program picks (a palette slot, a tone, a colour
+/// of its scheme), in `ui`'s theme: a question an agent waits on, a highlighted note. Its
+/// border is the look's line, wider under high contrast like every other border.
 #[expect(
     clippy::disallowed_methods,
     reason = "a Trellis surface: egui's Frame made here in the look's colours and margins"
 )]
-pub fn outlined_frame(ui: &Ui, fill: Color32, border: Color32) -> Frame {
-    Frame::new().fill(fill).stroke(Palette::of(ui).line(border)).corner_radius(RADIUS).inner_margin(BANNER_MARGIN)
+pub fn outlined_frame(ui: &Ui, fill: Fill, border: Edge) -> Frame {
+    let palette = Palette::of(ui);
+    Frame::new()
+        .fill(fill.resolve(ui))
+        .stroke(palette.line(border.resolve(ui)))
+        .corner_radius(RADIUS)
+        .inner_margin(BANNER_MARGIN)
 }
 
 /// A full-width sunken box for text people read or copy as is: JSON, a command, a fingerprint.
@@ -97,8 +102,7 @@ pub fn collapsible_card(ui: &mut Ui, id: &str, title: &str, summary: &str, conte
         if header.hovered() {
             ui.painter().rect_filled(rect, RADIUS, palette.veil(VEIL_HOVER));
         }
-        let text_left =
-            crate::icons::paint_fold_before(ui.painter(), rect.left(), rect.center().y, !open, palette.text);
+        let text_left = crate::icons::paint_fold_before(ui.painter(), rect.left(), rect.center().y, !open, Ink::Text);
         let heading = ui.painter().layout_job(card_heading(ui, title, summary, &palette));
         let at = egui::pos2(text_left, rect.center().y - heading.size().y / 2.0);
         ui.painter().with_clip_rect(rect.intersect(ui.clip_rect())).galley(at, heading, palette.text);
@@ -147,7 +151,7 @@ pub fn collapsing(title: impl Into<egui::WidgetText>) -> egui::CollapsingHeader 
 fn paint_fold_mark(ui: &mut Ui, openness: f32, response: &Response) {
     let ink = ui.style().interact(response).fg_stroke.color;
     let left = response.rect.center().x - ui.spacing().indent / 2.0;
-    crate::icons::paint_fold_before(ui.painter(), left, response.rect.center().y, openness <= 0.5, ink);
+    crate::icons::paint_fold_before_raw(ui.painter(), left, response.rect.center().y, openness <= 0.5, ink);
 }
 
 /// A number people compare at a glance (a run's standard metrics): `value` large in a
@@ -215,7 +219,7 @@ pub fn more_below<R>(ui: &Ui, output: &egui::scroll_area::ScrollAreaOutput<R>) {
     painter.add(mesh);
     let centre = egui::pos2(fade.center().x, fade.bottom() - SPACE_S);
     let at = egui::Rect::from_center_size(centre, egui::Vec2::splat(ICON_SMALL));
-    crate::icons::paint(&painter, at, Icon::ChevronDown, Palette::of(ui).text_muted);
+    crate::icons::paint(&painter, at, Icon::ChevronDown, Ink::Muted);
 }
 
 /// A card that is chosen by a click (an environment, a model directory, a way to go on)
@@ -255,7 +259,7 @@ pub fn option_card<'a>(
     let icon = icon.into();
     choice_card(ui, enabled, false, |ui| {
         ui.horizontal(|ui| {
-            let ink = if enabled { palette.accent_ink } else { palette.text_muted };
+            let ink = if enabled { Ink::Accent } else { Ink::Muted };
             ui.add(crate::icons::image(icon, ICON_SIZE, ink));
             ui.add_space(SPACE_XS);
             ui.vertical(|ui| {

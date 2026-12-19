@@ -18,7 +18,7 @@ Trellis 是基于 [egui](https://github.com/emilk/egui) 的桌面应用框架：
 | chart | 参考 seaborn 的统计与声明式映射、用 egui painter 自绘的统计图表：列式数据 `Frame`；十一种图（scatter、line、hist、kde、ecdf、bar、count、box、violin、heatmap、reg），hue/size/style 语义、图例、悬停提示、缩放平移、表格视图；实时数据（`Frame::push_row` 与 `Frame::set_max_rows` 的滚动窗口、`Chart::revision`、`Chart::follow_x` 跟随）；数值图像：色图 `colormap`（grayscale、viridis、inferno、turbo、jet、ironbow、hot）、范围映射 `scale`（自动、百分位、手动显示范围）与范围选择控件 `RangePicker`。只有一个 y 轴 |
 | annotate | 画布上的形状编辑：多边形、四边形、正/旋转矩形、点及其命中测试与手柄；放置与编辑它们的工具。数据与撤销历史由程序持有。像素编辑（mask、画笔）由程序在 `canvas` 与 `texture` 之上自建：这两个模块的文档说明画布在哪里、怎么读取指针、怎么绘制与上传像素 |
 
-外观的颜色和尺寸只来自 `look`。控件（按钮、输入框、导航等）不接收颜色或圆角；基础绘制函数（文字、图标、边框、标签与 chip）只接收色板槽位或数据色：程序运行时传入的颜色（色图算出的颜色、标注或 chip 的类别色）一律经 `look::chart::data_colour` 进入，不自造控件外观色，按数值造颜色由 `conventions` 推荐的 `clippy.toml` 列表拦截。由配色方案强制这一点的计划见 #38。通用词以 `trellis-` 为前缀放在 `crates/trellis-egui/locales/`。
+外观的颜色和尺寸只来自 `look`。控件（按钮、输入框、导航等）不接收颜色或圆角。基础绘制函数（文字、图标、边框、标签与 chip、树行与标签页的图标色）也不接收 `Color32`，只接收“颜色画成什么”：`look::Ink`（文字、图标、chip 的色相）、`look::Fill`（文字下面的底色）或 `look::Edge`（框的边），取值是色板槽位、语气色、程序在配色 schema 里声明的颜色或数据色。程序自己的界面色（例如品牌色）在 schema 里声明一次：一个用 `include_str!` 嵌入的小 TOML 文件，每个颜色写明用途（`text`、`fill`、`border` 或 `data`）和浅色、深色取值（玻璃和高对比可省略，按规则推导）；`Scheme::parse` 在启动时按与内置色板相同的对比度契约校验，返回全部错误，每条带颜色名和主题名；`Scheme::require` 检查程序用到的颜色都已声明；`look::install_scheme` 安装后，这些颜色随主题一起变化。schema 也可以覆盖色板的任意槽位（例如把 accent 换成品牌色），前提是覆盖后每个主题的整套色板仍通过契约。图表绘图区是单独的槽位 `plot`，在所有主题下都不透明：覆盖 surface 不影响图表，覆盖 plot 时系列色、Other 灰、轴线和网格在其上仍须达到对比度要求。程序运行时由数据给出的颜色（色图算出的颜色、标注或 chip 的类别色）以 `look::chart::ClassColour` 传入，经 `look::chart::data_colour` 进入，作为文字或图标颜色时写 `Ink::Data`。egui 自己的 `Painter` 和 `RichText::color` 仍可传任意颜色：这一层靠 `conventions` 推荐的 `clippy.toml` 列表拦截按数值造颜色、conventions 拦截具名颜色，其余靠评审；程序要把颜色交给它们时，用 `Ink::resolve` 从 look 取。通用词以 `trellis-` 为前缀放在 `crates/trellis-egui/locales/`。
 
 ## 主题
 
@@ -28,7 +28,7 @@ Trellis 是基于 [egui](https://github.com/emilk/egui) 的桌面应用框架：
 - **材质**：实色，或玻璃（`Material::Glass`）：页面、表面和弱底色半透明，透出系统的窗口材质；画布、代码、图表绘图区、日志、输入框、菜单和对话框始终不透明；
 - **对比度**：标准（正文至少 7:1，次要文字和一切当文字用的墨色——语气色、强调色、chip 文字——在其实际所在的底色上至少 4.5:1，玻璃按任意桌面计；控件边界至少 3:1），或高对比（`Contrast::High`）：所有文字对背景至少 7:1，边框至少 3:1，边框和焦点框加粗，状态不只靠颜色区分。高对比时忽略玻璃。
 
-程序用 `look::install_look(ctx, Look { material, contrast })` 装入主题；`look::install(ctx)` 即实色、标准对比度。`Look::with_system` 合并系统的设置（用 `trellis::winframe::system_look` 读取），窗口没拿到系统材质时退回实色。
+程序用 `look::install_look(ctx, Look { material, contrast })` 装入主题；`look::install(ctx)` 即实色、标准对比度。`Look::with_system` 合并系统的设置（用 `trellis::winframe::system_look` 读取），窗口没拿到系统材质时退回实色。`look::install_scheme` 把程序的配色 schema 加到每个主题上：它声明的颜色，以及它覆盖的色板槽位，六个主题都经过校验；画廊的 look 页有演示，并可开关一套品牌配色。
 
 | 平台 | 玻璃材质 | 系统高对比 | 系统减少透明度 |
 |---|---|---|---|
@@ -43,6 +43,22 @@ macOS 的实现能编译，但尚未在真机上验证。
 ```toml
 [dependencies]
 trellis = { git = "https://github.com/seagochen/trellis", rev = "<commit>", features = ["egui", "i18n"] }
+```
+
+程序自己的颜色写在代码旁的 `colours.toml` 里，绘制时按名字引用：
+
+```rust
+use trellis::egui::look::{self, Handle, Ink, Scheme, TextColour};
+
+const BRAND: TextColour = TextColour::named("brand");
+
+fn start(ctx: &egui::Context) -> Result<(), look::SchemeErrors> {
+    let scheme = Scheme::parse(include_str!("colours.toml"))?;
+    scheme.require(&[Handle::from(BRAND)])?;
+    look::install_scheme(ctx, scheme);
+    Ok(())
+}
+// 绘制处：trellis::egui::icons::paint(painter, rect, icon, Ink::Custom(BRAND))。
 ```
 
 ## 画廊
@@ -65,7 +81,7 @@ cargo run -p trellis-gallery -- --shots <目录> [--only <分区名>] [--themes 
 
 | 分区 | 浅色 | 深色 |
 |---|---|---|
-| `look`<br>两套色板、色调、字体、间距与圆角刻度、高度 | <a href="docs/screenshots/01-look-light.png"><img src="docs/screenshots/01-look-light.png" width="360" alt="look, 浅色"></a> | <a href="docs/screenshots/01-look-dark.png"><img src="docs/screenshots/01-look-dark.png" width="360" alt="look, 深色"></a> |
+| `look`<br>两套色板、色调、配色 schema、字体、间距与圆角刻度、高度 | <a href="docs/screenshots/01-look-light.png"><img src="docs/screenshots/01-look-light.png" width="360" alt="look, 浅色"></a> | <a href="docs/screenshots/01-look-dark.png"><img src="docs/screenshots/01-look-dark.png" width="360" alt="look, 深色"></a> |
 | `controls`<br>按钮、工具按钮、输入框、chip、开关、滑块、选择 | <a href="docs/screenshots/02-controls-light.png"><img src="docs/screenshots/02-controls-light.png" width="360" alt="controls, 浅色"></a> | <a href="docs/screenshots/02-controls-dark.png"><img src="docs/screenshots/02-controls-dark.png" width="360" alt="controls, 深色"></a> |
 | `feedback`<br>横幅、提示框、toast、通知 | <a href="docs/screenshots/03-feedback-light.png"><img src="docs/screenshots/03-feedback-light.png" width="360" alt="feedback, 浅色"></a> | <a href="docs/screenshots/03-feedback-dark.png"><img src="docs/screenshots/03-feedback-dark.png" width="360" alt="feedback, 深色"></a> |
 | `dialog`<br>对话框构建器、宽度与种类、确认框 | <a href="docs/screenshots/04-dialog-light.png"><img src="docs/screenshots/04-dialog-light.png" width="360" alt="dialog, 浅色"></a> | <a href="docs/screenshots/04-dialog-dark.png"><img src="docs/screenshots/04-dialog-dark.png" width="360" alt="dialog, 深色"></a> |

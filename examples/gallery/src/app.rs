@@ -6,7 +6,7 @@ use egui::{ScrollArea, Ui};
 use trellis::egui::data::{self, QuickAnswer, QuickPick, QuickPopup};
 use trellis::egui::icons::{self, Icon};
 use trellis::egui::layout;
-use trellis::egui::look::{self as tokens, Contrast, Look, Material, Palette, SystemLook, Theme};
+use trellis::egui::look::{self as tokens, Contrast, Ink, Look, Material, Palette, SystemLook, Theme};
 use trellis::egui::nav::{self, MenuItem, StatusEmphasis};
 use trellis::egui::shell::{self, Part, SideWidth, Slot, StatusTone, TitleBar, Workbench, title_bar};
 use trellis::i18n;
@@ -93,6 +93,7 @@ impl Gallery {
     fn install(&mut self, ctx: &egui::Context) {
         if !self.installed {
             egui_extras::install_image_loaders(ctx);
+            crate::scheme::install(ctx, false);
             self.installed = true;
         }
         let focused = ctx.input(|input| input.events.iter().any(|event| *event == egui::Event::WindowFocused(true)));
@@ -157,7 +158,7 @@ impl Gallery {
         let ctx = ui.ctx().clone();
         TitleBar::new("gallery-title").centre().show(ui, |ui, slot| match slot {
             Slot::Leading => {
-                ui.add(icons::image(Icon::Dashboard, tokens::ICON_SIZE, Palette::of(ui).accent_ink));
+                ui.add(icons::image(Icon::Dashboard, tokens::ICON_SIZE, Ink::Accent));
                 ui.add_space(tokens::SPACE_S);
                 self.menus(ui);
             }
@@ -256,7 +257,7 @@ impl Gallery {
             .into_iter()
             .filter(|section| data::fuzzy_score(section.name(), &pick.text).is_some())
             .collect();
-        let tint = Palette::of(ui).text_muted;
+        let tint = Ink::Muted;
         let popup =
             QuickPopup { id: egui::Id::new("gallery-pages"), area: ui.ctx().content_rect(), hint: "Go to a page" };
         let answer = pick.show(ui, popup, shown.len(), |ui, selected, moved| {

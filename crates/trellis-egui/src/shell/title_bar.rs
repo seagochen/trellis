@@ -221,7 +221,7 @@ fn buttons_on(platform: Platform, ui: &mut Ui) -> Rect {
 fn paint(ui: &Ui, rect: Rect, icon: Icon, fill: Color32, ink: Color32) {
     let painter = ui.painter();
     painter.rect_filled(rect, 0.0, fill);
-    crate::icons::paint(painter, Rect::from_center_size(rect.center(), Vec2::splat(ICON_SIZE)), icon, ink);
+    crate::icons::paint_raw(painter, Rect::from_center_size(rect.center(), Vec2::splat(ICON_SIZE)), icon, ink);
 }
 
 /// The rest of the bar's row in a right-to-left layout, from `left` (where the program's

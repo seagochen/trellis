@@ -103,7 +103,7 @@ pub fn combo_option<T: PartialEq>(ui: &mut Ui, current: &mut T, value: T, text: 
 /// A combo box's mark in `rect`: the chevron, in the button's ink.
 fn paint_chevron(ui: &Ui, rect: Rect, visuals: &egui::style::WidgetVisuals, _open: bool) {
     let at = Rect::from_center_size(rect.center(), Vec2::splat(ICON_SMALL));
-    icons::paint(ui.painter(), at, Icon::ChevronDown, visuals.fg_stroke.color);
+    icons::paint_raw(ui.painter(), at, Icon::ChevronDown, visuals.fg_stroke.color);
 }
 
 #[cfg(test)]

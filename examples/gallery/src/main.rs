@@ -12,6 +12,7 @@
 
 mod app;
 mod backdrop;
+mod scheme;
 mod sections;
 mod shots;
 mod words;

@@ -2,7 +2,7 @@
 //! a search box, a help icon, and path fields whose file picker is the program's.
 //! The words a program shows are its own; the few Trellis says are in `locales/`.
 
-use crate::look::{FIELD_MARGIN, ICON_SIZE, INFO_BOX, MIX_RESTING, Palette, RADIUS, SEARCH_MARGIN, SPACE_XXS, mix};
+use crate::look::{FIELD_MARGIN, ICON_SIZE, INFO_BOX, Palette, RADIUS, SEARCH_MARGIN, SPACE_XXS};
 use egui::{ImageSource, Response, RichText, TextBuffer, TextEdit, Ui, Vec2};
 
 use super::button::{ButtonVariant, icon_button};
@@ -56,8 +56,8 @@ pub fn field_error(ui: &mut Ui, rect: egui::Rect, message: &str) {
 pub fn info<'a>(ui: &mut Ui, icon: impl Into<ImageSource<'a>>, text: &str) {
     let (rect, response) = ui.allocate_exact_size(INFO_BOX, egui::Sense::hover());
     let colours = Palette::of(ui);
-    let ink = if response.hovered() { colours.info_ink } else { mix(colours.info_ink, colours.surface, MIX_RESTING) };
-    crate::icons::paint(
+    let ink = if response.hovered() { colours.info_ink } else { colours.info_resting() };
+    crate::icons::paint_raw(
         ui.painter(),
         egui::Rect::from_center_size(rect.center(), Vec2::splat(ICON_SIZE)),
         icon.into(),
@@ -191,6 +191,22 @@ mod tests {
             let danger = theme.palette().danger;
             let red = format!("{:?}", output.shapes).matches(&format!("{danger:?}")).count();
             assert!(red >= 2, "the star, the hint and the outline are red");
+        }
+    }
+
+    /// A help icon at rest is drawn in the look's resting ink, which the contract holds on the
+    /// grounds, in each of the six themes.
+    #[test]
+    fn a_help_icon_rests_in_the_look_s_resting_ink() {
+        for theme in crate::look::Theme::ALL {
+            let ctx = crate::testing::in_theme(theme);
+            crate::testing::with_icons(&ctx);
+            let output = frame_ctx(&ctx, Vec::new(), |ui| info(ui, crate::testing::icon(), "Help"));
+            let resting = theme.palette().info_resting();
+            let drawn = crate::testing::shapes(&output.shapes).iter().any(
+                |shape| matches!(shape, egui::Shape::Mesh(mesh) if mesh.vertices.first().is_some_and(|v| v.color == resting)),
+            );
+            assert!(drawn, "{}: the icon in {resting:?}", theme.name());
         }
     }
 

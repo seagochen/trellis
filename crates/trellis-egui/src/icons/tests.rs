@@ -117,9 +117,9 @@ fn the_rules_catch_what_they_forbid() {
     }
 }
 
-/// The shapes `ctx` paints for `icon` in `rect` in red.
+/// The shapes `ctx` paints for `icon` in `rect` in the accent's ink.
 fn painted(ctx: &egui::Context, rect: Rect) -> Vec<(Rect, Color32)> {
-    let output = frame_ctx(ctx, Vec::new(), |ui| paint(ui.painter(), rect, Icon::Search, Color32::RED));
+    let output = frame_ctx(ctx, Vec::new(), |ui| paint(ui.painter(), rect, Icon::Search, crate::look::Ink::Accent));
     output
         .shapes
         .iter()
@@ -136,16 +136,17 @@ fn a_large_icon_has_its_lighter_copy_down_and_right_a_small_one_none() {
         let ctx = crate::testing::in_theme(theme);
         with_icons(&ctx);
         let small = Rect::from_min_size(pos2(10.0, 10.0), Vec2::splat(crate::look::ICON_SIZE));
+        let accent = theme.palette().accent_ink;
         let shapes = painted(&ctx, small);
         assert_eq!(shapes.len(), 1, "{shapes:?}");
-        assert_eq!(shapes[0], (small, Color32::RED));
+        assert_eq!(shapes[0], (small, accent));
         let large = Rect::from_min_size(pos2(10.0, 10.0), Vec2::splat(40.0));
         let shapes = painted(&ctx, large);
         assert_eq!(shapes.len(), 2, "{shapes:?}");
         let (depth, ink) = shapes[0];
-        assert_eq!(ink, icon_depth(Color32::RED));
+        assert_eq!(ink, icon_depth(accent));
         assert_eq!(depth, large.translate(Vec2::splat(2.0)));
-        assert_eq!(shapes[1], (large, Color32::RED));
+        assert_eq!(shapes[1], (large, accent));
     }
 }
 
@@ -159,8 +160,8 @@ fn nothing_is_painted_before_the_icon_loads() {
 fn an_image_is_hidden_from_screen_readers_unless_labelled() {
     let harness = egui_kittest::Harness::new_ui(|ui| {
         crate::look::install(ui.ctx());
-        ui.add(image(Icon::Folder, crate::look::ICON_LARGE, Color32::WHITE));
-        ui.add(image(Icon::Lock, crate::look::ICON_SIZE, Color32::WHITE).label("Pro"));
+        ui.add(image(Icon::Folder, crate::look::ICON_LARGE, crate::look::Ink::Text));
+        ui.add(image(Icon::Lock, crate::look::ICON_SIZE, crate::look::Ink::Text).label("Pro"));
     });
     let images: Vec<_> = harness.query_all_by_role(Role::Image).collect();
     assert_eq!(images.len(), 1);

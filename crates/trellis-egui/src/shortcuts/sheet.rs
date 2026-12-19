@@ -8,7 +8,7 @@ use egui::{RichText, Ui};
 use super::{Group, Words, keys_text};
 use crate::controls::{secondary_button, tag_frame};
 use crate::dialog::{Dialog, DialogKind};
-use crate::look::{CODE_SIZE, Palette, SPACE_M, SPACE_S, SPACE_XL, SPACE_XS};
+use crate::look::{CODE_SIZE, Fill, Palette, SPACE_M, SPACE_S, SPACE_XL, SPACE_XS};
 use crate::text::note;
 
 /// The shortcut sheet is open.
@@ -39,7 +39,7 @@ pub fn keycaps(ui: &mut Ui, keys: &str) {
                 if part > 0 {
                     ui.label(RichText::new("+").color(palette.text_muted));
                 }
-                tag_frame(palette.muted)
+                tag_frame(ui, Fill::Muted)
                     .stroke(palette.line(palette.border_strong))
                     .show(ui, |ui| ui.label(RichText::new(key).monospace().size(CODE_SIZE).color(palette.text)));
             }
