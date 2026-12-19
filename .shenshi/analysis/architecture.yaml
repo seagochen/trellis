@@ -20,7 +20,7 @@ components:
   label: trellis-egui
   paths:
   - crates/trellis-egui
-  summary: L1 界面：共用的 egui 部件与桌面应用框架。公开模块：canvas、controls、conventions、data、dialog、empty、feedback、fonts、history、host_key、icons、layout、live、look、nav、pager、shell、shortcuts、testing、text、texture、window。其中 live 是实时画面（任意线程放入 RGBA 帧的最新帧槽位，或 wgpu feature 下由程序自己的 wgpu 设备渲染进的目标纹理，经 egui-wgpu 注册为 egui 纹理；2D 复用 canvas，3D 把输入交给程序；不含解码/拉流）；texture 是 RGBA 校验与整帧/局部纹理上传；icons 是所有程序共用的唯一一套图标（24 网格线稿 SVG、名称白名单、着色与深度副本）；shell 是程序外壳（标题栏布局、窗口尺寸补偿、菜单栏、命令中心、工作台骨架、分栏、欢迎页、偏好窗口）；fonts 把系统字体装进 egui；window 是自绘边框时的窗口边缘与对话框背后的指针；host_key 是主机密钥对话框；conventions 是源码约定检查；testing 是测试辅助，在 feature testing 后面公开（chart、annotate、markdown 只在 dev-dependencies 开启）。模块列表由 crates/trellis/tests/layers.rs 与 src/lib.rs 对照检查。外部依赖只有 egui 与 unicode-segmentation（按字素缩写名字），可选 egui-wgpu（feature wgpu，仅 live::gpu），测试另用 egui_kittest 驱动菜单与行。
+  summary: L1 界面：共用的 egui 部件与桌面应用框架。公开模块：canvas、controls、conventions、data、dialog、empty、feedback、fonts、history、host_key、icons、layout、live、look、nav、pager、random、shell、shortcuts、testing、text、texture、window。其中 live 是实时画面（任意线程放入 RGBA 帧的最新帧槽位，或 wgpu feature 下由程序自己的 wgpu 设备渲染进的目标纹理，经 egui-wgpu 注册为 egui 纹理；2D 复用 canvas，3D 把输入交给程序；不含解码/拉流）；texture 是 RGBA 校验与整帧/局部纹理上传；icons 是所有程序共用的唯一一套图标（24 网格线稿 SVG、名称白名单、着色与深度副本）；shell 是程序外壳（标题栏布局、窗口尺寸补偿、菜单栏、命令中心、工作台骨架、分栏、欢迎页、偏好窗口）；fonts 把系统字体装进 egui；window 是自绘边框时的窗口边缘与对话框背后的指针；host_key 是主机密钥对话框；conventions 是源码约定检查；random 是固定种子的 SplitMix64（各平台各版本序列相同；chart 的 bootstrap 重采样与各 crate 测试的操作序列共用这一份）；testing 是测试辅助，在 feature testing 后面公开（chart、annotate、markdown 只在 dev-dependencies 开启）。模块列表由 crates/trellis/tests/layers.rs 与 src/lib.rs 对照检查。外部依赖只有 egui 与 unicode-segmentation（按字素缩写名字），可选 egui-wgpu（feature wgpu，仅 live::gpu），测试另用 egui_kittest 驱动菜单与行。
 - id: markdown
   label: trellis-markdown
   paths:
@@ -35,7 +35,7 @@ components:
   label: trellis-chart
   paths:
   - crates/trellis-chart
-  summary: L2 界面内容：统计图表。列式数据 Frame（数值列 NaN 缺失、分类列保序）；统计纯函数（numpy auto 分箱、Scott 带宽高斯 KDE、ECDF、均值与固定种子 bootstrap 置信区间/sd、Tukey 箱线、小提琴、最小二乘与 t 置信带，自带 SplitMix64 与 t 分位数，无数值库依赖）；nice numbers 刻度、数字格式、分类轴；十一种图（scatter、line、hist、kde、ecdf、bar、count、box、violin、heatmap、reg）的构建器、hue/size/style 语义（超过 8 类归并为 Other）、egui Painter 自绘、悬停提示、滚轮缩放与拖动平移、图例开关、复用 data::table 的表格视图与 AccessKit 摘要；状态存 egui memory。图表配色、点形、线型与尺寸只取 look（trellis-egui 的 look::chart），文字取 trellis-egui 的词表。
+  summary: L2 界面内容：统计图表。列式数据 Frame（数值列 NaN 缺失、分类列保序）；统计纯函数（numpy auto 分箱、Scott 带宽高斯 KDE、ECDF、均值与固定种子 bootstrap 置信区间/sd、Tukey 箱线、小提琴、最小二乘与 t 置信带，自带 t 分位数，bootstrap 用 trellis-egui 的 random::SplitMix64，无数值库依赖）；nice numbers 刻度、数字格式、分类轴；十一种图（scatter、line、hist、kde、ecdf、bar、count、box、violin、heatmap、reg）的构建器、hue/size/style 语义（超过 8 类归并为 Other）、egui Painter 自绘、悬停提示、滚轮缩放与拖动平移、图例开关、复用 data::table 的表格视图与 AccessKit 摘要；状态存 egui memory。图表配色、点形、线型与尺寸只取 look（trellis-egui 的 look::chart），文字取 trellis-egui 的词表。
 - id: annotate
   label: trellis-annotate
   paths:

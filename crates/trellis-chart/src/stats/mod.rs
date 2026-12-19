@@ -14,13 +14,11 @@ pub mod estimate;
 pub mod hist;
 pub mod kde;
 pub mod regression;
-mod rng;
 mod special;
 pub mod violin;
 
 use std::fmt;
 
-pub use rng::SplitMix64;
 pub use special::student_t_quantile;
 
 /// Why a statistic could not be computed.

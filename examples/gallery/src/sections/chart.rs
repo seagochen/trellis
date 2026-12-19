@@ -9,9 +9,9 @@
 mod numeric;
 
 use egui::Ui;
-use trellis::chart::stats::SplitMix64;
 use trellis::chart::stats::estimate::ErrorBar;
 use trellis::chart::{self, Categorical, Column, Frame, Value};
+use trellis::egui::random::SplitMix64;
 
 use super::{caption, group};
 

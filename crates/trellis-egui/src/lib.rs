@@ -26,6 +26,8 @@
 //!   the table that changes them and the sheet that lists them;
 //! - [`history`]: bounded undo and redo;
 //! - [`empty`], [`pager`]: empty views and paging;
+//! - [`random`]: a seeded random number generator, the same numbers on every platform: what a
+//!   chart resamples with and tests draw operation sequences from;
 //! - [`fonts`]: the system's fonts (`trellis-fonts`) installed in an egui context, each
 //!   CJK font on the Latin font's baseline;
 //! - [`window`]: the window's edges for a program that draws its frame, and the pointer
@@ -68,6 +70,7 @@ pub mod live;
 pub mod look;
 pub mod nav;
 pub mod pager;
+pub mod random;
 pub mod shell;
 pub mod shortcuts;
 #[cfg(any(test, feature = "testing"))]

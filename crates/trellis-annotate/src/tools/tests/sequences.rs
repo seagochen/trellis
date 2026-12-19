@@ -3,7 +3,8 @@
 //! handed over names the shape it began on, keeps its kind, and stays whole.
 
 use trellis_egui::history::History;
-use trellis_egui::testing::SplitMix64;
+use trellis_egui::random::SplitMix64;
+use trellis_egui::testing::unit;
 
 use super::*;
 
@@ -148,8 +149,8 @@ fn point(rng: &mut SplitMix64, shapes: &[Geometry], last: &mut Pos2) -> Pos2 {
             let sum = shape.iter().fold(Vec2::ZERO, |sum, point| sum + point.to_vec2());
             view().to_screen((sum / shape.len() as f32).to_pos2())
         }
-        2 => *last + vec2(rng.unit() * 40.0 - 20.0, rng.unit() * 40.0 - 20.0),
-        _ => at(rng.unit() * 240.0 - 20.0, rng.unit() * 140.0 - 20.0),
+        2 => *last + vec2(unit(rng) * 40.0 - 20.0, unit(rng) * 40.0 - 20.0),
+        _ => at(unit(rng) * 240.0 - 20.0, unit(rng) * 140.0 - 20.0),
     };
     *last
 }
@@ -173,7 +174,7 @@ fn step(rng: &mut SplitMix64, shapes: &[Geometry], last: &mut Pos2) -> Step {
 
 /// The shapes a sequence starts with: a few of every kind, inside the content.
 fn start(rng: &mut SplitMix64) -> Vec<Geometry> {
-    let mut corner = || pos2(rng.unit() * 160.0, rng.unit() * 70.0);
+    let mut corner = || pos2(unit(rng) * 160.0, unit(rng) * 70.0);
     let shapes = [
         Geometry::Rect(Rect::from_min_size(corner(), vec2(30.0, 20.0))),
         Geometry::Rotated { rect: Rect::from_min_size(corner() + vec2(5.0, 5.0), vec2(30.0, 16.0)), angle: 30.0 },
