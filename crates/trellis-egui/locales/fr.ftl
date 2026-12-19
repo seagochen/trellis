@@ -102,6 +102,9 @@ trellis-chart-follow-resume = Revenir au direct
 trellis-chart-range = Plage d’affichage
 trellis-chart-range-value = { $low } à { $high }
 trellis-chart-range-hint = Faites glisser un bord pour déplacer une extrémité, la bande entre les deux pour déplacer les deux ; double-cliquez pour réinitialiser. Touches : Gauche et Droite déplacent la plage, avec Maj elles la resserrent et l’élargissent, avec Ctrl par grands pas ; Origine réinitialise.
+trellis-chart-range-tip =
+    { $value }
+    { trellis-chart-range-hint }
 trellis-chart-range-empty = Aucune valeur à afficher
 trellis-chart-summary = { $kind }, séries : { $series }. { $x } { $y }
 trellis-chart-axis-range = { $axis } de { $low } à { $high }.

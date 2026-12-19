@@ -102,6 +102,9 @@ trellis-chart-follow-resume = Volver al directo
 trellis-chart-range = Rango de visualización
 trellis-chart-range-value = { $low } a { $high }
 trellis-chart-range-hint = Arrastra un borde para mover un extremo, la franja entre ellos para mover ambos; doble clic para restablecer. Teclas: Izquierda y Derecha mueven el rango, con Mayús lo estrechan y ensanchan, con Ctrl en pasos mayores; Inicio restablece.
+trellis-chart-range-tip =
+    { $value }
+    { trellis-chart-range-hint }
 trellis-chart-range-empty = No hay valores que mostrar
 trellis-chart-summary = { $kind }, series: { $series }. { $x } { $y }
 trellis-chart-axis-range = { $axis } de { $low } a { $high }.

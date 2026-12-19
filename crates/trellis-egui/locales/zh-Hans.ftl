@@ -102,6 +102,9 @@ trellis-chart-follow-resume = 回到实时
 trellis-chart-range = 显示范围
 trellis-chart-range-value = { $low } 至 { $high }
 trellis-chart-range-hint = 拖动边缘移动一端，拖动中间同时移动两端；双击复位。键盘：左右方向键移动范围，按住 Shift 收窄或放宽，按住 Ctrl 步长加大；Home 复位。
+trellis-chart-range-tip =
+    { $value }
+    { trellis-chart-range-hint }
 trellis-chart-range-empty = 没有可显示的数值
 trellis-chart-summary = { $kind }，系列数：{ $series }。{ $x }{ $y }
 trellis-chart-axis-range = { $axis } 从 { $low } 到 { $high }。

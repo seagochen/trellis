@@ -180,6 +180,50 @@ fn overlay_bar_and_caption_bar_paint_backdrop_at_the_foot() {
     assert!(fills(&output.shapes).iter().any(|(rect, fill)| *rect == bar && *fill == OVERLAY_BACKDROP));
 }
 
+/// The start of `galley`'s text that it shows, before the `…` when it was cut short; a row
+/// has a glyph a character, the overflow character last.
+fn shown_start(galley: &egui::Galley) -> String {
+    let text = galley.job.text.as_str();
+    let shown = if galley.elided {
+        let glyphs: usize = galley.rows.iter().map(|row| row.glyphs.len()).sum();
+        text.chars().take(glyphs.saturating_sub(1)).collect()
+    } else {
+        text.to_owned()
+    };
+    shown.strip_suffix('…').unwrap_or(&shown).to_owned()
+}
+
+/// However narrow the picture, overlay text cut short ends between graphemes: a letter keeps
+/// its combining mark, an emoji sequence is shown whole or not at all.
+#[test]
+fn overlay_text_cut_short_ends_between_graphemes() {
+    use unicode_segmentation::UnicodeSegmentation;
+    let ctx = themed(false);
+    for text in ["cafe\u{301} cre\u{300}me bru\u{302}le\u{301}e", "go 👩\u{200d}👩\u{200d}👧 and 👍🏽 back"] {
+        for width in (20..240).step_by(3) {
+            let picture = Rect::from_min_size(Pos2::new(10.0, 10.0), Vec2::new(width as f32, 120.0));
+            let output = frame_ctx(&ctx, Vec::new(), |ui| {
+                overlay_bar(ui.painter(), picture, text);
+                overlay_badge(ui, picture, OverlayCorner::TopLeft, text, Tone::Info);
+            });
+            let galleys: Vec<_> = crate::testing::shapes(&output.shapes)
+                .into_iter()
+                .filter_map(|shape| match shape {
+                    Shape::Text(shape) => Some(shape.galley.clone()),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(galleys.len(), 2, "{text:?} at {width}: a bar and a badge");
+            for galley in galleys {
+                let kept = shown_start(&galley);
+                assert!(text.starts_with(&kept), "{text:?} at {width}: {kept:?}");
+                let whole = kept.len() == text.len() || text.grapheme_indices(true).any(|(at, _)| at == kept.len());
+                assert!(whole, "{text:?} at {width}: cut inside a grapheme ({kept:?})");
+            }
+        }
+    }
+}
+
 #[test]
 fn action_bar_pill_handles_clicks_and_theme_fills() {
     let ctx = themed(true);

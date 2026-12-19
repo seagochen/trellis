@@ -200,14 +200,10 @@ pub fn overlay_caption_bar(painter: &Painter, shown: Rect, caption: &str, size: 
     Some(band)
 }
 
-/// Single-line text laid out at [`OVERLAY_SIZE`] and truncated with an ellipsis at `max_width`.
+/// Single-line text at [`OVERLAY_SIZE`], cut short with an ellipsis at `max_width` by
+/// [`crate::text::elided_galley`].
 fn single_line_galley(painter: &Painter, text: &str, max_width: f32, ink: Color32) -> Arc<Galley> {
-    let mut job = egui::text::LayoutJob::single_section(
-        text.to_string(),
-        egui::TextFormat::simple(FontId::proportional(OVERLAY_SIZE), ink),
-    );
-    job.wrap = egui::text::TextWrapping::truncate_at_width(max_width.max(1.0));
-    painter.layout_job(job)
+    crate::text::elided_galley(painter, text, max_width.max(1.0), FontId::proportional(OVERLAY_SIZE), ink)
 }
 
 /// Maximum rows of `size`-point caption text over a picture `height` tall: at least one.

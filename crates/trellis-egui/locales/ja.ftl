@@ -102,6 +102,9 @@ trellis-chart-follow-resume = ライブに戻る
 trellis-chart-range = 表示範囲
 trellis-chart-range-value = { $low } ～ { $high }
 trellis-chart-range-hint = 端をドラッグすると片側、間の帯をドラッグすると両側を動かします。ダブルクリックでリセット。キー：左右キーで範囲を移動、Shift と併用で狭める・広げる、Ctrl と併用で大きく動かす。Home でリセット。
+trellis-chart-range-tip =
+    { $value }
+    { trellis-chart-range-hint }
 trellis-chart-range-empty = 表示する値がありません
 trellis-chart-summary = { $kind }、系列数：{ $series }。{ $x }{ $y }
 trellis-chart-axis-range = { $axis } は { $low } から { $high }。

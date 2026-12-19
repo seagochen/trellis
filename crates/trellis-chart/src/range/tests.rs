@@ -434,3 +434,10 @@ fn a_range_not_finite_is_no_change_until_moved() {
         assert!(low.is_finite() && high.is_finite() && low <= high, "{given:?}: {low}..{high}");
     }
 }
+
+/// The hover tip is one translated message: the value under the pointer, then the hint.
+#[test]
+fn the_tip_is_the_value_then_the_hint() {
+    let tip = crate::words::word_with("trellis-chart-range-tip", &[("value", "2.5")]);
+    assert_eq!(tip, format!("2.5\n{}", crate::words::word("trellis-chart-range-hint")));
+}

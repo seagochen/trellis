@@ -198,8 +198,8 @@ impl<'a> RangePicker<'a> {
         describe(ui, &response, &name, Some(picked));
         let response = match response.hover_pos().filter(|_| held.is_none()) {
             Some(pointer) => {
-                let tip = format!("{}\n{}", number(geometry.axis.value(pointer.x)), word("trellis-chart-range-hint"));
-                response.on_hover_text(tip)
+                let value = number(geometry.axis.value(pointer.x));
+                response.on_hover_text(word_with("trellis-chart-range-tip", &[("value", &value)]))
             }
             None => response,
         };

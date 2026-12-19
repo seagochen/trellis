@@ -104,6 +104,9 @@ trellis-chart-follow-resume = Back to live
 trellis-chart-range = Display range
 trellis-chart-range-value = { $low } to { $high }
 trellis-chart-range-hint = Drag an edge to move one end, the band between them to move both; double-click to reset. Keys: Left and Right move the range, with Shift they narrow and widen it, with Ctrl in larger steps; Home resets.
+trellis-chart-range-tip =
+    { $value }
+    { trellis-chart-range-hint }
 trellis-chart-range-empty = No values to show
 trellis-chart-summary = { $kind }, series: { $series }. { $x } { $y }
 trellis-chart-axis-range = { $axis } from { $low } to { $high }.
