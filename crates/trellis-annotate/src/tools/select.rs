@@ -12,6 +12,9 @@
 //! the program's shape at that index changed or gone (an undo, a redo, an edit the program
 //! made), the drag is given up ([`Edit::Cancelled`]) and nothing is handed over. The selection
 //! and the picked vertex are held within the shapes and the selected shape's vertices.
+//!
+//! The tool compares the shape kind and its stored coordinates and angle in order. Two NaNs
+//! in the same field count as unchanged, as do positive and negative zero.
 
 use egui::{Pos2, Vec2};
 use trellis_egui::canvas::View;
@@ -57,7 +60,34 @@ impl Target {
 
     /// Whether `shapes` still hold it, unchanged, at its index.
     fn holds(&self, shapes: &[Geometry]) -> bool {
-        shapes.get(self.index) == Some(&self.was)
+        shapes.get(self.index).is_some_and(|shape| same_geometry(shape, &self.was))
+    }
+}
+
+/// Compare snapshots without invoking emath's debug assertions on NaN positions.
+fn same_geometry(a: &Geometry, b: &Geometry) -> bool {
+    fn same(x: f32, y: f32) -> bool {
+        x == y || (x.is_nan() && y.is_nan())
+    }
+    fn point(a: Pos2, b: Pos2) -> bool {
+        same(a.x, b.x) && same(a.y, b.y)
+    }
+    fn bounds(a: &egui::Rect, b: &egui::Rect) -> bool {
+        point(a.min, b.min) && point(a.max, b.max)
+    }
+    fn vertices(a: &[Pos2], b: &[Pos2]) -> bool {
+        a.len() == b.len() && a.iter().zip(b).all(|(&p, &q)| point(p, q))
+    }
+
+    match (a, b) {
+        (Geometry::Rect(a), Geometry::Rect(b)) => bounds(a, b),
+        (Geometry::Rotated { rect: a, angle: x }, Geometry::Rotated { rect: b, angle: y }) => {
+            bounds(a, b) && same(*x, *y)
+        }
+        (Geometry::Quad(a), Geometry::Quad(b)) => vertices(a, b),
+        (Geometry::Polygon(a), Geometry::Polygon(b)) => vertices(a, b),
+        (Geometry::Point(a), Geometry::Point(b)) => point(*a, *b),
+        _ => false,
     }
 }
 
@@ -301,7 +331,7 @@ impl SelectTool {
 /// A drag of `target` ended, having made `now` from `base`.
 fn dropped(target: Target, base: Geometry, now: Geometry) -> Edit<ShapeEdit> {
     // A vertex inserted on an edge is a change even if it was not moved.
-    let changed = target.was != now || base != now;
+    let changed = !same_geometry(&target.was, &now) || !same_geometry(&base, &now);
     if changed { Edit::Done(ShapeEdit { index: target.index, geometry: now }) } else { Edit::Nothing }
 }
 

@@ -382,3 +382,36 @@ fn a_picked_vertex_is_held_within_the_selected_shape() {
     assert_eq!(tool.event(&view(), &shapes, &Event::Key(Key::Delete)), Edit::Nothing);
     assert_eq!((tool.selected(), tool.picked_vertex()), (Some(0), None));
 }
+
+#[test]
+fn a_nan_corner_does_not_cancel_a_press_on_the_opposite_turn_handle() {
+    let mut tool = SelectTool::default();
+    tool.select(Some(0));
+    tool.set_handles(Handles::Turn);
+    let mut view = view();
+    view.origin = Pos2::ZERO;
+    let mut shapes = [Geometry::Rect(Rect { min: Pos2::ZERO, max: pos2(f32::NAN, 20.0) })];
+    tool.event(&view, &shapes, &press(Pos2::ZERO));
+    assert!(matches!(tool.event(&view, &shapes, &release(Pos2::ZERO)), Edit::Nothing));
+    assert_eq!(tool.selected(), Some(0));
+
+    tool.event(&view, &shapes, &press(Pos2::ZERO));
+    assert!(matches!(tool.event(&view, &shapes, &moved(pos2(20.0, 10.0))), Edit::Started));
+    shapes[0] = Geometry::Rect(Rect { min: Pos2::ZERO, max: pos2(f32::NAN, 21.0) });
+    assert!(matches!(tool.event(&view, &shapes, &release(pos2(20.0, 10.0))), Edit::Cancelled));
+}
+
+#[test]
+fn dragging_a_vertex_keeps_an_unchanged_nan_in_another_vertex() {
+    let mut tool = SelectTool::default();
+    let shapes = |first| [Geometry::Polygon(vec![first, pos2(20.0, 20.0), pos2(30.0, 10.0)])];
+    tool.event(&view(), &shapes(pos2(f32::NAN, 0.0)), &press(at(20.0, 20.0)));
+    let shapes = shapes(pos2(-f32::NAN, -0.0));
+    assert!(matches!(tool.event(&view(), &shapes, &moved(at(40.0, 20.0))), Edit::Started));
+    let result = tool.event(&view(), &shapes, &release(at(40.0, 20.0)));
+    let Edit::Done(ShapeEdit { index: 0, geometry: Geometry::Polygon(points) }) = result else {
+        panic!("expected a vertex edit")
+    };
+    assert!(points[0].x.is_nan());
+    assert_eq!(points[1], pos2(40.0, 20.0));
+}
