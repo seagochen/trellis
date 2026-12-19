@@ -79,15 +79,15 @@ fn same_geometry(a: &Geometry, b: &Geometry) -> bool {
         a.len() == b.len() && a.iter().zip(b).all(|(&p, &q)| point(p, q))
     }
 
-    match (a, b) {
-        (Geometry::Rect(a), Geometry::Rect(b)) => bounds(a, b),
-        (Geometry::Rotated { rect: a, angle: x }, Geometry::Rotated { rect: b, angle: y }) => {
-            bounds(a, b) && same(*x, *y)
+    // Matched on `a` alone so that a new kind of shape must be given its comparison here.
+    match a {
+        Geometry::Rect(a) => matches!(b, Geometry::Rect(b) if bounds(a, b)),
+        Geometry::Rotated { rect: a, angle: x } => {
+            matches!(b, Geometry::Rotated { rect: b, angle: y } if bounds(a, b) && same(*x, *y))
         }
-        (Geometry::Quad(a), Geometry::Quad(b)) => vertices(a, b),
-        (Geometry::Polygon(a), Geometry::Polygon(b)) => vertices(a, b),
-        (Geometry::Point(a), Geometry::Point(b)) => point(*a, *b),
-        _ => false,
+        Geometry::Quad(a) => matches!(b, Geometry::Quad(b) if vertices(a, b)),
+        Geometry::Polygon(a) => matches!(b, Geometry::Polygon(b) if vertices(a, b)),
+        Geometry::Point(a) => matches!(b, Geometry::Point(b) if point(*a, *b)),
     }
 }
 
