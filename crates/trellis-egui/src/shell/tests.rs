@@ -160,6 +160,71 @@ fn the_command_centre_is_sized_from_the_look_and_clicks() {
     }
 }
 
+/// A command centre whose click opens a quick pick over `pages`, as a program has it: in
+/// `ctx`, one frame per event of `events`; the page taken, if one was.
+struct CommandCentre {
+    pick: RefCell<Option<crate::data::QuickPick>>,
+    taken: Cell<Option<&'static str>>,
+    at: Cell<Rect>,
+}
+
+impl CommandCentre {
+    /// The pages the quick pick lists.
+    const PAGES: [&'static str; 3] = ["Look", "Data", "Annotate"];
+
+    fn new() -> Self {
+        Self { pick: RefCell::new(None), taken: Cell::new(None), at: Cell::new(Rect::NOTHING) }
+    }
+
+    /// A frame: the box, and the quick pick while open.
+    fn draw(&self, ui: &mut Ui) {
+        use crate::data::{QuickAnswer, QuickPick, QuickPopup, fuzzy_score, pick_rows};
+        let response = command_centre(ui, icon(), "project", 300.0);
+        self.at.set(response.rect);
+        if response.clicked() {
+            *self.pick.borrow_mut() = Some(QuickPick::with(""));
+        }
+        let mut open = self.pick.borrow_mut();
+        let Some(pick) = open.as_mut() else { return };
+        let shown: Vec<&'static str> =
+            Self::PAGES.into_iter().filter(|page| fuzzy_score(page, &pick.text).is_some()).collect();
+        let popup = QuickPopup { id: egui::Id::new("pages"), area: screen(), hint: "Go to a page" };
+        let answer = pick.show(ui, popup, shown.len(), |ui, selected, moved| {
+            pick_rows(ui, &shown, selected, moved, "No page", |ui, page, lit| {
+                Some(crate::nav::quick_row(ui, None, page, "", "", lit))
+            })
+        });
+        match answer {
+            QuickAnswer::Open => {}
+            QuickAnswer::Closed => *open = None,
+            QuickAnswer::Chosen(at) => {
+                self.taken.set(shown.get(at).copied());
+                *open = None;
+            }
+        }
+    }
+}
+
+/// Opened by a click on the command centre, the quick pick's field has the keyboard in
+/// every theme: what is typed filters the pages, and Enter takes the page filtered to, not
+/// the first of all.
+#[test]
+fn the_command_centre_s_quick_pick_takes_what_is_typed() {
+    for theme in crate::look::Theme::ALL {
+        let ctx = crate::testing::in_theme(theme);
+        let centre = CommandCentre::new();
+        let draw = |ui: &mut Ui| centre.draw(ui);
+        frame_ctx(&ctx, Vec::new(), draw);
+        frames(&ctx, click(centre.at.get().center()), draw);
+        assert!(centre.pick.borrow().is_some(), "{}: open", theme.name());
+        frames(&ctx, vec![Event::Text("anno".to_owned())], draw);
+        let typed = centre.pick.borrow().as_ref().map(|pick| pick.text.clone());
+        assert_eq!(typed.as_deref(), Some("anno"), "{}: the field takes the typing", theme.name());
+        frames(&ctx, vec![key(Key::Enter)], draw);
+        assert_eq!(centre.taken.get(), Some("Annotate"), "{}: Enter takes the page filtered to", theme.name());
+    }
+}
+
 /// `actual` is `expected` give or take what a panel's separator line takes (two points under
 /// high contrast).
 fn near(actual: f32, expected: f32) {
