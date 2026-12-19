@@ -583,3 +583,95 @@ fn display_maths_wider_than_the_column_stays_within_it() {
         }
     }
 }
+
+/// Every byte of text held in `blocks`: what drawing them lays out.
+fn text_bytes(blocks: &[Block]) -> usize {
+    fn inline(pieces: &[Inline]) -> usize {
+        pieces
+            .iter()
+            .map(|piece| match piece {
+                Inline::Text(text, _) | Inline::Code(text, _) | Inline::Html(text) => text.len(),
+                Inline::Link { text, url, .. } => text.len() + url.len(),
+                Inline::Math { source, .. } => source.len(),
+                Inline::LineBreak => 0,
+            })
+            .sum()
+    }
+    blocks
+        .iter()
+        .map(|block| match block {
+            Block::Heading { inline: pieces, .. } | Block::Paragraph(pieces) => inline(pieces),
+            Block::Code { language, code, .. } => language.len() + code.len(),
+            Block::Quote(inner) => text_bytes(inner),
+            Block::List { items, .. } => items.iter().map(|item| text_bytes(&item.blocks)).sum(),
+            Block::Table { header, rows, .. } => {
+                std::iter::once(header).chain(rows).flatten().map(|cell| inline(cell)).sum()
+            }
+            Block::Rule | Block::Omitted { .. } => 0,
+        })
+        .sum()
+}
+
+/// Sources twice [`DOCUMENT_LIMIT`] long, each shaped as a document a model or a file might
+/// send: a list nested ever deeper (past the nesting limit, shown as written), a code block,
+/// paragraphs.
+fn past_the_document_limit() -> Vec<String> {
+    let lines = |line: &dyn Fn(usize) -> String| {
+        let mut source = String::new();
+        let mut at = 0;
+        while source.len() < 2 * DOCUMENT_LIMIT {
+            source.push_str(&line(at));
+            at += 1;
+        }
+        source
+    };
+    vec![
+        lines(&|depth| format!("{}- x\n", "  ".repeat(depth))),
+        format!("```\n{}```\n", lines(&|at| format!("let line_{at} = {at};\n"))),
+        lines(&|at| format!("Paragraph {at}, *some* words and `code`.\n\n")),
+    ]
+}
+
+/// However long the source, what is read of it, and so what drawing it lays out (egui keeps
+/// some 170 bytes a byte of text laid out), is at most [`DOCUMENT_LIMIT`] bytes of text; the
+/// rest, cut after a line, is said to be left.
+#[test]
+fn a_document_is_read_up_to_the_limit() {
+    for source in past_the_document_limit() {
+        let blocks = parse(&source);
+        let read = text_bytes(&blocks);
+        assert!(read <= DOCUMENT_LIMIT, "{read} bytes of text read from {} bytes", source.len());
+        let Some(Block::Omitted { bytes }) = blocks.last() else { panic!("no note of what is left") };
+        let head = source.len() - bytes;
+        assert!(head <= DOCUMENT_LIMIT && source[..head].ends_with('\n'), "cut at {head}");
+        assert_eq!(blocks.iter().filter(|block| matches!(block, Block::Omitted { .. })).count(), 1);
+    }
+}
+
+/// A source at the limit is read whole; one with no line break past it is cut on a character.
+#[test]
+fn the_limit_cuts_after_a_line_or_on_a_character() {
+    let whole = format!("{}\n", "x".repeat(DOCUMENT_LIMIT - 1));
+    assert!(!parse(&whole).iter().any(|block| matches!(block, Block::Omitted { .. })));
+    let unbroken = "é".repeat(DOCUMENT_LIMIT);
+    let Some(Block::Omitted { bytes }) = parse(&unbroken).last().cloned() else { panic!("no note") };
+    assert_eq!(bytes, unbroken.len() - DOCUMENT_LIMIT, "two-byte characters, cut at the limit");
+    let odd = format!("a{unbroken}");
+    let Some(Block::Omitted { bytes }) = parse(&odd).last().cloned() else { panic!("no note") };
+    assert_eq!(bytes, odd.len() - (DOCUMENT_LIMIT - 1), "a character not split");
+}
+
+/// What is left of a long document is said in a note, in every language.
+#[test]
+fn what_is_left_is_said() {
+    let blocks = [Block::Paragraph(vec![Inline::Text("read".into(), Style::default())]), Block::Omitted { bytes: 9 }];
+    let ctx = themed(false);
+    let output = frame_ctx(&ctx, Vec::new(), |ui| {
+        let mut host = Recorder::default();
+        render::show(ui, &blocks, &mut render::Context::new(&mut host, egui::Id::new("doc"), false));
+    });
+    let found = text_boxes(&output.shapes);
+    let note = trellis_egui::words().text("trellis-markdown-too-long");
+    assert!(!note.starts_with("trellis-"), "{note}");
+    assert!(box_of(&found, &note).top() > box_of(&found, "read").bottom(), "{found:?}");
+}

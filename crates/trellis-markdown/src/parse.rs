@@ -2,14 +2,16 @@
 //! and `$…$` / `$$…$$` maths): the tree [`crate::Markdown`] draws. One function a kind of
 //! block or event, so each stays small (a single `parse` would have a complexity near 70).
 //!
-//! The tree is bounded where it is read: quotes and lists nest at most [`NESTING_LIMIT`] deep,
-//! so neither drawing the tree nor dropping it recurses deeper than that, whatever the source.
+//! The tree is bounded where it is read: at most [`DOCUMENT_LIMIT`] bytes of the source are
+//! read, so the text it holds (and drawing it lays out) is no more, whatever the source's
+//! length; quotes and lists nest at most [`NESTING_LIMIT`] deep, so neither drawing the tree
+//! nor dropping it recurses deeper than that, whatever the source.
 
 use std::ops::Range;
 
 use pulldown_cmark::{Alignment, CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 
-use crate::NESTING_LIMIT;
+use crate::{DOCUMENT_LIMIT, NESTING_LIMIT};
 
 /// The extensions read: tables, strikethrough, task lists and maths.
 const OPTIONS: Options = Options::ENABLE_TABLES
@@ -101,6 +103,12 @@ pub enum Block {
     },
     /// A thematic break.
     Rule,
+    /// The end of a document longer than [`DOCUMENT_LIMIT`], not read: always the last
+    /// block.
+    Omitted {
+        /// How many bytes of the source were left unread.
+        bytes: usize,
+    },
 }
 
 /// One item of a list.
@@ -129,10 +137,13 @@ enum Container {
 
 /// `source` read into blocks.
 ///
-/// Quotes and lists nest at most [`NESTING_LIMIT`] deep: a quote or a list that would nest
-/// deeper is read as its source, as written, in a code block without a language, in the
-/// quote or list item around it.
+/// At most [`DOCUMENT_LIMIT`] bytes are read, up to the end of the last line within them (or
+/// within a character of the limit, when it has no line break): a longer source ends in
+/// [`Block::Omitted`] with how many bytes were left. Quotes and lists nest at most
+/// [`NESTING_LIMIT`] deep: a quote or a list that would nest deeper is read as its source, as
+/// written, in a code block without a language, in the quote or list item around it.
 pub fn parse(source: &str) -> Vec<Block> {
+    let (source, omitted) = within_limit(source);
     let mut reader = Reader {
         source,
         stack: vec![Container::Root(Vec::new())],
@@ -143,10 +154,25 @@ pub fn parse(source: &str) -> Vec<Block> {
     for (event, range) in Parser::new_ext(source, OPTIONS).into_offset_iter() {
         reader.event(event, range);
     }
-    match reader.stack.into_iter().next() {
+    let mut blocks = match reader.stack.into_iter().next() {
         Some(Container::Root(blocks)) => blocks,
         _ => Vec::new(),
+    };
+    if omitted > 0 {
+        blocks.push(Block::Omitted { bytes: omitted });
     }
+    blocks
+}
+
+/// The part of `source` read, at most [`DOCUMENT_LIMIT`] bytes ending with a line, and how
+/// many bytes are left.
+fn within_limit(source: &str) -> (&str, usize) {
+    if source.len() <= DOCUMENT_LIMIT {
+        return (source, 0);
+    }
+    let (head, _) = source.split_at(source.floor_char_boundary(DOCUMENT_LIMIT));
+    let head = head.rfind('\n').map_or(head, |end| head.split_at(end + 1).0);
+    (head, source.len() - head.len())
 }
 
 /// A heading's level as a number, 1 to 6.

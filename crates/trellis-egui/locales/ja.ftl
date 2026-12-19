@@ -62,6 +62,7 @@ trellis-shortcut-change = このキーを変更
 trellis-shortcut-reset = 既定に戻す
 trellis-markdown-diagram-unsupported = 描画できるのは flowchart だけです。図のソース：
 trellis-markdown-diagram-too-large = フローチャートが大きすぎるため描画しません。図のソース：
+trellis-markdown-too-long = ドキュメントが長すぎるため、残りは表示しません。
 
 trellis-chart-scatter = 散布図
 trellis-chart-line = 折れ線グラフ

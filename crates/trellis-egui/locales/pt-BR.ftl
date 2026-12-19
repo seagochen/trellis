@@ -62,6 +62,7 @@ trellis-shortcut-change = Alterar esta tecla
 trellis-shortcut-reset = Restaurar
 trellis-markdown-diagram-unsupported = Só fluxogramas são desenhados; o texto do diagrama:
 trellis-markdown-diagram-too-large = Fluxograma grande demais para ser desenhado; o texto do diagrama:
+trellis-markdown-too-long = Documento longo demais; o restante não é exibido.
 
 trellis-chart-scatter = Gráfico de dispersão
 trellis-chart-line = Gráfico de linhas
