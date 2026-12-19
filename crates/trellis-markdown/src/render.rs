@@ -74,6 +74,7 @@ fn block_ui(ui: &mut Ui, block: &Block, cx: &mut Context<'_>) {
         Block::Rule => {
             ui.separator();
         }
+        Block::Omitted { .. } => note_ui(ui, "trellis-markdown-too-long"),
     }
 }
 
@@ -144,9 +145,14 @@ fn diagram_ui(ui: &mut Ui, source: &str, closed: bool, id: egui::Id, cx: &mut Co
         Err(mermaid::Undrawn::Unsupported) => "trellis-markdown-diagram-unsupported",
         Err(mermaid::Undrawn::TooLarge) => "trellis-markdown-diagram-too-large",
     };
+    note_ui(ui, key);
+    false
+}
+
+/// A note of the document's own, small and muted: the translation of `key`.
+fn note_ui(ui: &mut Ui, key: &str) {
     let note = trellis_egui::words().text(key);
     ui.label(RichText::new(note).small().color(Palette::of(ui).text_muted));
-    false
 }
 
 /// The frame of a code block or a diagram: a surface with a border.

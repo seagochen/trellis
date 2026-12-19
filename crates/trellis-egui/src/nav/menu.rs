@@ -142,6 +142,10 @@ fn menu_row(ui: &mut Ui, text: &str, trailing: f32, ink: Color32, enabled: bool,
     let width = (MENU_TEXT_INSET + galley.size().x + trailing + MENU_TRAILING_INSET).max(room);
     let sense = if enabled { Sense::click() } else { Sense::hover() };
     let (rect, response) = ui.allocate_exact_size(egui::vec2(width, ROW_HEIGHT), sense);
+    // Only an actionable row in this popup can claim keyboard entry.
+    if enabled && response.enabled() && ui.data_mut(|data| data.remove_temp::<bool>(entry_key(ui))).is_some() {
+        response.request_focus();
+    }
     if enabled && (open || response.hovered() || response.has_focus()) {
         ui.painter().rect_filled(rect, RADIUS, palette.accent_soft);
     }
@@ -169,10 +173,17 @@ pub fn submenu_item<R>(ui: &mut Ui, text: &str, enabled: bool, content: impl FnO
     if !enabled {
         return None;
     }
-    enter_by_key(ui, &response, submenu, open);
+    let entering = enter_by_key(ui, &response, submenu, open);
     let mut leave = false;
     let shown = SubMenu::new().show(ui, &response, |ui| {
+        let key = entry_key(ui);
+        if entering {
+            ui.data_mut(|data| data.insert_temp(key, true));
+        }
         let inner = content(ui);
+        if entering {
+            ui.data_mut(|data| data.remove::<bool>(key));
+        }
         leave = leaves_by_key(ui);
         inner
     });
@@ -184,22 +195,26 @@ pub fn submenu_item<R>(ui: &mut Ui, text: &str, enabled: bool, content: impl FnO
     shown.map(|shown| shown.inner)
 }
 
-/// → on the focused `response` of a closed `submenu` opens it now and, the next frame, once
-/// it is laid out beside the entry, moves the focus right onto its first entry. egui keeps a
-/// submenu open only once it has been shown, so it is marked shown as it opens.
-fn enter_by_key(ui: &Ui, response: &Response, submenu: Id, open: bool) {
+fn entry_key(ui: &Ui) -> Id {
+    ui.layer_id().id.with("trellis-first-menu-row")
+}
+
+/// The opening frame may only measure the popup. Hand focus to its first enabled
+/// row on the next frame, when the rows are interactive.
+fn enter_by_key(ui: &Ui, response: &Response, submenu: Id, open: bool) -> bool {
     let entering = submenu.with("trellis-entering");
-    let was_entering = ui.data_mut(|data| data.remove_temp::<bool>(entering)).is_some();
-    if open && was_entering {
-        ui.memory_mut(|memory| memory.move_focus(FocusDirection::Right));
-    } else if !open && response.has_focus() && ui.input(|input| input.key_pressed(Key::ArrowRight)) {
+    let pending = ui.data_mut(|data| data.remove_temp::<bool>(entering)).is_some();
+    if response.has_focus() && ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::ArrowRight)) {
+        ui.memory_mut(|memory| memory.move_focus(FocusDirection::None));
+        if open {
+            return true;
+        }
         MenuState::mark_shown(ui.ctx(), submenu);
         MenuState::from_ui(ui, |state, _| state.open_item = Some(submenu));
-        // Not yet laid out, the submenu's entries are not where the arrow would look.
-        ui.memory_mut(|memory| memory.move_focus(FocusDirection::None));
         ui.data_mut(|data| data.insert_temp(entering, true));
         ui.ctx().request_repaint();
     }
+    open && pending
 }
 
 /// Whether a key pressed now closes the submenu drawn in `ui` (the deepest open one, drawn

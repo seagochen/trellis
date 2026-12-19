@@ -263,23 +263,44 @@ struct MenuChoices {
 /// A "File" button whose menu holds an item with keys, a danger item and a submenu item,
 /// as a program's File menu; the submenu offers two folders and is `enabled` or not.
 fn menu_harness(enabled: bool) -> egui_kittest::Harness<'static, MenuChoices> {
+    menu_layout(enabled, false, Layout::Full)
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Layout {
+    Minimal,
+    Full,
+    DisabledFirst,
+}
+
+fn menu_layout(enabled: bool, bar: bool, layout: Layout) -> egui_kittest::Harness<'static, MenuChoices> {
     let mut harness = egui_kittest::Harness::builder().with_size(egui::vec2(600.0, 300.0)).build_ui_state(
         move |ui, choices: &mut MenuChoices| {
-            let file = crate::controls::secondary_button(ui, "File");
-            menu_popup(&file).show(|ui| {
+            let items = |ui: &mut egui::Ui| {
                 ui.set_min_width(220.0);
                 choices.preferences |= MenuItem::new("Preferences").keys("Ctrl+,").show(ui).clicked();
-                menu_separator(ui);
-                choices.removed |= danger_menu_item(ui, "Remove").clicked();
-                menu_heading(ui, "Recent");
+                if matches!(layout, Layout::Full) {
+                    menu_separator(ui);
+                    choices.removed |= danger_menu_item(ui, "Remove").clicked();
+                    menu_heading(ui, "Recent");
+                }
                 submenu_item(ui, "Open recent", enabled, |ui| {
+                    if matches!(layout, Layout::DisabledFirst) {
+                        MenuItem::new("Unavailable").enabled(false).show(ui);
+                    }
                     for folder in ["folder-a", "folder-b"] {
                         if menu_item(ui, folder).clicked() {
                             choices.recent = Some(folder);
                         }
                     }
                 });
-            });
+            };
+            if bar {
+                crate::shell::menu(ui, "File", items);
+            } else {
+                let file = crate::controls::secondary_button(ui, "File");
+                menu_popup(&file).show(items);
+            }
         },
         MenuChoices::default(),
     );
@@ -486,14 +507,22 @@ fn press(harness: &mut egui_kittest::Harness<'_, MenuChoices>, key: Key) {
 /// ↓ moves down it, ← and Esc go back to the item with the menu still open, Enter chooses.
 #[test]
 fn a_submenu_is_entered_left_and_chosen_from_by_keys() {
+    for bar in [false, true] {
+        for layout in [Layout::Minimal, Layout::Full, Layout::DisabledFirst] {
+            check_keyboard_menu(bar, layout);
+        }
+    }
+}
+
+fn check_keyboard_menu(bar: bool, layout: Layout) {
     let rows = ["Preferences", "Remove", "Open recent", "folder-a", "folder-b"];
-    let mut harness = menu_harness(true);
+    let mut harness = menu_layout(true, bar, layout);
     open_file_menu(&mut harness);
     harness.remove_cursor();
     harness.get_by_label("Open recent").focus();
     harness.run();
     press(&mut harness, Key::ArrowRight);
-    assert_eq!(focused(&harness, &rows), ["folder-a"], "→ opens the submenu and enters it");
+    assert_eq!(focused(&harness, &rows), ["folder-a"], "bar={bar} {layout:?} → opens the submenu and enters it");
     press(&mut harness, Key::ArrowDown);
     assert_eq!(focused(&harness, &rows), ["folder-b"]);
     for back in [Key::ArrowLeft, Key::Escape] {
@@ -508,6 +537,24 @@ fn a_submenu_is_entered_left_and_chosen_from_by_keys() {
     press(&mut harness, Key::Enter);
     assert_eq!(harness.state().recent, Some("folder-b"));
     assert!(harness.query_by_label("Preferences").is_none(), "a choice closes the whole menu");
+}
+
+/// → on a submenu's item whose submenu the pointer already opened moves into it, in either
+/// kind of menu.
+#[test]
+fn a_submenu_opened_by_hover_is_entered_by_keys() {
+    let rows = ["Preferences", "Open recent", "folder-a", "folder-b"];
+    for bar in [false, true] {
+        let mut harness = menu_layout(true, bar, Layout::Minimal);
+        open_file_menu(&mut harness);
+        harness.get_by_label("Open recent").hover();
+        harness.run();
+        assert!(harness.query_by_label("folder-a").is_some(), "bar={bar}: hover opens the submenu");
+        harness.get_by_label("Open recent").focus();
+        harness.run();
+        press(&mut harness, Key::ArrowRight);
+        assert_eq!(focused(&harness, &rows), ["folder-a"], "bar={bar}: → enters the open submenu");
+    }
 }
 
 /// A menu is as wide as its items need (and its own minimum), not as wide as egui's default

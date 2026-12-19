@@ -192,7 +192,7 @@ pub fn focus_rings(theme: Theme, mut add: impl FnMut(&mut egui::Ui) -> egui::Res
 mod tests {
     use super::*;
     use crate::controls::{self, ButtonVariant};
-    use crate::{layout, nav, shell::welcome};
+    use crate::{layout, nav, shell, shell::welcome};
 
     /// A focusable part drawn for the test: its response.
     type Part = fn(&mut egui::Ui) -> egui::Response;
@@ -249,6 +249,26 @@ mod tests {
         ("menu_item", |ui| nav::menu_item(ui, "Open")),
         ("welcome::link", |ui| welcome::link(ui, icon(), "New file", "", true)),
         ("welcome::recent", |ui| welcome::recent(ui, "trellis", "~/p")),
+        ("icon_action_lit", |ui| controls::icon_action_lit(ui, icon(), "Wrap", true)),
+        ("tool_button", |ui| controls::tool_button(ui, true, icon(), "Cut")),
+        ("tree_row", |ui| {
+            let row = nav::TreeRow {
+                depth: 0,
+                twistie: Some(false),
+                icon: icon(),
+                tint: crate::look::LIGHT.text,
+                text: "src",
+                tone: None,
+                detail: None,
+                hint: None,
+                selected: false,
+                focused: false,
+            };
+            nav::tree_row(ui, &row)
+        }),
+        ("activity_text_item", |ui| nav::activity_text_item(ui, "Ab", "Words", false)),
+        ("menu_bar_item", |ui| shell::menu_bar_item(ui, "File")),
+        ("command_centre", |ui| shell::command_centre(ui, icon(), "project", 300.0)),
     ];
 
     #[test]
@@ -263,5 +283,102 @@ mod tests {
             }
         }
         assert!(wrong.is_empty(), "not one ring: {wrong:?}");
+    }
+
+    /// Who has the keyboard after a frame of [`focus_trace`]'s scene.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    enum Holder {
+        /// The button before the part.
+        Opener,
+        /// The part under test.
+        Part,
+        /// The button after the part.
+        After,
+        /// Something else (a part's popup).
+        Other,
+        /// Nothing.
+        Nobody,
+    }
+
+    /// What `part` and the keyboard do in `ctx` over a fixed run of frames, one entry a frame:
+    /// who has the keyboard, and whether the part was clicked. The scene is a button, the
+    /// part, a button; the run gives the part the keyboard from outside, moves it with Tab and
+    /// Shift+Tab, clicks the first button (whose click hands the part the keyboard with
+    /// `request_focus`, as a command centre hands its field), types and presses Enter, clicks
+    /// the part and then empty space.
+    fn focus_trace(ctx: &egui::Context, part: Part) -> Vec<(Holder, bool)> {
+        let ids = std::cell::Cell::new([egui::Id::NULL; 3]);
+        let opener_at = std::cell::Cell::new(Pos2::ZERO);
+        let part_at = std::cell::Cell::new(Pos2::ZERO);
+        let clicked = std::cell::Cell::new(false);
+        let scene = |ui: &mut egui::Ui| {
+            let opener = controls::secondary_button(ui, "Open");
+            let response = part(ui);
+            if opener.clicked() {
+                response.request_focus();
+            }
+            let after = controls::secondary_button(ui, "After");
+            ids.set([opener.id, response.id, after.id]);
+            opener_at.set(opener.rect.center());
+            part_at.set(response.rect.center());
+            clicked.set(response.clicked());
+        };
+        let mut trace = Vec::new();
+        let mut run = |events: Vec<Event>| {
+            frame_ctx(ctx, events, scene);
+            let [opener, part, after] = ids.get();
+            let holder = match ctx.memory(|memory| memory.focused()) {
+                None => Holder::Nobody,
+                Some(id) if id == opener => Holder::Opener,
+                Some(id) if id == part => Holder::Part,
+                Some(id) if id == after => Holder::After,
+                Some(_) => Holder::Other,
+            };
+            trace.push((holder, clicked.get()));
+        };
+        run(Vec::new());
+        let part_id = ids.get()[1];
+        ctx.memory_mut(|memory| memory.request_focus(part_id));
+        run(Vec::new());
+        run(Vec::new());
+        let shift_tab =
+            Event::Key { key: Key::Tab, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::SHIFT };
+        for event in [key(Key::Tab), key(Key::Tab), key(Key::Tab), shift_tab] {
+            run(vec![event]);
+        }
+        for event in click(opener_at.get()) {
+            run(vec![event]);
+        }
+        run(Vec::new());
+        run(vec![Event::Text("a".to_owned())]);
+        run(vec![key(Key::Enter)]);
+        for event in click(part_at.get()) {
+            run(vec![event]);
+        }
+        for event in click(Pos2::new(990.0, 690.0)) {
+            run(vec![event]);
+        }
+        run(Vec::new());
+        trace
+    }
+
+    /// The look only paints the ring: with it installed, every focusable part in every theme
+    /// takes, keeps, passes on and loses the keyboard exactly as without it, whether the
+    /// keyboard moves by Tab, by a click, or by `request_focus` in the frame of a click.
+    #[test]
+    fn the_look_leaves_where_the_keyboard_goes_alone() {
+        let mut wrong = Vec::new();
+        for theme in Theme::ALL {
+            for (name, part) in PARTS {
+                let bare = egui::Context::default();
+                bare.set_theme(if theme.dark { egui::Theme::Dark } else { egui::Theme::Light });
+                let expected = focus_trace(&bare, *part);
+                let actual = focus_trace(&in_theme(theme), *part);
+                if actual != expected {
+                    wrong.push(format!("{name} in {}: {actual:?}, without the look {expected:?}", theme.name()));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "the look moved the keyboard: {wrong:#?}");
     }
 }

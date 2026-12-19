@@ -23,9 +23,11 @@ pub use trellis_winframe::SystemLook;
 
 pub mod annotate;
 pub mod chart;
+mod focus;
 mod theme;
 pub use annotate::AnnotateColours;
 pub use chart::{ChartColours, MarkerShape};
+pub use focus::{focus_ring_for, paint_focus_ring};
 pub use theme::Theme;
 
 /// What a window's grounds are made of.
@@ -1086,76 +1088,7 @@ pub fn install_look(ctx: &egui::Context, look: Look) {
     for (theme, dark) in [(egui::Theme::Light, false), (egui::Theme::Dark, true)] {
         ctx.style_mut_of(theme, |style| apply(style, &look.palette(dark)));
     }
-    ctx.add_plugin(FocusRing);
-}
-
-/// Say where `response`'s keyboard focus ring goes: round `rect` (a row's inset, a button's
-/// outside, a legend entry's room), clipped as `ui` clips. The one way a focusable part of
-/// Trellis (or of a program) places its ring. Nothing is painted here: at the end of each
-/// pass the look rings whatever has the keyboard once ([`paint_focus_ring`]), round the rect
-/// said here, or round the part's own rect when it said none (egui's own widgets, a part
-/// that needs no other). So every focusable part has exactly one ring in every theme, and
-/// egui's own borders for a focused or pressed widget are never the ring.
-pub fn focus_ring_for(ui: &Ui, response: &egui::Response, rect: egui::Rect) {
-    if response.has_focus() {
-        let at = RingAt { id: response.id, rect, clip: ui.clip_rect() };
-        ui.ctx().data_mut(|data| data.insert_temp(ring_at_id(), at));
-    }
-}
-
-/// Where the part with the keyboard asked for its ring this pass ([`focus_ring_for`]).
-#[derive(Clone, Copy, Debug)]
-struct RingAt {
-    id: egui::Id,
-    rect: egui::Rect,
-    clip: egui::Rect,
-}
-
-/// Where a context keeps this pass's [`RingAt`].
-fn ring_at_id() -> egui::Id {
-    egui::Id::new("trellis-focus-ring-at")
-}
-
-/// Rings whatever has the keyboard at the end of every pass, in every look: where the part
-/// said ([`focus_ring_for`]), else round its rect. Added once by [`install_look`].
-struct FocusRing;
-
-impl egui::Plugin for FocusRing {
-    fn debug_name(&self) -> &'static str {
-        "trellis-focus-ring"
-    }
-
-    fn on_end_pass(&mut self, ui: &mut Ui) {
-        let ctx = ui.ctx().clone();
-        let asked = ctx.data_mut(|data| {
-            let asked = data.get_temp::<RingAt>(ring_at_id());
-            data.remove::<RingAt>(ring_at_id());
-            asked
-        });
-        let Some(response) = ctx.memory(|memory| memory.focused()).and_then(|id| ctx.read_response(id)) else {
-            return;
-        };
-        let (rect, clip) = match asked {
-            Some(at) if at.id == response.id => (at.rect, at.clip),
-            _ => (response.rect, response.interact_rect),
-        };
-        if rect.is_positive() {
-            let painter = ctx.layer_painter(response.layer_id).with_clip_rect(clip);
-            paint_focus_ring(&painter, rect, &Palette::of_ctx(&ctx));
-        }
-    }
-}
-
-/// Paint the keyboard focus ring inside `rect`: [`Palette::focus_ring`], and under high
-/// contrast a line in the page's colour inside it, so the ring shows on a fill of any colour
-/// (the text's colour alone fades on the accent). This only draws the ring (a swatch of it, the
-/// look's end-of-pass ring); a focusable part calls [`focus_ring_for`] to place its ring.
-pub fn paint_focus_ring(painter: &egui::Painter, rect: egui::Rect, palette: &Palette) {
-    painter.rect_stroke(rect, RADIUS, palette.focus_ring(), egui::StrokeKind::Inside);
-    if palette.is_high_contrast() {
-        let inner = Stroke::new(LINE_WIDTH, opaque(palette.page));
-        painter.rect_stroke(rect.shrink(palette.focus_width()), RADIUS, inner, egui::StrokeKind::Inside);
-    }
+    ctx.add_plugin(focus::FocusRing::default());
 }
 
 /// Set `style` from `palette`: the type scale, spacing, and every widget state's colours.

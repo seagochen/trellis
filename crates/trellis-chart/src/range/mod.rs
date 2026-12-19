@@ -18,7 +18,10 @@
 //!   than move the focus as they would elsewhere); Tab moves on.
 //!
 //! Values as far apart as the finite numbers go (`-f64::MAX` to `f64::MAX`, whose width
-//! overflows) still give a finite range at every drag and key.
+//! overflows) still give a finite range at every drag and key. A range the program gives with
+//! an end that is not finite is taken inside the axis where it is read (an end not a number at
+//! the axis' end on its side, an infinite one at the end it points past); the program's range
+//! is left as given, and no change said, until the pointer or a key acts on it.
 //!
 //! The axis is the histogram's least to greatest value (a single value is given a unit around
 //! it), kept still while a drag lasts. For AccessKit the picker is a slider named
@@ -51,7 +54,7 @@ use trellis_egui::look::chart::{
 };
 use trellis_egui::look::{self, LABEL_SIZE, Palette, RADIUS_SMALL, SPACE_XS};
 
-use self::drag::{Grab, Held, axis_of, dragged, grab_at, share_of_span, widened};
+use self::drag::{Grab, Held, axis_of, dragged, finite_within, grab_at, share_of_span, widened};
 use crate::colormap::{Colormap, Shading};
 use crate::paint::gradient;
 use crate::scale::ValueHistogram;
@@ -79,8 +82,8 @@ pub struct RangePicker<'a> {
 pub struct RangeResponse {
     /// The picker's response (focus, hover, its rectangle).
     pub response: Response,
-    /// Whether the range is different from what it was at the start of the frame: while a
-    /// drag lasts, every frame it moves.
+    /// Whether the pointer or a key changed the range this frame: while a drag lasts, every
+    /// frame it moves; a range given with an end not finite, the first time either acts on it.
     pub changed: bool,
     /// Whether a change is finished: a drag let go, a key pressed, a reset. A program that
     /// shades a large picture again may wait for this instead of following every
@@ -130,7 +133,8 @@ impl<'a> RangePicker<'a> {
 
     /// Draw the picker across `ui`'s width with `range`, which it changes as the pointer or the
     /// keys move it; a drag in progress is kept under `id_salt` (unique among the pickers of
-    /// `ui`). With no value in the histogram it says so and changes nothing.
+    /// `ui`). With no value in the histogram it says so and changes nothing. An end of `range`
+    /// that is not finite is drawn inside the axis and left as given until the pointer or a key acts.
     pub fn show(self, ui: &mut Ui, id_salt: impl egui::AsIdSalt, range: &mut (f64, f64)) -> RangeResponse {
         let id = ui.make_persistent_id(id_salt);
         let palette = Palette::of(ui);
@@ -140,7 +144,6 @@ impl<'a> RangePicker<'a> {
         let (rect, _) =
             ui.allocate_exact_size(vec2(ui.available_width().max(CHART_RANGE_MIN_WIDTH), height), Sense::hover());
         let response = ui.interact(rect, id, Sense::click_and_drag());
-        let before = *range;
         let name = self.label.clone().unwrap_or_else(|| word("trellis-chart-range"));
         if self.histogram.is_empty() {
             ui.painter().text(
@@ -162,17 +165,24 @@ impl<'a> RangePicker<'a> {
         if response.clicked() || response.drag_started() {
             response.request_focus();
         }
-        pointer(ui, &response, &geometry, range, &mut held, reset, &mut done);
+        // Normalised where it is read; written back only when the pointer or a key acts.
+        let mut picked = finite_within(*range, axis);
+        pointer(ui, &response, &geometry, &mut picked, &mut held, reset, &mut done);
         if response.has_focus() && held.is_none() {
-            keys(ui, &response, axis, range, reset, &mut done);
+            keys(ui, &response, axis, &mut picked, reset, &mut done);
         }
+        let given = *range;
+        if done.committed || held.is_some() {
+            *range = picked;
+        }
+        let changed = !same_range(given, *range);
         ui.data_mut(|data| match held {
             Some(held) => {
                 data.insert_temp(id, held);
             }
             None => data.remove::<Held>(id),
         });
-        let edges = geometry.edges(*range);
+        let edges = geometry.edges(picked);
         let active = match held {
             Some(held) => Some(held.grab),
             None => response.hover_pos().map(|pointer| grab_at(pointer.x, edges, CHART_RANGE_GRAB)),
@@ -183,9 +193,9 @@ impl<'a> RangePicker<'a> {
         let painter = ui.painter_at(rect);
         let ramp = Ramp { colormap: self.colormap, reverse: self.reverse_colormap };
         paint(&painter, &geometry, self.histogram, (edges, active), ramp, &palette);
-        paint_numbers(&painter, rect, *range, font, &palette);
+        paint_numbers(&painter, rect, picked, font, &palette);
         look::focus_ring_for(ui, &response, rect);
-        describe(ui, &response, &name, Some(*range));
+        describe(ui, &response, &name, Some(picked));
         let response = match response.hover_pos().filter(|_| held.is_none()) {
             Some(pointer) => {
                 let tip = format!("{}\n{}", number(geometry.axis.value(pointer.x)), word("trellis-chart-range-hint"));
@@ -193,8 +203,14 @@ impl<'a> RangePicker<'a> {
             }
             None => response,
         };
-        RangeResponse { response, changed: *range != before, committed: done.committed, reset: done.reset }
+        RangeResponse { response, changed, committed: done.committed, reset: done.reset }
     }
+}
+
+/// Whether two ranges are the same, two ends not a number the same.
+fn same_range(a: (f64, f64), b: (f64, f64)) -> bool {
+    let same = |x: f64, y: f64| x == y || (x.is_nan() && y.is_nan());
+    same(a.0, b.0) && same(a.1, b.1)
 }
 
 /// What a frame's input finished.

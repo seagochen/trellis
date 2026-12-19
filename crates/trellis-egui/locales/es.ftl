@@ -62,6 +62,7 @@ trellis-shortcut-change = Cambiar esta tecla
 trellis-shortcut-reset = Restablecer
 trellis-markdown-diagram-unsupported = Solo se dibujan diagramas de flujo; el texto del diagrama:
 trellis-markdown-diagram-too-large = Diagrama de flujo demasiado grande para dibujarse; el texto del diagrama:
+trellis-markdown-too-long = Documento demasiado largo; el resto no se muestra.
 
 trellis-chart-scatter = Gráfico de dispersión
 trellis-chart-line = Gráfico de líneas
