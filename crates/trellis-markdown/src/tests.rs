@@ -404,9 +404,13 @@ fn every_nesting_is_drawn_on_a_small_stack() {
     assert!(child.status.success(), "{:?}: {}", child.status, String::from_utf8_lossy(&child.stderr));
 }
 
-/// A flowchart of 20 000 or 100 000 linked nodes and a formula of 20 000 nested roots are each
-/// drawn within a second, a generous budget for one frame of a debug build (they took from
-/// 1.7 s to 56 s); and while they stay the same, a document holding one is drawn again within it.
+/// A flowchart of 20 000 or 100 000 linked nodes and the heaviest formulas the limits let through
+/// (as long as [`math::SOURCE_LIMIT`], every piece nested to [`NESTING_LIMIT`]) are each drawn
+/// within a second, a generous budget for one frame of a debug build (before the limits, such
+/// input took from 1.7 s to 56 s); and while they stay the same, a document holding one is drawn
+/// again within it. A formula past the limits is shown as written
+/// (`nesting_or_length_past_the_limit_is_kept_as_written`): drawing it is laying out that much
+/// text, which this budget does not measure.
 #[test]
 fn a_huge_flowchart_or_formula_is_drawn_within_a_frame_s_budget() {
     let budget = std::time::Duration::from_secs(1);
@@ -414,7 +418,14 @@ fn a_huge_flowchart_or_formula_is_drawn_within_a_frame_s_budget() {
         let links: String = (0..nodes).map(|node| format!("N{node} --> N{}\n", node + 1)).collect();
         format!("flowchart TD\n{links}")
     });
-    let roots = format!("{}x", r"\sqrt ".repeat(20_000));
+    let filled = |piece: String| {
+        let piece = format!("{piece} + ");
+        piece.repeat(math::SOURCE_LIMIT / piece.len())
+    };
+    let formulas = [
+        filled(format!("{}x", r"\sqrt ".repeat(NESTING_LIMIT))),
+        filled(format!("{}x{}", "x^{".repeat(NESTING_LIMIT), "}".repeat(NESTING_LIMIT))),
+    ];
     let ctx = themed(false);
     let timed = |draw: &mut dyn FnMut(&mut Ui)| {
         let started = std::time::Instant::now();
@@ -425,11 +436,14 @@ fn a_huge_flowchart_or_formula_is_drawn_within_a_frame_s_budget() {
         let took = timed(&mut |ui| assert!(mermaid::show(ui, chain).is_none(), "too large to draw"));
         assert!(took < budget, "{took:?} for a flowchart of {} bytes", chain.len());
     }
-    let took = timed(&mut |ui| {
-        math::show(ui, &roots, BODY_SIZE);
-    });
-    assert!(took < budget, "{took:?} for the roots");
-    for source in [format!("```mermaid\n{}```\n", chains[0]), format!("$${roots}$$")] {
+    for formula in &formulas {
+        assert!(formula.len() <= math::SOURCE_LIMIT);
+        let took = timed(&mut |ui| {
+            math::show(ui, formula, BODY_SIZE);
+        });
+        assert!(took < budget, "{took:?} for a formula of {} bytes", formula.len());
+    }
+    for source in [format!("```mermaid\n{}```\n", chains[0]), format!("$${}$$", formulas[0])] {
         let mut draw = |ui: &mut Ui| Markdown::new(&source).show(ui, &mut Recorder::default());
         timed(&mut draw);
         let took = timed(&mut draw);
