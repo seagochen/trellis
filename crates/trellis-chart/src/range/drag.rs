@@ -131,6 +131,17 @@ pub(super) fn widened(start: (f64, f64), by: f64, domain: (f64, f64)) -> (f64, f
     (low, low + gap)
 }
 
+/// `range` with an end that is not finite taken inside `axis`: one not a number at the axis'
+/// end on its side, an infinite one at the end it points past; finite ends as they are.
+pub(super) fn finite_within((low, high): (f64, f64), axis: (f64, f64)) -> (f64, f64) {
+    let end = |value: f64, side: f64| match value {
+        value if value.is_finite() => value,
+        value if value.is_nan() => side,
+        value => value.max(axis.0).min(axis.1),
+    };
+    (end(low, axis.0), end(high, axis.1))
+}
+
 /// The axis drawn and the values a range is kept inside: the data's least to greatest, one
 /// value given a unit around it ([`SINGLE_VALUE_MARGIN`] of it when that is more), kept inside
 /// the finite numbers. Not widened to take in a range past the data: that would shrink the
@@ -173,6 +184,23 @@ mod tests {
             }
             let (low, high) = widened((value, value), 0.0, axis);
             assert!(high > low, "{value}: widened {low}..{high}");
+        }
+    }
+
+    /// Every end not finite is taken inside the axis, on its own side when not a number, at the
+    /// end it points past when infinite; finite ends stay, even outside the axis.
+    #[test]
+    fn ends_not_finite_are_taken_inside_the_axis() {
+        let (nan, inf) = (f64::NAN, f64::INFINITY);
+        for (given, wanted) in [
+            ((nan, 851_541.0), (0.0, 851_541.0)),
+            ((5.0, nan), (5.0, 4095.0)),
+            ((nan, nan), TWELVE_BIT),
+            ((-inf, inf), TWELVE_BIT),
+            ((inf, -inf), (4095.0, 0.0)),
+            ((-10.0, 5000.0), (-10.0, 5000.0)),
+        ] {
+            assert_eq!(finite_within(given, TWELVE_BIT), wanted, "{given:?}");
         }
     }
 

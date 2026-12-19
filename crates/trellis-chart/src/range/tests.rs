@@ -387,3 +387,50 @@ fn a_span_past_the_largest_f64_keeps_a_finite_range() {
         }
     }
 }
+
+/// A range the program gives with an end not a number or infinite is taken inside the values
+/// where the picker is shown: no frame says it changed (focus come and gone by Tab included)
+/// and the program's range is left as given, until a key acts on it: the range is then finite,
+/// and that frame alone says it changed.
+#[test]
+fn a_range_not_finite_is_no_change_until_moved() {
+    let histogram = ValueHistogram::of(&values());
+    for given in [(f64::NAN, 851_541.0), (f64::NAN, f64::NAN), (f64::NEG_INFINITY, f64::INFINITY), (5.0, f64::NAN)] {
+        let mut harness =
+            Harness::builder().with_size(Vec2::new(420.0, 240.0)).with_step_dt(1.0 / 60.0).build_ui_state(
+                |ui, (range, changed): &mut ((f64, f64), usize)| {
+                    let _ = trellis_egui::controls::secondary_button(ui, "Before");
+                    *changed += usize::from(RangePicker::new(&histogram).show(ui, "range", range).changed);
+                },
+                (given, 0),
+            );
+        harness.run_steps(3);
+        for _ in 0..2 {
+            harness.event(Event::Key {
+                key: egui::Key::Tab,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: Modifiers::NONE,
+            });
+            harness.run_steps(2);
+        }
+        let (range, changed) = *harness.state();
+        assert_eq!(changed, 0, "{given:?}: said changed with no input");
+        assert_eq!(range.0.to_bits(), given.0.to_bits(), "{given:?}: the low end rewritten");
+        assert_eq!(range.1.to_bits(), given.1.to_bits(), "{given:?}: the high end rewritten");
+        harness.get_by_label("Display range").focus();
+        harness.run_steps(2);
+        harness.event(Event::Key {
+            key: egui::Key::ArrowRight,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        });
+        harness.run_steps(2);
+        let ((low, high), changed) = *harness.state();
+        assert_eq!(changed, 1, "{given:?}: a key is one change");
+        assert!(low.is_finite() && high.is_finite() && low <= high, "{given:?}: {low}..{high}");
+    }
+}
