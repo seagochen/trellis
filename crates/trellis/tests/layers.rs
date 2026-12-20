@@ -23,25 +23,69 @@ fn name(pkg: &Value) -> &str {
     pkg["name"].as_str().unwrap_or_default()
 }
 
+/// Whether winframe's sources, `(path from its `src`, text)`, allow unsafe code only where
+/// its ffi module is declared: the lint is named once in all of them (an `allow`, `expect`
+/// or `warn`, outer or inner, anywhere would compile under the crate's `deny`), on the item
+/// `mod ffi {` of `lib.rs`. What is wrong otherwise.
+fn unsafe_only_in_ffi(sources: &[(String, String)]) -> Result<(), String> {
+    let named: Vec<&str> =
+        sources.iter().flat_map(|(path, text)| text.matches("unsafe_code").map(move |_| path.as_str())).collect();
+    if named != ["lib.rs"] {
+        return Err(format!("unsafe_code is named in {named:?}, not once in lib.rs"));
+    }
+    let lib = sources.iter().find(|(path, _)| path == "lib.rs").map_or("", |(_, text)| text.as_str());
+    let item = lib
+        .split_once("#[allow(unsafe_code, reason = ")
+        .and_then(|(_, allowed)| allowed.split_once(")]\n"))
+        .map_or("", |(_, item)| item);
+    if item.starts_with("mod ffi {") { Ok(()) } else { Err("lib.rs allows unsafe code, but not on `mod ffi {`".into()) }
+}
+
 #[test]
 fn only_winframe_s_ffi_module_allows_unsafe_code() {
     for pkg in packages().expect("cargo metadata describes the workspace") {
         let name = name(&pkg);
-        let manifest = fs::read_to_string(pkg["manifest_path"].as_str().expect("a package has its manifest path"))
-            .expect("the manifest is readable")
-            .replace("\r\n", "\n");
+        let manifest_path = Path::new(pkg["manifest_path"].as_str().expect("a package has its manifest path"));
+        let manifest = fs::read_to_string(manifest_path).expect("the manifest is readable").replace("\r\n", "\n");
         if name == "trellis-winframe" {
             assert!(manifest.contains("[lints.rust]\nunsafe_code = \"deny\""));
-            let source = include_str!("../../trellis-winframe/src/lib.rs").replace("\r\n", "\n");
-            assert_eq!(source.matches("allow(unsafe_code").count(), 1);
-            let (_, allowed) =
-                source.split_once("#[allow(unsafe_code, reason = ").expect("winframe allows unsafe code once");
-            let (_, item) = allowed.split_once(")]\n").expect("the allow attribute ends its line");
-            assert!(item.starts_with("mod ffi {"), "only the ffi module");
+            let src = manifest_path.parent().expect("a manifest is in its crate's folder").join("src");
+            let sources: Vec<(String, String)> = rust_files(&src)
+                .expect("winframe's sources are readable")
+                .into_iter()
+                .map(|file| {
+                    let path = file.strip_prefix(&src).unwrap_or(&file).to_string_lossy().replace('\\', "/");
+                    let text = fs::read_to_string(&file).expect("a source file is readable").replace("\r\n", "\n");
+                    (path, text)
+                })
+                .collect();
+            assert!(sources.len() > 1, "winframe's sources were not found under {}", src.display());
+            assert_eq!(unsafe_only_in_ffi(&sources), Ok(()));
         } else {
             assert!(manifest.contains("[lints]\nworkspace = true"), "{name}");
         }
     }
+}
+
+#[test]
+fn the_unsafe_check_finds_an_allowance_outside_the_ffi_module() {
+    let lib = "//! Docs.\n#[allow(unsafe_code, reason = \"the calls\")]\nmod ffi {\n}\n".to_string();
+    let file = |path: &str, text: &str| (path.to_string(), text.to_string());
+    assert_eq!(unsafe_only_in_ffi(&[file("lib.rs", &lib), file("hit.rs", "fn f() {}\n")]), Ok(()));
+    for (path, text) in [
+        ("hit.rs", "#[allow(unsafe_code)]\nfn f() {}\n"),
+        ("hit.rs", "#[expect(unsafe_code)]\nfn f() {}\n"),
+        ("material.rs", "#![allow(unsafe_code)]\n"),
+        ("deep/inner.rs", "#[cfg_attr(windows, allow(unsafe_code))]\nfn f() {}\n"),
+        ("lib.rs", "#[allow(unsafe_code, reason = \"more\")]\nmod more {\n}\n"),
+    ] {
+        let lib = if path == "lib.rs" { lib.clone() + text } else { lib.clone() };
+        let others = if path == "lib.rs" { Vec::new() } else { vec![file(path, text)] };
+        let sources: Vec<(String, String)> = std::iter::once(file("lib.rs", &lib)).chain(others).collect();
+        assert!(unsafe_only_in_ffi(&sources).is_err(), "{path}: {text}");
+    }
+    let elsewhere = "#[allow(unsafe_code, reason = \"the calls\")]\nmod hit {\n}\n";
+    assert!(unsafe_only_in_ffi(&[file("lib.rs", elsewhere)]).is_err());
 }
 
 /// The crates package `name` may depend on in production; none for a crate not in the table.
@@ -152,22 +196,66 @@ fn the_entry_crate_turns_each_module_on_by_its_namesake_feature() {
     }
 }
 
-#[test]
-fn test_helpers_are_turned_on_only_for_tests() {
-    for pkg in packages().expect("cargo metadata describes the workspace") {
-        let name = name(&pkg);
-        for dep in pkg["dependencies"].as_array().expect("a package lists its dependencies") {
-            let target = dep["name"].as_str().expect("a dependency has its name");
-            if dep["features"]
-                .as_array()
-                .expect("a dependency lists its features")
-                .iter()
-                .any(|feature| feature == "testing" || feature == "egui-testing")
-            {
-                assert_eq!(dep["kind"], "dev", "{name} turns on {target}'s test helpers outside its tests");
+/// Whether a feature is a test helper, for test binaries only: its name says so (`testing`,
+/// `egui-testing`, `test-isolation`, `i18n-test-isolation`). A `dep/feature` names the
+/// dependency's feature.
+fn is_test_feature(feature: &str) -> bool {
+    feature.rsplit('/').next().unwrap_or(feature).contains("test")
+}
+
+/// Each place in package `pkg` that turns a test helper on outside its tests: a production or
+/// build dependency with a test feature, or a feature of its own, not a test helper itself,
+/// that turns one on.
+fn test_helpers_outside_tests(pkg: &Value) -> Vec<String> {
+    let name = name(pkg);
+    let mut found = Vec::new();
+    for dep in pkg["dependencies"].as_array().into_iter().flatten() {
+        let target = dep["name"].as_str().unwrap_or_default();
+        let features = dep["features"].as_array().into_iter().flatten().filter_map(Value::as_str);
+        for feature in features.filter(|feature| is_test_feature(feature)) {
+            if dep["kind"] != "dev" {
+                found.push(format!("{name} turns on {target}'s {feature} outside its tests"));
             }
         }
     }
+    for (feature, enables) in pkg["features"].as_object().into_iter().flatten() {
+        let enables = enables.as_array().into_iter().flatten().filter_map(Value::as_str);
+        for enabled in enables.filter(|enabled| is_test_feature(enabled) && !is_test_feature(feature)) {
+            found.push(format!("{name}'s feature {feature} turns on {enabled}"));
+        }
+    }
+    found
+}
+
+#[test]
+fn test_helpers_are_turned_on_only_for_tests() {
+    for feature in ["testing", "egui-testing", "test-isolation", "i18n-test-isolation", "trellis-egui/testing"] {
+        assert!(is_test_feature(feature), "{feature}");
+    }
+    for pkg in packages().expect("cargo metadata describes the workspace") {
+        assert_eq!(test_helpers_outside_tests(&pkg), Vec::<String>::new());
+    }
+}
+
+#[test]
+fn the_test_helper_check_finds_one_turned_on_outside_tests() {
+    let package = |kind: Value, features: &[&str], own: Value| {
+        serde_json::json!({
+            "name": "app",
+            "dependencies": [{ "name": "trellis", "kind": kind, "features": features }],
+            "features": own,
+        })
+    };
+    let none = serde_json::json!({});
+    for feature in ["testing", "egui-testing", "test-isolation", "i18n-test-isolation"] {
+        assert_eq!(test_helpers_outside_tests(&package(Value::Null, &[feature], none.clone())).len(), 1, "{feature}");
+        assert_eq!(test_helpers_outside_tests(&package("build".into(), &[feature], none.clone())).len(), 1);
+        assert!(test_helpers_outside_tests(&package("dev".into(), &[feature], none.clone())).is_empty());
+    }
+    let own = serde_json::json!({ "default": ["trellis/i18n-test-isolation"] });
+    assert_eq!(test_helpers_outside_tests(&package("dev".into(), &[], own)).len(), 1);
+    let own = serde_json::json!({ "i18n-test-isolation": ["trellis/i18n-test-isolation"] });
+    assert!(test_helpers_outside_tests(&package("dev".into(), &[], own)).is_empty());
 }
 
 /// The modules `trellis-egui` declares public (`pub mod`), in the order of its `lib.rs`.
