@@ -102,7 +102,8 @@ impl Workbench {
     }
 
     /// Show the auxiliary bar at the right, its edge dragged ([`AUXILIARY_WIDTH`] at first,
-    /// never under [`AUXILIARY_MIN_WIDTH`]).
+    /// never under [`AUXILIARY_MIN_WIDTH`]), always leaving the editing area
+    /// [`EDITOR_MIN_WIDTH`].
     pub fn auxiliary_bar(mut self) -> Self {
         self.auxiliary = true;
         self
@@ -161,12 +162,11 @@ impl Workbench {
         if self.auxiliary {
             // On the surface with the panel's margin, as the panel: not egui's own side panel frame.
             let frame = Frame::new().fill(palette.surface).inner_margin(PANEL_MARGIN);
-            Splitter::new(self.id(Part::Auxiliary), Side::Right, AUXILIARY_WIDTH, AUXILIARY_MIN_WIDTH..=f32::INFINITY)
-                .frame(frame)
-                .show(ui, |ui| {
-                    ui.set_min_width(ui.available_width());
-                    part(ui, Part::Auxiliary);
-                });
+            let widths = dragged_widths(ui, AUXILIARY_MIN_WIDTH);
+            Splitter::new(self.id(Part::Auxiliary), Side::Right, AUXILIARY_WIDTH, widths).frame(frame).show(ui, |ui| {
+                ui.set_min_width(ui.available_width());
+                part(ui, Part::Auxiliary);
+            });
         }
         if let Some(shape) = self.panel {
             self.panel_ui(ui, shape, &palette, &mut part);
@@ -223,9 +223,7 @@ impl Workbench {
         };
         match width {
             SideWidth::Dragged => {
-                let most = (ui.available_width() - EDITOR_MIN_WIDTH).max(0.0);
-                let least = SIDE_BAR_MIN_WIDTH.min(most);
-                Splitter::new(self.id(Part::Side), Side::Left, SIDE_BAR_WIDTH, least..=most)
+                Splitter::new(self.id(Part::Side), Side::Left, SIDE_BAR_WIDTH, dragged_widths(ui, SIDE_BAR_MIN_WIDTH))
                     .frame(frame)
                     .show(ui, contents);
             }
@@ -277,4 +275,11 @@ impl Workbench {
             }
         }
     }
+}
+
+/// The widths a bar dragged in `ui` may take: from `least` up to what leaves the editing area
+/// [`EDITOR_MIN_WIDTH`] of the room left, `least` giving way in a window too narrow for both.
+fn dragged_widths(ui: &Ui, least: f32) -> std::ops::RangeInclusive<f32> {
+    let most = (ui.available_width() - EDITOR_MIN_WIDTH).max(0.0);
+    least.min(most)..=most
 }

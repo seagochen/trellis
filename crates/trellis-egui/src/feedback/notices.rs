@@ -66,9 +66,15 @@ impl NoticeSlot {
             shown.at.elapsed() > INFO_FOR
         };
         if gone {
-            *notice = None;
-            self.settle(notice);
+            self.forget(notice);
         }
+    }
+
+    /// Take the notice shown away, and forget it: an error dismissed or gone does not come
+    /// back over the next notice.
+    fn forget(&mut self, notice: &mut Option<Notice>) {
+        *notice = None;
+        self.settle(notice);
     }
 
     /// The notice and, while something loads (`busy`), a spinner, at the window's bottom
@@ -91,7 +97,7 @@ impl NoticeSlot {
             });
         });
         if dismissed {
-            *notice = None;
+            self.forget(notice);
         }
     }
 }
@@ -185,5 +191,22 @@ mod tests {
             assert!(drawn.bottom() < crate::testing::screen().bottom(), "over the window's bottom edge");
             assert_eq!(text(&slot), Some("disk full"), "shown until dismissed");
         }
+    }
+
+    /// An error dismissed by its × is gone: the next notice written shows, not the error.
+    #[test]
+    fn a_dismissed_error_does_not_come_back_over_the_next_notice() {
+        use egui_kittest::kittest::Queryable;
+        let mut harness = egui_kittest::Harness::builder().with_size(egui::vec2(600.0, 300.0)).build_ui_state(
+            |ui, (shown, slot): &mut (NoticeSlot, Option<Notice>)| shown.show(ui.ctx(), slot, false),
+            (NoticeSlot::default(), Some(Notice::error("disk full"))),
+        );
+        harness.run_steps(3);
+        harness.get_by_label(&crate::words().text("trellis-close")).click();
+        harness.run_steps(3);
+        assert_eq!(text(&harness.state().1), None, "dismissed");
+        harness.state_mut().1 = Some(Notice::info("saved"));
+        harness.run_steps(3);
+        assert_eq!(text(&harness.state().1), Some("saved"), "the error stays gone");
     }
 }

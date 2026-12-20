@@ -141,6 +141,35 @@ fn menus_open_on_a_click_and_follow_the_pointer_across_the_bar() {
     }
 }
 
+/// The colour a text shape of `shapes` that says `text` is seen in: its galley's own colour,
+/// or the colour it is painted in where the galley left it to the painter.
+fn text_ink(shapes: &[egui::epaint::ClippedShape], text: &str) -> Option<egui::Color32> {
+    crate::testing::shapes(shapes).into_iter().find_map(|shape| match shape {
+        egui::Shape::Text(shown) if shown.galley.job.text == text => {
+            let own =
+                shown.galley.job.sections.first().map_or(egui::Color32::PLACEHOLDER, |section| section.format.color);
+            Some(if own == egui::Color32::PLACEHOLDER { shown.fallback_color } else { own })
+        }
+        _ => None,
+    })
+}
+
+/// A menu bar's name rests muted and lights up under the pointer, in every theme.
+#[test]
+fn a_menu_bar_name_rests_muted_and_lights_under_the_pointer() {
+    for theme in crate::look::Theme::ALL {
+        let ctx = crate::testing::in_theme(theme);
+        let palette = theme.palette();
+        let rect = Cell::new(Rect::NOTHING);
+        let draw = |ui: &mut Ui| rect.set(menu_bar_item(ui, "View").rect);
+        let rest = frame_ctx(&ctx, Vec::new(), draw);
+        assert_eq!(text_ink(&rest.shapes, "View"), Some(palette.text_muted), "{}: at rest", theme.name());
+        frame_ctx(&ctx, vec![Event::PointerMoved(rect.get().center())], draw);
+        let lit = frame_ctx(&ctx, Vec::new(), draw);
+        assert_eq!(text_ink(&lit.shapes, "View"), Some(palette.text), "{}: under the pointer", theme.name());
+    }
+}
+
 /// The command centre is as wide as asked and a row high, read out by its text, and clicks.
 #[test]
 fn the_command_centre_is_sized_from_the_look_and_clicks() {
@@ -299,6 +328,23 @@ fn a_side_bar_leaves_the_editing_area_room_or_keeps_its_width() {
     let parts = workbench_frame(&ctx, egui::vec2(800.0, 600.0), &fixed);
     near(parts[&Part::Side].width(), 216.0);
     near(parts[&Part::Editor].left(), 216.0);
+}
+
+/// An auxiliary bar dragged, like the side bar, leaves the editing area its least width in a
+/// narrow window, beside an activity and a side bar.
+#[test]
+fn an_auxiliary_bar_leaves_the_editing_area_room() {
+    let ctx = themed(false);
+    for width in [1000.0, 700.0, 600.0, 400.0] {
+        let bench = Workbench::new(format!("aux-{width}")).activity_bar().side_bar(SideWidth::Dragged).auxiliary_bar();
+        let size = egui::vec2(width, 600.0);
+        for _ in 0..3 {
+            workbench_frame(&ctx, size, &bench);
+        }
+        let parts = workbench_frame(&ctx, size, &bench);
+        let editor = parts[&Part::Editor];
+        assert!(editor.width() >= EDITOR_MIN_WIDTH - 1.0, "window {width}: editor {editor:?}, parts {parts:?}");
+    }
 }
 
 /// Folded, the panel is its tab row; maximized, all but a tab row of the editing area; neither

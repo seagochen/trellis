@@ -138,6 +138,49 @@ fn editing_offers_the_column_s_values_that_begin_with_what_is_typed() {
     assert!(suggestions(&model, 0, "").is_empty());
 }
 
+/// Typing one character a frame into a fresh edit, from the very frame after the key that
+/// began it or after idle frames, keeps every character: only the first replaces the
+/// selected text.
+#[test]
+fn characters_typed_a_frame_apart_into_a_fresh_edit_are_all_kept() {
+    for idle in 0..4 {
+        let ctx = themed(false);
+        let model = Cells::of(&[&["alpha"]]);
+        let mut state = TableState::default();
+        state.selected = Some((0, 0));
+        table_frame(&ctx, &model, &mut state, Vec::new());
+        table_frame(&ctx, &model, &mut state, over_table(Key::F2));
+        for _ in 0..idle {
+            table_frame(&ctx, &model, &mut state, Vec::new());
+        }
+        table_frame(&ctx, &model, &mut state, vec![Event::Text("x".into())]);
+        table_frame(&ctx, &model, &mut state, vec![Event::Text("y".into())]);
+        assert_eq!(state.pending_edit(&model), Some((0, 0, "xy")), "{idle} idle frames first");
+    }
+}
+
+/// Two tables in one `ui`, told apart by their salts, have ids of their own: egui finds no
+/// clash, which it does find when both have the same salt.
+#[test]
+fn two_tables_in_one_ui_have_ids_of_their_own() {
+    let clashes = |salts: [&str; 2]| {
+        let ctx = themed(false);
+        let (first, second) = (Cells::sized(5, 2), Cells::sized(5, 2));
+        let (mut first_state, mut second_state) = (TableState::default(), TableState::default());
+        let mut said = Vec::new();
+        for _ in 0..3 {
+            let output = frame_ctx(&ctx, Vec::new(), |ui| {
+                table_ui(ui, salts[0], &first, &mut first_state, None);
+                table_ui(ui, salts[1], &second, &mut second_state, None);
+            });
+            said = texts(&output.shapes).into_iter().filter(|text| text.contains("ID")).collect();
+        }
+        said
+    };
+    assert!(!clashes(["same", "same"]).is_empty(), "egui finds a clash");
+    assert_eq!(clashes(["first", "second"]), Vec::<String>::new());
+}
+
 /// Where the table's top left is in a frame.
 fn table_origin(ctx: &egui::Context) -> Pos2 {
     let mut origin = Pos2::ZERO;
@@ -158,7 +201,7 @@ fn table_frame(
     events: Vec<Event>,
 ) -> (Vec<TableAction>, egui::FullOutput) {
     let mut actions = Vec::new();
-    let output = frame_ctx(ctx, events, |ui| actions = table_ui(ui, model, state, None));
+    let output = frame_ctx(ctx, events, |ui| actions = table_ui(ui, "table", model, state, None));
     (actions, output)
 }
 

@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use egui::{Align, FontId, Layout, RichText, Ui, Vec2};
 
+use super::text::chord_caps;
 use super::{Group, Words, keys_text};
 use crate::controls::{secondary_button, tag_frame};
 use crate::dialog::{Dialog, DialogKind};
@@ -77,7 +78,7 @@ fn cap_pieces(keys: &str) -> Vec<CapPiece<'_>> {
         if place > 0 {
             pieces.push(CapPiece::Join("/"));
         }
-        for (part, key) in alternative.split('+').map(str::trim).filter(|key| !key.is_empty()).enumerate() {
+        for (part, key) in chord_caps(alternative).into_iter().enumerate() {
             if part > 0 {
                 pieces.push(CapPiece::Join("+"));
             }

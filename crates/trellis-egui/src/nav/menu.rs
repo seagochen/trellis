@@ -78,7 +78,7 @@ impl<'a> MenuItem<'a> {
     pub fn show(self, ui: &mut Ui) -> Response {
         let palette = Palette::of(ui);
         let ink = menu_ink(&palette, self.enabled, self.danger);
-        let keys = (!self.keys.is_empty()).then(|| line(ui, self.keys, BODY_SIZE, palette.text_muted));
+        let keys = (!self.keys.is_empty()).then(|| line(ui, self.keys, BODY_SIZE));
         let keys_width = keys.as_ref().map_or(0.0, |galley| galley.size().x + SPACE_XL);
         let (rect, response) = menu_row(ui, self.text, keys_width, ink, self.enabled, false);
         match self.checked {
@@ -135,7 +135,7 @@ fn menu_ink(palette: &Palette, enabled: bool, danger: bool) -> Color32 {
 /// the caller paints the rest and names it.
 fn menu_row(ui: &mut Ui, text: &str, trailing: f32, ink: Color32, enabled: bool, open: bool) -> (Rect, Response) {
     let palette = Palette::of(ui);
-    let galley = line(ui, text, BODY_SIZE, ink);
+    let galley = line(ui, text, BODY_SIZE);
     // While egui sizes the menu up the row asks only for what it needs: filling the room
     // then would make every menu as wide as egui's default area.
     let room = if ui.is_sizing_pass() { 0.0 } else { ui.available_width() };
@@ -232,7 +232,7 @@ fn leaves_by_key(ui: &mut Ui) -> bool {
 /// `text` in a menu's faint small capitals: a group's name.
 pub fn menu_heading(ui: &mut Ui, text: &str) {
     let palette = Palette::of(ui);
-    let galley = line(ui, &text.to_uppercase(), LABEL_SIZE, palette.text_muted);
+    let galley = line(ui, &text.to_uppercase(), LABEL_SIZE);
     let size = egui::vec2(galley.size().x + MENU_TEXT_INSET, ROW_HEIGHT - SPACE_XS / 2.0);
     let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
     paint_line(ui, galley, rect.left() + MENU_TEXT_INSET, rect, palette.text_muted);

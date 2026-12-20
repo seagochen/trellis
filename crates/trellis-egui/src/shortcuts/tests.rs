@@ -443,6 +443,21 @@ fn the_bindings_outlive_a_thread_that_panicked_holding_them() {
     assert!(overrides().is_empty());
 }
 
+/// The caps follow the chord, not every `+`: `Ctrl++` is Ctrl and +, and macOS's ⌘ joins the
+/// next modifier without one.
+#[test]
+fn key_caps_split_by_the_chord() {
+    let ctx = crate::testing::themed(false);
+    for (keys, caps) in [
+        ("Ctrl++", vec!["Ctrl", "+", "+"]),
+        ("⌘Shift+Z", vec!["⌘", "+", "Shift", "+", "Z"]),
+        ("Ctrl+Y / Ctrl+Shift+Z", vec!["Ctrl", "+", "Y", "/", "Ctrl", "+", "Shift", "+", "Z"]),
+    ] {
+        let output = frame_ctx(&ctx, Vec::new(), |ui| keycaps(ui, keys));
+        assert_eq!(crate::testing::texts(&output.shapes), caps, "{keys}");
+    }
+}
+
 #[test]
 fn key_caps_are_as_tall_as_a_key_and_stay_inside_a_row_either_way() {
     for theme in crate::look::Theme::ALL {

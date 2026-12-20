@@ -60,7 +60,7 @@ pub fn nav_item<'a>(ui: &mut Ui, icon: impl Into<ImageSource<'a>>, label: &str, 
         if selected { (palette.accent_ink, palette.accent_ink) } else { (palette.text, palette.text_muted) };
     let centre = rect.left_center() + Vec2::new(SPACE_M + ICON_SIZE / 2.0, 0.0);
     icons::paint_raw(ui.painter(), Rect::from_center_size(centre, Vec2::splat(ICON_SIZE)), icon.into(), icon_ink);
-    let galley = line(ui, label, BODY_SIZE, ink);
+    let galley = line(ui, label, BODY_SIZE);
     paint_line(ui, galley, rect.left() + NAV_TEXT_LEFT, rect, ink);
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
@@ -76,7 +76,7 @@ pub fn nav_group(ui: &mut Ui, title: &str, rows: usize, folded: bool) -> Respons
     let left = rect.left() + NAV_TEXT_LEFT - FOLD_LEAD;
     let text_left = icons::paint_fold_before(ui.painter(), left, rect.center().y, folded, Ink::Muted);
     let text = if folded { format!("{title} ({rows})") } else { title.to_string() };
-    let galley = line(ui, &text, BODY_SIZE, palette.text_muted);
+    let galley = line(ui, &text, BODY_SIZE);
     paint_line(ui, galley, text_left, rect, palette.text_muted);
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
@@ -353,7 +353,7 @@ pub fn quick_row(
         icons::paint(ui.painter(), at, icon, tint);
         x += ICON_SIZE + SPACE_S;
     }
-    let keys_galley = (!keys.is_empty()).then(|| line(ui, keys, SMALL_SIZE, palette.text_muted));
+    let keys_galley = (!keys.is_empty()).then(|| line(ui, keys, SMALL_SIZE));
     let keys_width = keys_galley.as_ref().map_or(0.0, |galley| galley.size().x + 2.0 * SPACE_S);
     let mut job = egui::text::LayoutJob::default();
     job.append(text, 0.0, egui::TextFormat::simple(FontId::proportional(BODY_SIZE), palette.text));

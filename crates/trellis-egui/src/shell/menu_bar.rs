@@ -18,7 +18,7 @@ fn open_key() -> Id {
 /// while its menu is open. [`menu`] opens its entries; this is the name alone.
 pub fn menu_bar_item(ui: &mut Ui, text: &str) -> Response {
     let palette = Palette::of(ui);
-    let galley = line(ui, text, BODY_SIZE, palette.text);
+    let galley = line(ui, text, BODY_SIZE);
     let height = ui.available_height().clamp(ROW_HEIGHT, CONTROL_HEIGHT);
     let (rect, response) = ui.allocate_exact_size(egui::vec2(galley.size().x + 2.0 * SPACE_S, height), Sense::click());
     let lit = Popup::is_id_open(ui.ctx(), Popup::default_response_id(&response)) || response.hovered();

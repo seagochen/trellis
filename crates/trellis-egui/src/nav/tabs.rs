@@ -140,7 +140,7 @@ fn segment_text(palette: &Palette, label: &str, selected: bool, faint_step: bool
 pub fn tab(ui: &mut Ui, label: &str, selected: bool, count: Option<usize>) -> Response {
     let palette = Palette::of(ui);
     let ink = if selected { palette.accent_ink } else { palette.text_muted };
-    let galley = line(ui, label, BODY_SIZE, ink);
+    let galley = line(ui, label, BODY_SIZE);
     let count = count.filter(|count| *count > 0);
     let badge_room = count.map_or(0.0, |count| badge_width(ui, count) + SPACE_XS);
     let width = SPACE_M + galley.size().x + badge_room + SPACE_M;
@@ -212,7 +212,7 @@ pub struct TabResponse {
 pub fn editor_tab(ui: &mut Ui, tab: &EditorTab<'_>) -> TabResponse {
     let palette = Palette::of(ui);
     let ink = editor_tab_ink(&palette, tab);
-    let galley = line(ui, tab.name, BODY_SIZE, ink);
+    let galley = line(ui, tab.name, BODY_SIZE);
     let conflict_mark = conflict_mark(&palette, tab);
     let mark_width = if conflict_mark.is_some() { SPACE_XS + ICON_SMALL } else { 0.0 };
     let name_width = galley.size().x + mark_width;

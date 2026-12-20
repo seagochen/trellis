@@ -144,7 +144,8 @@ pub fn show(ui: &mut Ui, state: &mut State) {
             "Click a title to sort; double-click a cell to edit. The key column, a NULL, an added row, a removed row and a changed cell are marked.",
         );
         boxed(ui, 200.0, |ui| {
-            let actions = data::table_ui(ui, &state.table, &mut state.table_state, Some(Icon::Key.into()));
+            let actions =
+                data::table_ui(ui, "gallery-table", &state.table, &mut state.table_state, Some(Icon::Key.into()));
             for action in actions {
                 let TableAction::Edit { row, column, text } = action;
                 if let Some(cell) = state.table.cells.get_mut(row).and_then(|cells| cells.get_mut(column)) {

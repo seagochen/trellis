@@ -34,12 +34,15 @@ pub use rows::{
 };
 pub use tabs::{EditorTab, TabResponse, editor_tab, segmented, steps, tab, tab_bar};
 
-/// `text` laid out on one line in `size`-point text and `ink`.
-pub(crate) fn line(ui: &Ui, text: &str, size: f32, ink: Color32) -> Arc<Galley> {
-    ui.painter().layout_no_wrap(text.to_owned(), FontId::proportional(size), ink)
+/// `text` laid out on one line in `size`-point text, uncoloured: its colour is the one it is
+/// painted in ([`paint_line`], or the ink given to `Painter::galley`), so a row may choose it
+/// after its response (hovered, open) without laying the text out again.
+pub(crate) fn line(ui: &Ui, text: &str, size: f32) -> Arc<Galley> {
+    ui.painter().layout_no_wrap(text.to_owned(), FontId::proportional(size), Color32::PLACEHOLDER)
 }
 
-/// Paint `galley` with its left end at `x`, centred on `rect`'s middle.
+/// Paint `galley` (laid out by [`line`]) in `ink`, with its left end at `x`, centred on
+/// `rect`'s middle.
 pub(crate) fn paint_line(ui: &Ui, galley: Arc<Galley>, x: f32, rect: Rect, ink: Color32) {
     let at = egui::pos2(x, rect.center().y - galley.size().y / 2.0);
     ui.painter().galley(at, galley, ink);
@@ -81,7 +84,7 @@ fn badge_text(count: usize) -> String {
 
 /// The width [`badge`] takes for `count`.
 fn badge_width(ui: &Ui, count: usize) -> f32 {
-    let galley = line(ui, &badge_text(count), LABEL_SIZE, Color32::PLACEHOLDER);
+    let galley = line(ui, &badge_text(count), LABEL_SIZE);
     (galley.size().x + SPACE_S).max(BADGE_HEIGHT)
 }
 
@@ -91,7 +94,7 @@ fn badge_width(ui: &Ui, count: usize) -> f32 {
 fn badge(ui: &Ui, left: f32, y: f32, count: usize) -> f32 {
     let palette = Palette::of(ui);
     let width = badge_width(ui, count);
-    let galley = line(ui, &badge_text(count), LABEL_SIZE, palette.on_accent);
+    let galley = line(ui, &badge_text(count), LABEL_SIZE);
     let pill = Rect::from_min_size(egui::pos2(left, y - BADGE_HEIGHT / 2.0), egui::vec2(width, BADGE_HEIGHT));
     ui.painter().rect_filled(pill, BADGE_HEIGHT / 2.0, palette.accent);
     ui.painter().galley(pill.center() - galley.size() / 2.0, galley, palette.on_accent);

@@ -299,9 +299,11 @@ pub fn one_line(text: &str) -> String {
 /// Draw `model` in `ui` with `state`; what the user did. Click a cell to select it;
 /// double-click, Enter or F2 edits it, its text selected so typing replaces it (Enter keeps
 /// the edit, Escape drops it); click a column's title to sort by it, again to sort the other
-/// way, a third time to stop. A key column's title shows `key_icon` (the program's).
+/// way, a third time to stop. A key column's title shows `key_icon` (the program's). `id_salt`
+/// tells the table from others in the same `ui` (its scrolling, cells and edit).
 pub fn table_ui(
     ui: &mut Ui,
+    id_salt: impl std::hash::Hash + std::fmt::Debug,
     model: &dyn TableModel,
     state: &mut TableState,
     key_icon: Option<ImageSource<'_>>,
@@ -317,9 +319,11 @@ pub fn table_ui(
     let mut holder = None;
     let was_editing = state.editing();
     let palette = Palette::of(ui);
-    egui::ScrollArea::both().id_salt("trellis-table").auto_shrink([false, false]).show_viewport(ui, |ui, viewport| {
+    let id = ui.make_persistent_id(("trellis-table", id_salt));
+    egui::ScrollArea::both().id_salt(id).auto_shrink([false, false]).show_viewport(ui, |ui, viewport| {
         ui.set_min_size(Vec2::new(total_width, ROW_HEIGHT * (rows + 1) as f32));
         let grid = Grid {
+            id,
             origin: ui.min_rect().min,
             viewport,
             widths: &widths,
@@ -336,7 +340,7 @@ pub fn table_ui(
             row_ui(ui, &grid, model, state, shown, &mut actions);
         }
         sort_clicked = header_ui(ui, &grid, model, state);
-        holder = Some(holder_ui(ui, was_editing, state.editing()));
+        holder = Some(holder_ui(ui, id, was_editing, state.editing()));
     });
     if let Some(column) = sort_clicked {
         state.sort = next_sort(state.sort, column);
@@ -344,16 +348,32 @@ pub fn table_ui(
     if let Some(holder) = holder {
         keys(ui, model, state, &holder);
     }
+    if !was_editing && let Some((row, column, _)) = state.editing.as_ref() {
+        // An edit begun this frame has its field placed in the next: the field takes the
+        // keyboard now, so what is typed before then reaches it.
+        let field = edit_id(cell_id(id, *row, *column));
+        ui.memory_mut(|memory| memory.request_focus(field));
+    }
     actions
 }
 
-/// The table's hold on the keyboard, over its view in `ui`: a click on it while no cell is
+/// The id of cell (`row`, `column`) of the table `table`.
+fn cell_id(table: egui::Id, row: usize, column: usize) -> egui::Id {
+    table.with(("cell", row, column))
+}
+
+/// The id of the field that edits the cell `cell`.
+fn edit_id(cell: egui::Id) -> egui::Id {
+    cell.with("edit")
+}
+
+/// The table's (`table`) hold on the keyboard, over its view in `ui`: a click on it while no cell is
 /// being edited (`editing`) gives it focus, as does an edit that just ended (`was_editing`)
 /// while no other widget took the keyboard; holding focus, the arrows stay with it rather
 /// than moving focus on. Reached with Tab too.
-fn holder_ui(ui: &Ui, was_editing: bool, editing: bool) -> egui::Response {
+fn holder_ui(ui: &Ui, table: egui::Id, was_editing: bool, editing: bool) -> egui::Response {
     let view = ui.clip_rect();
-    let holder = ui.interact(view, ui.id().with("keys"), Sense::focusable_noninteractive());
+    let holder = ui.interact(view, table.with("keys"), Sense::focusable_noninteractive());
     // The click, not the press: the release of a press elsewhere takes focus from it.
     let clicked = !editing && input::clicked_in(ui, view).is_some();
     let ended = was_editing && !editing && input::nobody_focused(ui.ctx());
@@ -369,6 +389,8 @@ fn holder_ui(ui: &Ui, was_editing: bool, editing: bool) -> egui::Response {
 
 /// Where the table is laid out in its view, and how it is drawn.
 struct Grid<'a> {
+    /// The table's id, which its cells' and titles' are made from.
+    id: egui::Id,
     /// The table's top left corner.
     origin: egui::Pos2,
     /// The part of the table in view.
@@ -432,7 +454,7 @@ fn row_ui(
         if !ui.is_rect_visible(rect) {
             continue;
         }
-        let id = ui.id().with(("cell", row, column));
+        let id = cell_id(grid.id, row, column);
         if state.editing.as_ref().is_some_and(|(r, c, _)| (*r, *c) == (row, column)) {
             edit_ui(ui, grid, model, state, (rect, id), actions);
         } else {
@@ -455,12 +477,23 @@ fn offered_keys(ui: &Ui, offered: usize) -> (bool, bool, bool) {
     })
 }
 
-/// Select the edit's whole text in the field `edit_id` while the edit is fresh.
+/// Select the edit's whole text in the field `edit_id` while the edit is fresh, until text is
+/// typed into it: the frame the field takes typing in selects it a last time, so the first
+/// character replaces it, and the next ones follow it.
 fn select_fresh(ui: &Ui, state: &mut TableState, edit_id: egui::Id) {
     if state.fresh_edit == 0 {
         return;
     }
-    state.fresh_edit -= 1;
+    let typed = ui.memory(|memory| memory.has_focus(edit_id))
+        && ui.input(|input| {
+            input.events.iter().any(|event| {
+                matches!(
+                    event,
+                    egui::Event::Text(_) | egui::Event::Paste(_) | egui::Event::Ime(egui::ImeEvent::Commit(_))
+                )
+            })
+        });
+    state.fresh_edit = if typed { 0 } else { state.fresh_edit - 1 };
     ui.ctx().request_repaint();
     let chars = state.editing.as_ref().map_or(0, |(_, _, text)| text.chars().count());
     let mut text_state = egui::text_edit::TextEditState::load(ui.ctx(), edit_id).unwrap_or_default();
@@ -492,7 +525,7 @@ fn edit_ui(
     if up {
         state.suggestion = state.suggestion.and_then(|at| at.checked_sub(1));
     }
-    let edit_id = id.with("edit");
+    let edit_id = edit_id(id);
     select_fresh(ui, state, edit_id);
     let Some((_, _, text)) = state.editing.as_mut() else { return };
     let margin = Vec2::new(SPACE_XS, SPACE_XXS);
@@ -642,7 +675,7 @@ fn header_ui(ui: &mut Ui, grid: &Grid<'_>, model: &dyn TableModel, state: &Table
     for (column, width) in grid.widths.iter().enumerate() {
         let rect = Rect::from_min_size(egui::pos2(left, top), Vec2::new(*width, ROW_HEIGHT));
         left += width;
-        let response = ui.interact(rect, ui.id().with(("title", column)), Sense::click());
+        let response = ui.interact(rect, grid.id.with(("title", column)), Sense::click());
         title_ui(ui, grid, model, state, column, rect);
         if response.clicked() {
             clicked = Some(column);
