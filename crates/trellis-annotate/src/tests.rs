@@ -326,3 +326,31 @@ fn the_select_tool_moves_a_shape_by_dragging_on_the_canvas() {
     assert!(harness.state().cancelled);
     assert_eq!(harness.state().shapes[0].bounds(), moved);
 }
+
+/// A selection is bound to the outline it was picked on: once an undo puts a box where the
+/// selected polygon was, no handles are drawn on the box, even before the next event, and
+/// the next event drops the selection.
+#[test]
+fn a_selection_an_undo_replaced_draws_no_handles_and_is_dropped() {
+    let marks = Theme::ALL[0].palette().annotate();
+    let ctx = testing::in_theme(Theme::ALL[0]);
+    let polygon = Geometry::Polygon(vec![pos2(10.0, 10.0), pos2(50.0, 10.0), pos2(50.0, 50.0), pos2(10.0, 50.0)]);
+    let boxed = Geometry::Rect(Rect::from_min_max(pos2(100.0, 10.0), pos2(140.0, 40.0)));
+    let mut select = SelectTool::default();
+    let output = testing::frame_ctx(&ctx, Vec::new(), |ui| {
+        let view = View { rect: ui.max_rect(), zoom: 2.0, origin: pos2(10.0, 10.0), size: PICTURE };
+        let modifiers = ToolModifiers::default();
+        let shapes = [polygon.clone()];
+        let at = view.to_screen(pos2(30.0, 30.0));
+        select.event(&view, &shapes, &ToolEvent::Press { at, modifiers });
+        select.event(&view, &shapes, &ToolEvent::Release { at, modifiers });
+        assert_eq!(select.selected(), Some(0));
+        // The program undid the polygon's making: a box is at its index now.
+        paint_selection_marks(&ui.painter_at(view.rect), &view, &select, std::slice::from_ref(&boxed));
+        let away = view.to_screen(pos2(180.0, 90.0));
+        select.event(&view, std::slice::from_ref(&boxed), &ToolEvent::Move { at: away, modifiers });
+    });
+    let shapes = testing::shapes(&output.shapes);
+    assert_eq!(squares(&shapes, ANNOTATE_HANDLE, marks.mark), 0, "no handles on the box");
+    assert_eq!(select.selected(), None, "dropped at the next event");
+}

@@ -119,6 +119,8 @@ fn a_resize_that_leaves_no_area_is_given_up_at_the_content_edge() {
     let boxed = Rect::from_min_max(pos2(80.0, 40.0), pos2(120.0, 60.0));
     let shapes = [Geometry::Rotated { rect: boxed, angle: 90.0 }];
     let right = handle_moving(boxed, 90.0, RIGHT);
+    let mut tool = SelectTool::default();
+    tool.select(Some(0));
     assert_eq!(select_drag(&mut tool, &shapes, at(right.x, right.y), at(right.x, 5.0)), Edit::Cancelled);
 
     // A triangle's vertex dragged onto the line through the other two.
@@ -215,7 +217,7 @@ fn a_picked_vertex_goes_with_the_outline_it_was_picked_on() {
     shapes[0] = Geometry::Rect(Rect::from_min_max(pos2(20.0, 20.0), pos2(60.0, 60.0)));
     assert_eq!(tool.picked_point(&shapes), None);
     tool.event(&view(), &shapes, &moved(at(150.0, 80.0)));
-    assert_eq!((tool.selected(), tool.picked_vertex()), (Some(0), None));
+    assert_eq!((tool.selected(), tool.picked_vertex()), (None, None));
 
     // An undo took back an inserted vertex: the index is into another outline.
     let five = Geometry::Polygon(vec![

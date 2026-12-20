@@ -165,13 +165,10 @@ pub fn paint_handles(painter: &Painter, view: &View, geometry: &Geometry, handle
 /// its picked vertex's ring. The shapes themselves are the program's to draw, the selected
 /// one with [`Emphasis::Selected`] and, while dragged, as [`SelectTool::preview`] says.
 pub fn paint_selection_marks(painter: &Painter, view: &View, tool: &SelectTool, shapes: &[Geometry]) {
-    let Some(index) = tool.selected() else { return };
+    let Some((index, stored)) = tool.selection(shapes) else { return };
     let geometry = match tool.preview() {
         Some((dragged, geometry)) if dragged == index => geometry,
-        _ => match shapes.get(index) {
-            Some(geometry) => geometry,
-            None => return,
-        },
+        _ => stored,
     };
     paint_handles(painter, view, geometry, tool.handles());
     if let Some(point) = tool.picked_point(shapes) {

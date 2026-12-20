@@ -14,10 +14,12 @@
 //! and the picked vertex are held within the shapes and the selected shape's vertices.
 //!
 //! The tool compares the shape kind and its stored coordinates and angle in order. Two NaNs
-//! in the same field count as unchanged, as do positive and negative zero. A picked vertex is
-//! bound to the outline it was picked on, its kind and how many vertices it has: once the
-//! selected shape is another outline (an undo turned it into a box, or took a vertex away),
-//! no vertex is picked.
+//! in the same field count as unchanged, as do positive and negative zero. The selection (and
+//! with it the picked vertex) is bound to the outline it was picked on, its kind and how many
+//! vertices it has: once the shape at the selected index is another outline (an undo put a box
+//! where a polygon was, or took a vertex away), [`SelectTool::selection`] finds nothing there,
+//! nothing is drawn for it, and the next event drops it. An edit the tool hands over rebinds
+//! it to what the edit made.
 //!
 //! A press drags once the pointer moves past the slop; a press that moves that far is no
 //! click. Delete and Backspace wait for the button to be up. A drag that resizes a shape, or
@@ -123,44 +125,29 @@ fn target_of_phase(phase: &Phase) -> Option<&Target> {
     }
 }
 
-/// An outline as far as a vertex index into it goes: the shape's kind and how many vertices.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Outline {
-    kind: std::mem::Discriminant<Geometry>,
-    vertices: usize,
+/// An outline as far as an index into it goes: the shape's kind and how many vertices.
+type Outline = (std::mem::Discriminant<Geometry>, usize);
+
+/// The outline of `geometry`.
+fn outline(geometry: &Geometry) -> Outline {
+    (std::mem::discriminant(geometry), geometry.points().len())
 }
 
-impl Outline {
-    fn of(geometry: &Geometry) -> Outline {
-        Outline { kind: std::mem::discriminant(geometry), vertices: geometry.points().len() }
-    }
-}
-
-/// A picked vertex: its index and the outline it was picked on.
+/// The selected shape: its index and the outline it was selected as (`None` when the program
+/// selected it, until the next event finds what is there).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Picked {
+struct Selected {
     index: usize,
-    on: Outline,
-}
-
-impl Picked {
-    /// Vertex `index` of `geometry`.
-    fn of(index: usize, geometry: &Geometry) -> Picked {
-        Picked { index, on: Outline::of(geometry) }
-    }
-
-    /// Whether it is still a vertex of `geometry`: the outline it was picked on.
-    fn holds(&self, geometry: &Geometry) -> bool {
-        self.on == Outline::of(geometry) && self.index < self.on.vertices
-    }
+    on: Option<Outline>,
 }
 
 /// Selects, moves and resizes shapes and their vertices.
 #[derive(Clone, Debug)]
 pub struct SelectTool {
-    selected: Option<usize>,
-    /// The selected shape's vertex last picked, for Delete.
-    vertex: Option<Picked>,
+    selected: Option<Selected>,
+    /// The selected shape's vertex last picked, for Delete: an index into the outline the
+    /// selection is bound to.
+    vertex: Option<usize>,
     handles: Handles,
     phase: Phase,
 }
@@ -174,39 +161,62 @@ impl Default for SelectTool {
 impl SelectTool {
     /// The shape selected (its index in the program's list).
     pub fn selected(&self) -> Option<usize> {
-        self.selected
+        self.selected.map(|selected| selected.index)
+    }
+
+    /// The selected shape in `shapes` (the program's, as they are now): its index and the
+    /// shape. None when nothing is selected or the shape there is no longer the outline it
+    /// was selected as, even before the next event tells the tool (a frame drawn right after
+    /// an undo). What is drawn for the selection, and what the tool acts on, is found here.
+    pub fn selection<'a>(&self, shapes: &'a [Geometry]) -> Option<(usize, &'a Geometry)> {
+        let Selected { index, on } = self.selected?;
+        let shape = shapes.get(index)?;
+        on.is_none_or(|on| on == outline(shape)).then_some((index, shape))
     }
 
     /// Select shape `index`, or none (when the program's list changed under it, say).
     pub fn select(&mut self, index: Option<usize>) {
-        if self.selected != index {
+        if self.selected() != index {
             self.vertex = None;
+            self.selected = index.map(|index| Selected { index, on: None });
         }
-        self.selected = index;
+    }
+
+    /// Select shape `index` of `shapes`, bound to its outline as it is there.
+    fn bind(&mut self, shapes: &[Geometry], index: usize) {
+        self.select(Some(index));
+        self.selected = Some(Selected { index, on: shapes.get(index).map(outline) });
+    }
+
+    /// Hand `edit` over, the selection bound to what it made when it is of the selected shape.
+    fn hand_over(&mut self, edit: ShapeEdit) -> Edit<ShapeEdit> {
+        if self.selected() == Some(edit.index) {
+            self.selected = Some(Selected { index: edit.index, on: Some(outline(&edit.geometry)) });
+        }
+        Edit::Done(edit)
     }
 
     /// The selected shape's picked vertex: the one a drag moves, else the one last picked.
     pub fn picked_vertex(&self) -> Option<usize> {
         match self.phase.dragging() {
             Some(Dragging { drag: Drag::Vertex(index), .. }) => Some(*index),
-            _ => self.vertex.map(|picked| picked.index),
+            _ => self.vertex,
         }
     }
 
     /// Where the picked vertex is (content units): on the selected shape as a drag going on
-    /// makes it, else as it is in `shapes` (the program's, as they are now). None once that
-    /// shape is no longer the outline the vertex was picked on, even before the next event
-    /// tells the tool (a frame drawn right after an undo).
+    /// makes it, else as it is in `shapes` (the program's, as they are now). None when there
+    /// is no [`SelectTool::selection`] there.
     pub fn picked_point(&self, shapes: &[Geometry]) -> Option<Pos2> {
         if let Some(Dragging { drag: Drag::Vertex(index), now, .. }) = self.phase.dragging() {
             return now.points().get(*index).copied();
         }
-        let (picked, selected) = (self.vertex?, self.selected?);
+        let (selected, stored) = self.selection(shapes)?;
         let shape = match self.preview() {
             Some((dragged, now)) if dragged == selected => now,
-            _ => shapes.get(selected)?,
+            _ => stored,
         };
-        picked.holds(shape).then(|| shape.points().get(picked.index).copied()).flatten()
+        shape.points().get(self.vertex?).copied()
     }
 
     /// What the selected box's handles do.
@@ -239,7 +249,7 @@ impl SelectTool {
         }
         match *event {
             Event::Press { at, .. } => {
-                let found = hit(shapes, self.selected, self.handles, view, at);
+                let found = hit(shapes, self.selected(), self.handles, view, at);
                 self.pressed(shapes, found);
                 let on = found.and_then(|found| Some((found, Target::of(shapes, self.target_of(found)?)?)));
                 self.phase = Button::Pressed { origin: at, on };
@@ -255,16 +265,13 @@ impl SelectTool {
         }
     }
 
-    /// Keep up with `shapes` as the program has them now: the selection held within them, the
-    /// picked vertex dropped once its outline changed, and a press or a drag given up if its
-    /// shape changed or went. Whether a drag was given up.
+    /// Keep up with `shapes` as the program has them now: the selection dropped once the shape
+    /// there is another outline (or gone), else bound to it, and a press or a drag given up if
+    /// its shape changed or went. Whether a drag was given up.
     fn follow(&mut self, shapes: &[Geometry]) -> bool {
-        let selected = self.selected.and_then(|index| shapes.get(index));
-        if selected.is_none() {
-            self.select(None);
-        }
-        if self.vertex.is_some_and(|picked| selected.is_none_or(|shape| !picked.holds(shape))) {
-            self.vertex = None;
+        match self.selection(shapes) {
+            Some((index, _)) => self.bind(shapes, index),
+            None => self.select(None),
         }
         if target_of_phase(&self.phase).is_none_or(|target| target.holds(shapes)) {
             return false;
@@ -276,7 +283,7 @@ impl SelectTool {
     fn target_of(&self, found: Hit) -> Option<usize> {
         match found {
             Hit::Vertex { shape, .. } | Hit::Shape(shape) => Some(shape),
-            Hit::Handle(_) | Hit::Edge { .. } => self.selected,
+            Hit::Handle(_) | Hit::Edge { .. } => self.selected(),
         }
     }
 
@@ -285,10 +292,10 @@ impl SelectTool {
     fn pressed(&mut self, shapes: &[Geometry], found: Option<Hit>) {
         match found {
             Some(Hit::Vertex { shape, index }) => {
-                self.select(Some(shape));
-                self.vertex = shapes.get(shape).map(|geometry| Picked::of(index, geometry));
+                self.bind(shapes, shape);
+                self.vertex = Some(index);
             }
-            Some(Hit::Shape(shape)) => self.select(Some(shape)),
+            Some(Hit::Shape(shape)) => self.bind(shapes, shape),
             _ => {}
         }
     }
@@ -310,9 +317,8 @@ impl SelectTool {
     fn click(&mut self, on: Option<(Hit, Target)>) -> Edit<ShapeEdit> {
         match on {
             Some((Hit::Edge { edge, at }, target)) => {
-                let geometry = target.was.with_inserted(edge, at);
-                self.vertex = Some(Picked::of(edge + 1, &geometry));
-                Edit::Done(ShapeEdit { index: target.index, geometry })
+                self.vertex = Some(edge + 1);
+                self.hand_over(ShapeEdit { index: target.index, geometry: target.was.with_inserted(edge, at) })
             }
             Some((Hit::Shape(_), _)) => {
                 self.vertex = None;
@@ -331,18 +337,16 @@ impl SelectTool {
     fn key(&mut self, view: &View, shapes: &[Geometry], key: Key) -> Edit<ShapeEdit> {
         match key {
             Key::Delete | Key::Back => {
-                let (Some(index), Some(picked), true) = (self.selected, self.vertex, self.phase.is_up()) else {
-                    return Edit::Nothing;
-                };
-                let Some(geometry) = shapes
-                    .get(index)
-                    .and_then(|shape| shape.without_vertex(picked.index))
-                    .filter(|geometry| big_enough(view, geometry))
+                let (Some((index, shape)), Some(vertex), true) =
+                    (self.selection(shapes), self.vertex, self.phase.is_up())
                 else {
                     return Edit::Nothing;
                 };
+                let Some(geometry) = shape.without_vertex(vertex).filter(|geometry| big_enough(view, geometry)) else {
+                    return Edit::Nothing;
+                };
                 self.vertex = None;
-                Edit::Done(ShapeEdit { index, geometry })
+                self.hand_over(ShapeEdit { index, geometry })
             }
             Key::Cancel => match self.phase.release() {
                 Button::Dragging(_) => Edit::Cancelled,
@@ -360,17 +364,16 @@ impl SelectTool {
     /// given up when what it made is too small.
     fn dropped(&mut self, view: &View, dragging: Dragging) -> Edit<ShapeEdit> {
         let Dragging { target, drag, base, now, .. } = dragging;
-        if let Drag::Vertex(index) = drag {
-            self.vertex = Some(Picked::of(index, &now));
-        }
         // A vertex inserted on an edge is a change even if it was not moved.
         let changed = !same_geometry(&target.was, &now) || !same_geometry(&base, &now);
         let resizes = matches!(drag, Drag::Resize(_) | Drag::Vertex(_));
-        match (changed, resizes && !big_enough(view, &now)) {
-            (false, _) => Edit::Nothing,
-            (true, true) => Edit::Cancelled,
-            (true, false) => Edit::Done(ShapeEdit { index: target.index, geometry: now }),
+        if changed && resizes && !big_enough(view, &now) {
+            return Edit::Cancelled;
         }
+        if let Drag::Vertex(index) = drag {
+            self.vertex = Some(index);
+        }
+        if changed { self.hand_over(ShapeEdit { index: target.index, geometry: now }) } else { Edit::Nothing }
     }
 }
 

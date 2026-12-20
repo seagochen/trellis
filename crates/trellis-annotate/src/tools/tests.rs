@@ -383,7 +383,8 @@ fn a_picked_vertex_is_held_within_the_selected_shape() {
     // The program put a triangle in its place: vertex 3 is past it.
     shapes[0] = Geometry::Polygon(vec![pos2(20.0, 20.0), pos2(60.0, 20.0), pos2(40.0, 50.0)]);
     assert_eq!(tool.event(&view(), &shapes, &Event::Key(Key::Delete)), Edit::Nothing);
-    assert_eq!((tool.selected(), tool.picked_vertex()), (Some(0), None));
+    // Another outline: the selection bound to the square goes, and its vertex with it.
+    assert_eq!((tool.selected(), tool.picked_vertex()), (None, None));
 }
 
 #[test]
