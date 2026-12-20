@@ -4,9 +4,9 @@ use egui::{InnerResponse, Response, RichText, Ui};
 
 use crate::look::{Palette, SECTION_SIZE, SPACE_S, SPACE_XS, TITLE_SIZE};
 
-/// A page title with an optional muted line below (nothing when `subtitle` is empty). The
-/// response is the title's and the line's together.
-pub fn page_header(ui: &mut Ui, title: &str, subtitle: &str) -> Response {
+/// A page title with an optional muted line below. The response is the title's and the line's
+/// together.
+pub fn page_header(ui: &mut Ui, title: &str, subtitle: Option<&str>) -> Response {
     let title = page_title(ui, title);
     with_subtitle(ui, title, subtitle)
 }
@@ -16,7 +16,7 @@ pub fn page_header(ui: &mut Ui, title: &str, subtitle: &str) -> Response {
 pub fn page_header_with<R>(
     ui: &mut Ui,
     title: &str,
-    subtitle: &str,
+    subtitle: Option<&str>,
     actions: impl FnOnce(&mut Ui) -> R,
 ) -> InnerResponse<R> {
     let row = ui.horizontal(|ui| {
@@ -34,12 +34,9 @@ fn page_title(ui: &mut Ui, title: &str) -> Response {
     ui.add(egui::Label::new(RichText::new(title).size(TITLE_SIZE).strong().color(palette.text)).selectable(false))
 }
 
-/// `above` and the muted line under a page's title, drawn here; `above` alone when the line
-/// is empty.
-fn with_subtitle(ui: &mut Ui, above: Response, subtitle: &str) -> Response {
-    if subtitle.is_empty() {
-        return above;
-    }
+/// `above` and the muted line under a page's title, drawn here; `above` alone without one.
+fn with_subtitle(ui: &mut Ui, above: Response, subtitle: Option<&str>) -> Response {
+    let Some(subtitle) = subtitle else { return above };
     let palette = Palette::of(ui);
     above | ui.add(egui::Label::new(RichText::new(subtitle).color(palette.text_muted)).wrap().selectable(false))
 }

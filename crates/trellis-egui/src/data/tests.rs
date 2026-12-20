@@ -298,7 +298,7 @@ fn a_list_row_is_lit_with_the_keyboard_and_muted_without() {
         for (focused, fill) in [(true, palette.accent_soft), (false, palette.muted)] {
             let mut rect = Rect::NOTHING;
             let output =
-                frame_ctx(&ctx, Vec::new(), |ui| rect = list_row(ui, ROW_HEIGHT, Sense::click(), true, focused).0);
+                frame_ctx(&ctx, Vec::new(), |ui| rect = list_row(ui, ROW_HEIGHT, Sense::click(), true, focused).rect);
             assert_eq!(rect.height(), ROW_HEIGHT);
             assert!(
                 fills(&output.shapes).iter().any(|(at, painted)| *at == rect && *painted == fill),
@@ -320,7 +320,7 @@ fn quick_frame(ctx: &egui::Context, pick: &mut QuickPick, rows: &[Option<&str>],
         let popup = QuickPopup { id: egui::Id::new("quick"), area: screen(), hint: "Search" };
         answer = pick.show(ui, popup, count, |ui, selected, moved| {
             pick_rows(ui, rows, selected, moved, "Nothing", |ui, row, lit| {
-                row.map(|text| crate::nav::quick_row(ui, None, text, "", "", lit))
+                row.map(|text| crate::nav::quick_row(ui, None, text, None, None, lit))
             })
         });
     });

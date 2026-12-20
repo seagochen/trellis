@@ -106,13 +106,14 @@ pub struct Markdown<'s> {
 impl<'s> Markdown<'s> {
     /// `source` to draw.
     pub fn new(source: &'s str) -> Self {
-        Self { source, salt: egui::Id::new("trellis-markdown"), streaming: false }
+        Self { source, salt: egui::Id::NULL, streaming: false }
     }
 
     /// Keys this document's scroll areas, tables and diagrams apart from another's in the same
-    /// place (a transcript's messages).
+    /// place (a transcript's messages). Salted with the id of the `Ui` it is shown in, as
+    /// egui's `id_salt`s are: documents with the same salt under different parents stay apart.
     pub fn id_salt(mut self, id_salt: impl egui::AsIdSalt) -> Self {
-        self.salt = egui::Id::new(("trellis-markdown", id_salt));
+        self.salt = egui::Id::new(id_salt);
         self
     }
 
@@ -128,7 +129,8 @@ impl<'s> Markdown<'s> {
     /// is the whole document's.
     pub fn show(self, ui: &mut Ui, host: &mut dyn Host) -> egui::Response {
         let blocks = read(ui.ctx(), self.source);
-        ui.scope(|ui| render::show(ui, &blocks, &mut render::Context::new(host, self.salt, self.streaming))).response
+        let salt = ui.make_persistent_id(("trellis-markdown", self.salt));
+        ui.scope(|ui| render::show(ui, &blocks, &mut render::Context::new(host, salt, self.streaming))).response
     }
 }
 

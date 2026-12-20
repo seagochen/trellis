@@ -11,7 +11,7 @@
 //!    painter shows it over the content's rect.
 
 use egui::{PointerButton, Pos2, Response, StrokeKind, TextureOptions, Ui, Vec2, pos2};
-use trellis::egui::canvas::{Canvas, View};
+use trellis::egui::canvas::{Canvas, CanvasResponse, Pan, View};
 use trellis::egui::controls::{self, ButtonVariant};
 use trellis::egui::look::data_colour;
 use trellis::egui::look::{NO_TINT, Palette};
@@ -238,7 +238,8 @@ pub fn show(ui: &mut Ui, brush: &mut Brush) {
              to paint, Space or the right button to pan, scroll to zoom; only the region a stroke changed is uploaded.",
         );
         let label = format!("Undo ({})", brush.undo.len());
-        if controls::enabled_button(ui, !brush.undo.is_empty(), label, ButtonVariant::Secondary).clicked() {
+        let undoable = !brush.undo.is_empty();
+        if ui.add_enabled_ui(undoable, |ui| controls::button(ui, label, ButtonVariant::Secondary)).inner.clicked() {
             brush.undo();
         }
         boxed(ui, 260.0, |ui| canvas(ui, brush));
@@ -250,7 +251,8 @@ fn canvas(ui: &mut Ui, brush: &mut Brush) {
     let palette = Palette::of(ui);
     let colour = palette.chart().categorical[4].to_srgba_unmultiplied();
     brush.seed(colour);
-    let (response, view) = brush.canvas.show(ui, Vec2::new(WIDTH as f32, HEIGHT as f32), false);
+    let CanvasResponse { response, view } =
+        brush.canvas.show(ui, Vec2::new(WIDTH as f32, HEIGHT as f32), Pan::Secondary);
     brush.read(ui, &response, &view, colour);
     let painter = ui.painter_at(view.rect);
     painter.rect_filled(view.content_rect(), 0.0, data_colour(PAPER));

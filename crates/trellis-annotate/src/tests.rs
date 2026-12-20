@@ -6,7 +6,7 @@ mod read_events;
 use egui::epaint::ColorMode;
 use egui::{Color32, Event, Key as EguiKey, Modifiers, PointerButton, Pos2, Rect, Shape, Vec2, pos2, vec2};
 use egui_kittest::Harness;
-use trellis_egui::canvas::{Canvas, View};
+use trellis_egui::canvas::{Canvas, CanvasResponse, Pan, View};
 use trellis_egui::look::annotate::{
     ANNOTATE_EMPHASIS, ANNOTATE_HANDLE, ANNOTATE_RING, ANNOTATE_RING_WIDTH, ANNOTATE_VERTEX, ANNOTATE_VERTEX_PICKED,
     AnnotateColours,
@@ -67,7 +67,7 @@ impl Board {
     /// One frame: the canvas, the events given to the tool, what it made stored, everything
     /// drawn.
     fn show(&mut self, ui: &mut egui::Ui) {
-        let (response, view) = self.canvas.show(ui, PICTURE, false);
+        let CanvasResponse { response, view } = self.canvas.show(ui, PICTURE, Pan::Secondary);
         self.view = Some(view);
         for event in read_events(ui, &response) {
             let made = match self.using {

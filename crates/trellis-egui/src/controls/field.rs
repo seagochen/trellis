@@ -77,6 +77,15 @@ pub enum PathAction {
     Cancel,
 }
 
+/// What a [`path_field`] gives: the field's response and what its buttons asked.
+#[derive(Clone, Debug)]
+pub struct PathFieldResponse {
+    /// The field's response.
+    pub response: Response,
+    /// What was asked this frame, if anything.
+    pub action: Option<PathAction>,
+}
+
 /// A path field with a … button saying `browse` on hover (what it lists: a server's folders),
 /// or, while `browsing`, a green ✓ and a red × in its place. Without `browsable` it is the
 /// field alone. As wide as the space it is in. The field's response and what was asked.
@@ -87,14 +96,14 @@ pub fn path_field(
     browse: &str,
     browsing: bool,
     browsable: bool,
-) -> (Response, Option<PathAction>) {
+) -> PathFieldResponse {
     let buttons = match (browsable, browsing) {
         (false, _) => 0,
         (true, false) => 1,
         (true, true) => 2,
     };
     let width = ui.available_width();
-    path_row(ui, text, hint, width, buttons, |ui, field, size| {
+    let (response, action) = path_row(ui, text, hint, width, buttons, |ui, field, size| {
         let mut action = (browsing && field.clicked()).then_some(PathAction::Confirm);
         if browsable && !browsing {
             if browse_button(ui, browse, size).clicked() {
@@ -111,7 +120,8 @@ pub fn path_field(
             }
         }
         action
-    })
+    });
+    PathFieldResponse { response, action }
 }
 
 /// A [`path_field`] `width` wide whose … button opens the program's file picker: `pick`, given
@@ -220,8 +230,8 @@ mod tests {
             let mut shown = (Rect::NOTHING, None);
             frame_ctx(&ctx, events, |ui| {
                 ui.set_width(400.0);
-                let (field, action) = path_field(ui, &mut text, "Path", "Browse", browsing, true);
-                shown = (field.rect, action);
+                let shown_field = path_field(ui, &mut text, "Path", "Browse", browsing, true);
+                shown = (shown_field.response.rect, shown_field.action);
             });
             shown
         };
@@ -242,7 +252,7 @@ mod tests {
         let (_, none) = {
             let mut out = (None, None);
             frame_ctx(&ctx, Vec::new(), |ui| {
-                out = (None::<()>, path_field(ui, &mut text, "Path", "Browse", false, false).1)
+                out = (None::<()>, path_field(ui, &mut text, "Path", "Browse", false, false).action)
             });
             out
         };

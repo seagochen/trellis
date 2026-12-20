@@ -4,7 +4,7 @@
 
 use std::ops::Range;
 
-use egui::{FontId, Rect, Response, ScrollArea, Sense, Ui};
+use egui::{FontId, Response, ScrollArea, Sense, Ui};
 
 use crate::nav::row_fill;
 
@@ -34,9 +34,10 @@ pub fn text_row_height(ui: &Ui, font: &FontId) -> f32 {
 
 /// A row as wide as `ui`, `height` high, sensing `sense`, on the list's background: the
 /// accent's soft tint when `selected` in a list with the keyboard (`focused`), the muted fill
-/// when selected in one without, a veil under the pointer. Its place and what it sensed.
-pub fn list_row(ui: &mut Ui, height: f32, sense: Sense, selected: bool, focused: bool) -> (Rect, Response) {
+/// when selected in one without, a veil under the pointer. Its response (its place is the
+/// response's `rect`).
+pub fn list_row(ui: &mut Ui, height: f32, sense: Sense, selected: bool, focused: bool) -> Response {
     let (rect, response) = ui.allocate_exact_size(egui::vec2(ui.available_width(), height), sense);
     row_fill(ui, rect, selected, focused, response.hovered());
-    (rect, response)
+    response
 }

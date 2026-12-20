@@ -83,7 +83,8 @@ impl Notifications {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let label = words.text("trellis-notifications-clear");
                 let enabled = !self.said.is_empty();
-                clear = crate::controls::tool_button(ui, enabled, icons.clear, &label).clicked();
+                let button = ui.add_enabled_ui(enabled, |ui| crate::controls::tool_button(ui, icons.clear, &label));
+                clear = button.inner.clicked();
             });
         });
         if self.said.is_empty() {

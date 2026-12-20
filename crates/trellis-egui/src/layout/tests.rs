@@ -34,11 +34,12 @@ fn draw(ctx: &Context, name: &str, fill: bool) -> Layout {
         RawInput { screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(640.0, 400.0))), ..Default::default() };
     let mut output = ctx.run_ui(input, |ui| {
         layout.available = ui.available_rect_before_wrap();
-        layout.scroll = ui.id().with(egui::IdSalt::new(name)).with(egui::IdSalt::new("page-body"));
+        let id_salt = Id::new(name);
+        layout.scroll = ui.id().with(egui::IdSalt::new(id_salt)).with(egui::IdSalt::new("page-body"));
         let spec = PageSpec {
-            id: name,
+            id_salt,
             title: Some("Title"),
-            subtitle: "Subtitle",
+            subtitle: Some("Subtitle"),
             body: if fill { Body::Fill } else { Body::Scroll { max_width: Some(320.0) } },
         };
         page(
@@ -97,11 +98,11 @@ fn a_heading_s_actions_sit_at_its_right() {
         let ctx = crate::testing::in_theme(theme);
         let mut action = Rect::NOTHING;
         frame_ctx(&ctx, Vec::new(), |ui| {
-            action = page_header_with(ui, "Overview", "What the project holds", |ui| {
+            action = page_header_with(ui, "Overview", Some("What the project holds"), |ui| {
                 crate::controls::secondary_button(ui, "New").rect
             })
             .inner;
-            page_header(ui, "Plain", "");
+            page_header(ui, "Plain", None);
             card_title(ui, "Card");
         });
         assert!(action.right() > crate::testing::screen().width() - 40.0, "{action:?}");
@@ -371,7 +372,7 @@ fn a_board_keeps_to_its_room_in_every_theme() {
 }
 
 /// A foldable card opens on a click on its title; a choice card answers clicks only while
-/// choosable; an option card is disabled the same way.
+/// its `Ui` is enabled; an option card is disabled the same way.
 #[test]
 fn foldable_and_choice_cards_answer_clicks() {
     for theme in crate::look::Theme::ALL {
@@ -379,26 +380,33 @@ fn foldable_and_choice_cards_answer_clicks() {
         let ctx = crate::testing::in_theme(theme);
         let mut shown = false;
         let draw = |ui: &mut egui::Ui, shown: &mut bool, clicked: &mut (bool, bool)| {
-            collapsible_card(ui, "card", "Advanced", "3 set", |ui| {
+            collapsible_card(ui, "card", "Advanced", Some("3 set"), |ui| {
                 *shown = true;
                 ui.label("inside");
             });
-            let choice = choice_card(ui, true, false, |ui| {
+            let choice = choice_card(ui, false, |ui| {
                 ui.label("Local");
             });
-            let disabled = option_card(ui, icon(), "Remote", "Over SSH", false);
+            let disabled = ui.add_enabled_ui(false, |ui| option_card(ui, icon(), "Remote", "Over SSH")).inner;
+            let unchoosable = ui
+                .add_enabled_ui(false, |ui| {
+                    choice_card(ui, false, |ui| {
+                        ui.label("Cloud");
+                    })
+                })
+                .inner;
             let stat = stat_tile(ui, "mAP", "0.71");
             clicked.0 |= choice.clicked();
-            clicked.1 |= disabled.clicked();
-            (choice.rect, disabled.rect, stat.rect)
+            clicked.1 |= disabled.clicked() || unchoosable.clicked();
+            (choice.rect, disabled.rect, stat.rect, unchoosable.rect)
         };
         let mut clicked = (false, false);
-        let mut rects = (Rect::NOTHING, Rect::NOTHING, Rect::NOTHING);
+        let mut rects = (Rect::NOTHING, Rect::NOTHING, Rect::NOTHING, Rect::NOTHING);
         frame_ctx(&ctx, Vec::new(), |ui| rects = draw(ui, &mut shown, &mut clicked));
         assert!(!shown, "closed at first");
         let header = egui::pos2(rects.0.center().x, rects.0.top() - 40.0);
-        let (choice, disabled) = (rects.0.center(), rects.1.center());
-        for at in [header, choice, disabled] {
+        let (choice, disabled, unchoosable) = (rects.0.center(), rects.1.center(), rects.3.center());
+        for at in [header, choice, disabled, unchoosable] {
             for event in click(at) {
                 frame_ctx(&ctx, vec![event], |ui| {
                     draw(ui, &mut shown, &mut clicked);
@@ -424,7 +432,7 @@ fn foldable_cards_with_one_salt_under_two_parents_fold_apart() {
         for (at, parent) in ["first", "second"].into_iter().enumerate() {
             ui.push_id(parent, |ui| {
                 tops[at] = ui.cursor().min;
-                collapsible_card(ui, "card", "Advanced", "", |ui| {
+                collapsible_card(ui, "card", "Advanced", None, |ui| {
                     shown[at] = true;
                     ui.label("inside");
                 });
@@ -628,9 +636,9 @@ fn every_folding_title_keeps_one_gap_after_its_mark() {
             collapsing("Log").show(ui, |ui| ui.label("inside"));
         }),
         ("collapsible_card", |ui| {
-            collapsible_card(ui, "card", "Advanced", "", |ui| {
+            collapsible_card(ui, "card", "Advanced", None, |ui| {
                 ui.label("inside");
-            })
+            });
         }),
         ("section_header", |ui| {
             crate::nav::section_header(ui, "Outline", None, &mut true, |_| {});

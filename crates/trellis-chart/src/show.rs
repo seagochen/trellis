@@ -143,7 +143,7 @@ fn resume(ui: &mut Ui, id: egui::Id, plot: Rect, ink: &Inks, state: &mut ChartSt
     );
     corner.set_clip_rect(area.intersect(ui.clip_rect()));
     let ground = corner.painter().add(egui::Shape::Noop);
-    let button = compact_button(&mut corner, true, word("trellis-chart-follow-resume"), ButtonVariant::Secondary);
+    let button = compact_button(&mut corner, word("trellis-chart-follow-resume"), ButtonVariant::Secondary);
     corner.painter().set(ground, egui::Shape::rect_filled(button.rect, RADIUS, ink.colours.plot));
     if button.clicked() {
         state.window = None;

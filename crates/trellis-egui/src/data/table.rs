@@ -586,7 +586,7 @@ fn suggestions_ui(ui: &Ui, (rect, id): (Rect, egui::Id), offered: &[String], cho
             ui.set_min_width(rect.width().max(MENU_MIN_WIDTH));
             ui.spacing_mut().item_spacing.y = 0.0;
             for (at, value) in offered.iter().enumerate() {
-                let row = crate::nav::quick_row(ui, None, &one_line(value), "", "", chosen == Some(at));
+                let row = crate::nav::quick_row(ui, None, &one_line(value), None, None, chosen == Some(at));
                 if row.clicked() {
                     taken = Some(value.clone());
                 }

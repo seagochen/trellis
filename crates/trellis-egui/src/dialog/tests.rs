@@ -25,7 +25,8 @@ fn invalid_forms_still_offer_cancel_and_ignore_enter() {
                     )
                 });
                 assert!(offered);
-                assert_eq!(answer, (ready && enter).then_some(true));
+                let expected = if ready && enter { Decision::Confirmed } else { Decision::Open };
+                assert_eq!(answer, expected);
             }
         }
     });
@@ -254,7 +255,7 @@ fn a_click_beside_a_confirm_with_a_field_keeps_it_and_escape_cancels() {
     let id = Id::new("confirm-field");
     let mut reason = String::new();
     let mut frame = |events: Vec<Event>, focus: bool| {
-        let mut answer = None;
+        let mut answer = Decision::Open;
         let mut open = false;
         frame_ctx(&ctx, events, |ui| {
             answer = confirm(ui.ctx(), id, ConfirmSpec::new("Drop", "Go"), |ui| {
@@ -270,12 +271,12 @@ fn a_click_beside_a_confirm_with_a_field_keeps_it_and_escape_cancels() {
     };
     let corner = pos2(5.0, 200.0);
     frame(Vec::new(), true);
-    assert_eq!(frame(vec![Event::Text("blurry".into())], false), (None, true));
+    assert_eq!(frame(vec![Event::Text("blurry".into())], false), (Decision::Open, true));
     frame(vec![Event::PointerMoved(corner)], false);
     frame(vec![pointer(corner, true)], false);
-    assert_eq!(frame(vec![pointer(corner, false)], false).0, None, "a click beside it does not cancel");
-    assert_eq!(frame(Vec::new(), false), (None, true), "still open the frame after");
-    assert_eq!(frame(vec![key(egui::Key::Escape)], false).0, Some(false), "Esc cancels it");
+    assert_eq!(frame(vec![pointer(corner, false)], false).0, Decision::Open, "a click beside it does not cancel");
+    assert_eq!(frame(Vec::new(), false), (Decision::Open, true), "still open the frame after");
+    assert_eq!(frame(vec![key(egui::Key::Escape)], false).0, Decision::Cancelled, "Esc cancels it");
     assert_eq!(reason, "blurry", "what was typed stayed");
 }
 
@@ -284,13 +285,16 @@ fn a_confirm_goes_ahead_on_enter_only_when_ready() {
     for ready in [false, true] {
         let ctx = themed(ready);
         let id = Id::new("ready");
-        let mut answer = None;
+        let mut answer = Decision::Open;
         for events in [Vec::new(), vec![key(egui::Key::Enter)]] {
             frame_ctx(&ctx, events, |ui| {
                 let spec = ConfirmSpec::new("Rename", "Rename").primary().width(DialogWidth::Medium);
-                answer = answer.or(confirm(ui.ctx(), id, spec, |_| ready));
+                let now = confirm(ui.ctx(), id, spec, |_| ready);
+                if answer == Decision::Open {
+                    answer = now;
+                }
             });
         }
-        assert_eq!(answer, ready.then_some(true));
+        assert_eq!(answer, if ready { Decision::Confirmed } else { Decision::Open });
     }
 }

@@ -268,7 +268,7 @@ fn a_quick_row_is_filled_when_chosen() {
     let ctx = themed(true);
     let output = frame_ctx(&ctx, Vec::new(), |ui| {
         ui.set_width(300.0);
-        let row = quick_row(ui, Some((icon(), Ink::Accent)), "Open File", "src", "Ctrl+O", true);
+        let row = quick_row(ui, Some((icon(), Ink::Accent)), "Open File", Some("src"), Some("Ctrl+O"), true);
         assert_eq!(row.rect.height(), ROW_HEIGHT);
         tool_separator(ui);
     });
@@ -310,15 +310,17 @@ fn menu_layout(enabled: bool, bar: bool, layout: Layout) -> egui_kittest::Harnes
                     choices.removed |= danger_menu_item(ui, "Remove").clicked();
                     menu_heading(ui, "Recent");
                 }
-                submenu_item(ui, "Open recent", enabled, |ui| {
-                    if matches!(layout, Layout::DisabledFirst) {
-                        MenuItem::new("Unavailable").enabled(false).show(ui);
-                    }
-                    for folder in ["folder-a", "folder-b"] {
-                        if menu_item(ui, folder).clicked() {
-                            choices.recent = Some(folder);
+                ui.add_enabled_ui(enabled, |ui| {
+                    submenu_item(ui, "Open recent", |ui| {
+                        if matches!(layout, Layout::DisabledFirst) {
+                            ui.add_enabled_ui(false, |ui| MenuItem::new("Unavailable").show(ui));
                         }
-                    }
+                        for folder in ["folder-a", "folder-b"] {
+                            if menu_item(ui, folder).clicked() {
+                                choices.recent = Some(folder);
+                            }
+                        }
+                    })
                 });
             };
             if bar {
@@ -457,7 +459,7 @@ fn entries(ui: &mut Ui, drawn: &mut Entries) {
     drawn.heading = row(ui, &mut |ui| {
         menu_heading(ui, "Clipboard");
     });
-    MenuItem::new("Paste").enabled(false).show(ui);
+    ui.add_enabled_ui(false, |ui| MenuItem::new("Paste").show(ui));
     drawn.separator = row(ui, &mut |ui| {
         menu_separator(ui);
     });
@@ -469,7 +471,7 @@ fn opened_by(opener: Opener) -> egui_kittest::Harness<'static, Entries> {
     let mut harness = egui_kittest::Harness::builder().with_size(egui::vec2(600.0, 300.0)).build_ui_state(
         move |ui, drawn: &mut Entries| {
             drawn.opener = match opener {
-                Opener::MenuBar => crate::shell::menu(ui, "Edit", |ui| entries(ui, drawn)).0.rect,
+                Opener::MenuBar => crate::shell::menu(ui, "Edit", |ui| entries(ui, drawn)).response.rect,
                 Opener::Button => {
                     let button = crate::controls::secondary_button(ui, "Edit");
                     menu_popup(&button).show(|ui| entries(ui, drawn));
@@ -609,7 +611,7 @@ fn a_disabled_item_is_never_chosen_and_a_checked_one_is_ticked() {
         with_icons(&ctx);
         let mut rects = (Rect::NOTHING, Rect::NOTHING);
         let output = frame_ctx(&ctx, Vec::new(), |ui| {
-            rects.0 = MenuItem::new("Paste").enabled(false).show(ui).rect;
+            rects.0 = ui.add_enabled_ui(false, |ui| MenuItem::new("Paste").show(ui)).inner.rect;
             rects.1 = MenuItem::new("Wrap").checked(true).show(ui).rect;
         });
         let paste_ink = output.shapes.iter().find_map(|shape| match &shape.shape {
@@ -624,7 +626,7 @@ fn a_disabled_item_is_never_chosen_and_a_checked_one_is_ticked() {
         let mut chosen = false;
         for event in click(rects.0.center()) {
             frame_ctx(&ctx, vec![event], |ui| {
-                chosen |= MenuItem::new("Paste").enabled(false).show(ui).clicked();
+                chosen |= ui.add_enabled_ui(false, |ui| MenuItem::new("Paste").show(ui)).inner.clicked();
             });
         }
         assert!(!chosen, "{dark}: a disabled item is not chosen");
@@ -663,8 +665,8 @@ fn segments_and_tabs_answer_clicks_on_other_options() {
         assert_eq!(got, (Some(View::List), Some(View::List)), "{dark}");
         let mut widths = (0.0, 0.0);
         frame_ctx(&ctx, Vec::new(), |ui| {
-            let plain = tab(ui, "Problems", false, None);
-            let counted = tab(ui, "Problems", false, Some(3));
+            let plain = tab(ui, "Problems", None, false);
+            let counted = tab(ui, "Problems", Some(3), false);
             assert_eq!(plain.rect.height(), CONTROL_HEIGHT);
             widths = (plain.rect.width(), counted.rect.width());
         });
@@ -776,7 +778,7 @@ fn bar_items_take_their_colours_and_sizes_from_the_look() {
             ui.horizontal(|ui| {
                 rects.push(status_item(ui, Some(icon()), "main", StatusEmphasis::Plain).rect);
                 rects.push(status_item(ui, None, "ssh: host", StatusEmphasis::Accent).rect);
-                rects.push(activity_item(ui, icon(), "Explorer", true, Some(120)).rect);
+                rects.push(activity_item(ui, icon(), "Explorer", Some(120), true).rect);
                 rects.push(activity_text_item(ui, "AI", "Agents", false).rect);
             });
         });
@@ -800,7 +802,7 @@ fn bar_items_take_their_colours_and_sizes_from_the_look() {
                 ui.horizontal(|ui| {
                     status_item(ui, Some(icon()), "main", StatusEmphasis::Plain);
                     status_item(ui, None, "ssh: host", StatusEmphasis::Accent);
-                    activity_item(ui, icon(), "Explorer", true, Some(120));
+                    activity_item(ui, icon(), "Explorer", Some(120), true);
                     clicked |= activity_text_item(ui, "AI", "Agents", false).clicked();
                 });
             });
@@ -842,7 +844,7 @@ fn focused_rows_tabs_and_tool_buttons_have_one_ring_in_every_theme() {
     for theme in crate::look::Theme::ALL {
         let rings = [
             ("row", crate::testing::focus_rings(theme, |ui| tree_row(ui, &file_row("a.rs", 0, None, None)))),
-            ("tab", crate::testing::focus_rings(theme, |ui| tab(ui, "Problems", true, None))),
+            ("tab", crate::testing::focus_rings(theme, |ui| tab(ui, "Problems", None, true))),
             ("tool", crate::testing::focus_rings(theme, |ui| crate::controls::icon_action(ui, icon(), "Copy"))),
         ];
         for (part, count) in rings {
@@ -858,7 +860,7 @@ fn a_count_pill_on_the_chrome_is_the_accent() {
     for theme in crate::look::Theme::ALL {
         let ctx = crate::testing::in_theme(theme);
         let output = crate::testing::frame_ctx(&ctx, Vec::new(), |ui| {
-            tab(ui, "Problems", false, Some(3));
+            tab(ui, "Problems", Some(3), false);
         });
         let palette = theme.palette();
         let pill = crate::testing::fills(&output.shapes)

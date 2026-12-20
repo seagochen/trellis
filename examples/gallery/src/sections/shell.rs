@@ -66,10 +66,10 @@ pub fn show(ui: &mut Ui, state: &mut State) {
             state.preferences = true;
         }
     });
-    if state.preferences {
-        let ctx = ui.ctx().clone();
-        state.preferences = preferences::window(&ctx, "gallery-preferences", "Preferences", |ui| settings(ui, state));
-    }
+    let ctx = ui.ctx().clone();
+    let mut open = state.preferences;
+    preferences::window(&ctx, "gallery-preferences", "Preferences", &mut open, |ui| settings(ui, state));
+    state.preferences = open;
 }
 
 /// The settings in the preferences window, in place and floating alike.
@@ -110,9 +110,9 @@ fn workbench(ui: &mut Ui, state: &mut State) {
                     nav::status_item(ui, Some(Icon::Warning.into()), "2", emphasis);
                 }
                 Part::Activity => {
-                    nav::activity_item(ui, Icon::Files, "Explorer", true, None);
-                    nav::activity_item(ui, Icon::Search, "Search", false, None);
-                    nav::activity_item(ui, Icon::SourceControl, "Source control", false, Some(2));
+                    nav::activity_item(ui, Icon::Files, "Explorer", None, true);
+                    nav::activity_item(ui, Icon::Search, "Search", None, false);
+                    nav::activity_item(ui, Icon::SourceControl, "Source control", Some(2), false);
                 }
                 Part::Side => side(ui),
                 Part::Auxiliary => {
@@ -121,8 +121,8 @@ fn workbench(ui: &mut Ui, state: &mut State) {
                 }
                 Part::Panel => {
                     ui.horizontal(|ui| {
-                        nav::tab(ui, "Problems", true, Some(2));
-                        nav::tab(ui, "Output", false, None);
+                        nav::tab(ui, "Problems", Some(2), true);
+                        nav::tab(ui, "Output", None, false);
                     });
                     caption(ui, "The panel: folded to its tabs, open, or maximized.");
                 }
@@ -212,22 +212,17 @@ fn welcome_page(ui: &mut Ui) {
             if let [left, right] = columns {
                 welcome::section(left, "Start");
                 let starts = [
-                    Start {
-                        icon: Icon::NewFile.into(),
-                        label: "New file…".to_string(),
-                        hint: String::new(),
-                        enabled: true,
-                    },
+                    Start { icon: Icon::NewFile.into(), label: "New file…".to_string(), hint: None, enabled: true },
                     Start {
                         icon: Icon::FolderOpen.into(),
                         label: "Open folder…".to_string(),
-                        hint: String::new(),
+                        hint: None,
                         enabled: true,
                     },
                     Start {
                         icon: Icon::Remote.into(),
                         label: "Connect to a server…".to_string(),
-                        hint: "No server saved".to_string(),
+                        hint: Some("No server saved".to_string()),
                         enabled: false,
                     },
                 ];
@@ -238,7 +233,7 @@ fn welcome_page(ui: &mut Ui) {
                     .map(|name| Recent {
                         name: name.to_string(),
                         place: format!("~/projects/{name}"),
-                        hint: String::new(),
+                        hint: None,
                         full: format!("~/projects/{name}"),
                     })
                     .collect();

@@ -193,7 +193,7 @@ pub fn code_header(ui: &mut Ui, label: &str, code: &str, actions: impl FnOnce(&m
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             let copy = trellis_egui::words().text("trellis-copy");
-            if controls::tool_button(ui, true, Icon::Copy, &copy).clicked() {
+            if controls::tool_button(ui, Icon::Copy, &copy).clicked() {
                 ui.ctx().copy_text(code.to_string());
             }
             actions(ui);

@@ -9,10 +9,10 @@
 //!   scroll kept from the page around it: the one gesture every canvas use zooms with;
 //! - [`Canvas`]: a viewport kept between frames with what the user and the program ask of it
 //!   (a fit, a zoom and centre, a zoom about the middle), shown over the whole area left:
-//!   the wheel zooms about the pointer, the middle or right button drags (or the left with
-//!   Space held, or always when asked), and when the left button pans always (a view
-//!   without a drawing tool) a double click fits;
-//! - [`area`]: a diagram's canvas, for a view that handles its own dragging;
+//!   the wheel zooms about the pointer, and the drags that pan are its [`Pan`]'s: the middle
+//!   or right button (or the left with Space held), the left as well with a double click
+//!   fitting (a view without a drawing tool), or none for a diagram whose program reads
+//!   its drags itself ([`Canvas::pan_by`], [`Canvas::fit_to`]);
 //! - [`bar`]: the zoom buttons ([`ViewBar::standard`] the icon set's, with the standard
 //!   shortcuts' keys), the bar under a canvas with the program's slots, the navigator;
 //! - [`label`]: a label drawn on the content, as a class's chip over a shape;
@@ -66,7 +66,7 @@
 //!
 //! ```
 //! use egui::{Event, Modifiers, PointerButton, Pos2, RawInput, Rect, Ui, pos2, vec2};
-//! use trellis_egui::canvas::Canvas;
+//! use trellis_egui::canvas::{Canvas, CanvasResponse, Pan};
 //! use trellis_egui::look::Palette;
 //!
 //! /// How near a point the pointer picks it, in screen points.
@@ -83,7 +83,7 @@
 //! impl Points {
 //!     fn show(&mut self, ui: &mut Ui) {
 //!         // 1. The canvas fills what is left, for content 200 × 100 pixels.
-//!         let (response, view) = self.canvas.show(ui, vec2(200.0, 100.0), false);
+//!         let CanvasResponse { response, view } = self.canvas.show(ui, vec2(200.0, 100.0), Pan::Secondary);
 //!         // 2. A primary click, in content units; the reach divided by the zoom.
 //!         if response.clicked_by(PointerButton::Primary)
 //!             && let Some(at) = response.interact_pointer_pos()
@@ -138,7 +138,7 @@ mod tests;
 
 use std::ops::RangeInclusive;
 
-use egui::{FontId, Painter, Pos2, Rect, Response, Sense, Ui, Vec2};
+use egui::{FontId, Pos2, Rect, Response, Sense, Ui, Vec2};
 
 use crate::look::{CANVAS_FIT_MARGIN, CANVAS_TEXT_MAX_SIZE, CANVAS_TEXT_MIN_SIZE, Palette};
 
@@ -160,8 +160,7 @@ const WHEEL_RATE: f32 = 0.0015;
 /// `response` this frame, as a factor (`exp(scroll × WHEEL_RATE)` times the pinch's), while
 /// the pointer is over it; none when nothing zoomed. The scroll read there is taken from the
 /// page, so a scroll area around the view does not scroll along. The one wheel and pinch
-/// rule of every canvas use: [`Viewport::wheel`], [`Canvas::show`], [`area`] and a chart's
-/// plot.
+/// rule of every canvas use: [`Viewport::wheel`], [`Canvas::show`] and a chart's plot.
 pub fn wheel_zoom(ui: &Ui, response: &Response) -> Option<f32> {
     if !response.hovered() {
         return None;
@@ -341,10 +340,8 @@ impl Viewport {
 }
 
 /// Which of `boxes` (the content's, at zoom 1, in the order drawn) is under `pointer` in
-/// `view`, for a canvas whose top left is at `origin`: the one drawn last of those there, as
-/// it is the one seen on top.
-pub fn hit(view: Viewport, origin: Vec2, pointer: Pos2, boxes: impl Iterator<Item = Rect>) -> Option<usize> {
-    let view = view.placed(origin);
+/// `view`: the one drawn last of those there, as it is the one seen on top.
+pub fn hit(view: View, pointer: Pos2, boxes: impl Iterator<Item = Rect>) -> Option<usize> {
     boxes.enumerate().filter(|(_, rect)| view.rect_to_screen(*rect).contains(pointer)).last().map(|(at, _)| at)
 }
 
@@ -427,8 +424,35 @@ pub struct Canvas {
     step: Option<f32>,
     /// The zoom buttons pressed (a fit aside), done next frame as [`Viewport::apply`] does.
     asks: Vec<ZoomAsk>,
+    /// A part of the content asked to be fitted to the view, applied next frame.
+    fit_area: Option<Rect>,
     /// The view of the last frame shown (the navigator's).
     last: Option<View>,
+}
+
+/// Which drags pan a [`Canvas`], and whether a double click fits it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pan {
+    /// The middle or right button, or the left while Space is held ([`Canvas::space_held`]):
+    /// a view with a drawing tool, the left button's presses being the program's.
+    Secondary,
+    /// Those and the left button always, and a double click fits: a view without a drawing
+    /// tool (a picture looked at).
+    Primary,
+    /// None, and a double click does nothing: a diagram whose program reads every drag
+    /// itself (a box moved, or the view panned with [`Canvas::pan_by`]). Its content's size
+    /// changing (a box dragged out) does not fit it again: only the first frame,
+    /// [`Canvas::fit`] and [`Canvas::fit_to`] do. The wheel still zooms.
+    None,
+}
+
+/// What a [`Canvas::show`] gives: what the pointer did on the canvas and the frame's transform.
+#[derive(Clone, Debug)]
+pub struct CanvasResponse {
+    /// What the pointer did on the canvas, on the screen.
+    pub response: Response,
+    /// The frame's transform between the content and the screen.
+    pub view: View,
 }
 
 impl Default for Canvas {
@@ -448,6 +472,7 @@ impl Canvas {
             wanted: None,
             step: None,
             asks: Vec::new(),
+            fit_area: None,
             last: None,
         }
     }
@@ -481,6 +506,18 @@ impl Canvas {
         }
     }
 
+    /// Fit `area` (of the content: a diagram's boxes, wherever they are) into the view, as far
+    /// as the canvas's [`Fit`] allows, from the next frame.
+    pub fn fit_to(&mut self, area: Rect) {
+        self.fit_area = Some(area);
+    }
+
+    /// Move the content by `delta` on the screen, from the next frame: a drag the program
+    /// read itself ([`Pan::None`]).
+    pub fn pan_by(&mut self, delta: Vec2) {
+        self.viewport.pan += delta;
+    }
+
     /// Zoom by `factor` about the middle of the view, from the next frame.
     pub fn zoom_by(&mut self, factor: f32) {
         self.step = Some(self.step.unwrap_or(1.0) * factor);
@@ -501,37 +538,46 @@ impl Canvas {
     }
 
     /// The whole area left in `ui`, on the canvas colour, for content `size` across: what was
-    /// asked done, then the drags that pan (`pan_with_primary` lets the left button pan, and a
-    /// double click fit, for a view without a drawing tool) and the wheel or a pinch
-    /// ([`wheel_zoom`]). What the pointer did and the frame's transform.
-    pub fn show(&mut self, ui: &mut Ui, size: Vec2, pan_with_primary: bool) -> (Response, View) {
+    /// asked done, then the drags that `pan` says pan (and a double click fit, with
+    /// [`Pan::Primary`]) and the wheel or a pinch ([`wheel_zoom`]). What the pointer did and
+    /// the frame's transform.
+    pub fn show(&mut self, ui: &mut Ui, size: Vec2, pan: Pan) -> CanvasResponse {
         let (rect, response) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
         let size = size.max(Vec2::splat(1.0));
-        self.asked(rect.size(), size);
-        let space = Self::space_held(ui);
-        let panning = response.dragged_by(egui::PointerButton::Middle)
-            || response.dragged_by(egui::PointerButton::Secondary)
-            || (response.dragged_by(egui::PointerButton::Primary) && (space || pan_with_primary));
+        self.asked(rect.size(), size, pan);
+        let left = match pan {
+            Pan::Secondary => Self::space_held(ui),
+            Pan::Primary => true,
+            Pan::None => false,
+        };
+        let panning = pan != Pan::None
+            && (response.dragged_by(egui::PointerButton::Middle)
+                || response.dragged_by(egui::PointerButton::Secondary)
+                || (response.dragged_by(egui::PointerButton::Primary) && left));
         if panning {
             self.viewport.pan += response.drag_delta();
         }
         self.viewport.wheel(ui, &response);
-        if response.double_clicked() && pan_with_primary {
+        if response.double_clicked() && pan == Pan::Primary {
             self.fitted_for = None;
         }
         let view = self.viewport.view(rect, size);
         self.last = Some(view);
         ui.painter_at(rect).rect_filled(rect, 0.0, Palette::of(ui).canvas);
-        (response, view)
+        CanvasResponse { response, view }
     }
 
-    /// Do what was asked, in a view of `room` for content `size` across: a fit when the
-    /// content changed or one was asked, a zoom and centre, the zoom buttons, a zoom about the
-    /// middle.
-    fn asked(&mut self, room: Vec2, size: Vec2) {
-        if self.fitted_for != Some(size) {
+    /// Do what was asked, in a view of `room` for content `size` across: a fit when first
+    /// shown, when the content changed (unless the program moves it itself, [`Pan::None`]) or
+    /// when one was asked, a zoom and centre, the zoom buttons, a zoom about the middle.
+    fn asked(&mut self, room: Vec2, size: Vec2, pan: Pan) {
+        let changed = self.fitted_for != Some(size) && (pan != Pan::None || self.fitted_for.is_none());
+        if changed {
             self.viewport.fit(Rect::from_min_size(Pos2::ZERO, size), room, self.fit);
             self.fitted_for = Some(size);
+        }
+        if let Some(area) = self.fit_area.take() {
+            self.viewport.fit(area, room, self.fit);
         }
         if let Some((zoom, centre)) = self.wanted.take() {
             self.viewport.centre_on(zoom, centre.unwrap_or((size / 2.0).to_pos2()), room);
@@ -544,31 +590,4 @@ impl Canvas {
             self.viewport.zoom_by(factor, room / 2.0);
         }
     }
-}
-
-/// A diagram's canvas: what the pointer does on it, the painter clipped to it, and its top
-/// left on the screen.
-pub struct Area {
-    /// What the pointer did on it.
-    pub response: Response,
-    /// Its painter, clipped to it.
-    pub painter: Painter,
-    /// Its top left on the screen.
-    pub origin: Vec2,
-}
-
-/// The canvas filling what is left of `ui`, clicked and dragged: a fit asked through `fit`
-/// done to `bounds` (the diagram's at zoom 1; [`Fit::Natural`]), and the wheel or a pinch
-/// zooming `view` ([`wheel_zoom`]). The view handles its own drags (a box's, or the view's pan).
-pub fn area(ui: &mut Ui, view: &mut Viewport, fit: &mut bool, bounds: Option<Rect>) -> Area {
-    let (response, painter) = ui.allocate_painter(ui.available_size(), Sense::click_and_drag());
-    let origin = response.rect.min.to_vec2();
-    if std::mem::take(fit)
-        && let Some(bounds) = bounds
-    {
-        view.fit(bounds, response.rect.size(), Fit::Natural);
-    }
-    view.wheel(ui, &response);
-    let painter = painter.with_clip_rect(response.rect);
-    Area { response, painter, origin }
 }

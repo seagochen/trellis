@@ -50,8 +50,8 @@ const PAGES: usize = 5;
 /// Draw the page.
 pub fn show(ui: &mut Ui, state: &mut State) {
     group(ui, "Page headings", |ui| {
-        layout::page_header(ui, "Street scenes", "12 480 images · 4 classes");
-        layout::page_header_with(ui, "Runs", "page_header_with: actions at the right", |ui| {
+        layout::page_header(ui, "Street scenes", Some("12 480 images · 4 classes"));
+        layout::page_header_with(ui, "Runs", Some("page_header_with: actions at the right"), |ui| {
             controls::primary_button(ui, "New run");
         });
     });
@@ -143,7 +143,7 @@ fn cards(ui: &mut Ui, state: &mut State) {
                 ui.label("On the surface, with the card's margin and radius.");
             });
             ui.add_space(tokens::SPACE_S);
-            layout::surface::collapsible_card(ui, "gallery-collapsible", "Advanced", "3 options", |ui| {
+            layout::surface::collapsible_card(ui, "gallery-collapsible", "Advanced", Some("3 options"), |ui| {
                 ui.label("What was folded away.");
             });
             ui.add_space(tokens::SPACE_S);
@@ -169,7 +169,7 @@ fn cards(ui: &mut Ui, state: &mut State) {
                     .zip([("From a folder", "Copy images in"), ("From a dataset", "COCO or YOLO")])
                     .enumerate()
                 {
-                    let chosen = layout::surface::choice_card(ui, true, state.choice == at, |ui| {
+                    let chosen = layout::surface::choice_card(ui, state.choice == at, |ui| {
                         ui.label(RichText::new(title).strong());
                         caption(ui, about);
                     });
@@ -179,8 +179,10 @@ fn cards(ui: &mut Ui, state: &mut State) {
                 }
             });
             ui.add_space(tokens::SPACE_S);
-            layout::surface::option_card(ui, Icon::Export, "Export", "Write the labels in a dataset format", true);
-            layout::surface::option_card(ui, Icon::Merge, "Merge", "Not available for this project", false);
+            layout::surface::option_card(ui, Icon::Export, "Export", "Write the labels in a dataset format");
+            ui.add_enabled_ui(false, |ui| {
+                layout::surface::option_card(ui, Icon::Merge, "Merge", "Not available for this project")
+            });
         });
     });
 }
@@ -209,7 +211,7 @@ fn board(ui: &mut Ui, state: &mut State) {
             });
         });
     });
-    if let Some((item, to)) = dropped {
+    if let Some(layout::Dropped { item, column: to }) = dropped {
         for column in &mut state.columns {
             column.items.retain(|kept| kept != &item);
         }

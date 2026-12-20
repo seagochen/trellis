@@ -71,8 +71,8 @@ pub fn activity_item<'a>(
     ui: &mut Ui,
     icon: impl Into<ImageSource<'a>>,
     label: &str,
-    active: bool,
     badge: Option<usize>,
+    active: bool,
 ) -> Response {
     activity_button(ui, Mark::Icon(icon.into()), label, active, badge)
 }

@@ -18,12 +18,13 @@ pub enum Body {
 /// A page's heading and how its body takes the space below.
 #[derive(Clone, Copy, Debug)]
 pub struct PageSpec<'a> {
-    /// Keeps the page's own scroll position apart from other pages'.
-    pub id: &'a str,
+    /// Keeps the page's own scroll position apart from other pages', salted with the `Ui`'s
+    /// id (`"settings".into()`).
+    pub id_salt: egui::Id,
     /// The title; with none, the heading's actions draw a heading of their own (or none).
     pub title: Option<&'a str>,
-    /// The muted line under the title.
-    pub subtitle: &'a str,
+    /// The muted line under the title, if any.
+    pub subtitle: Option<&'a str>,
     /// How the body takes the space below.
     pub body: Body,
 }
@@ -49,7 +50,7 @@ pub fn page_with<S, R>(
     actions: impl FnOnce(&mut Ui, &mut S),
     body: impl FnOnce(&mut Ui, &mut S) -> R,
 ) -> InnerResponse<R> {
-    ui.push_id(spec.id, |ui| {
+    ui.push_id(spec.id_salt, |ui| {
         if let Some(title) = spec.title {
             super::page_header_with(ui, title, spec.subtitle, |ui| actions(ui, state));
         } else {

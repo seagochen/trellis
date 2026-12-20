@@ -198,8 +198,8 @@ impl Gallery {
             for (material, name) in [(Material::Solid, "Solid"), (Material::Glass, "Glass")] {
                 let item = MenuItem::new(name).checked(self.look.material == material);
                 // High contrast is always solid: glass waits until it is off.
-                let item = item.enabled(self.look.contrast == Contrast::Standard);
-                if item.show(ui).clicked() {
+                let standard = self.look.contrast == Contrast::Standard;
+                if ui.add_enabled_ui(standard, |ui| item.show(ui)).inner.clicked() {
                     self.look.material = material;
                 }
             }
@@ -240,7 +240,7 @@ impl Gallery {
     /// The page shown, under its heading.
     fn page(&mut self, ui: &mut Ui) {
         layout::inset(tokens::WINDOW_MARGIN).show(ui, |ui| {
-            layout::page_header(ui, self.section.name(), self.section.about());
+            layout::page_header(ui, self.section.name(), Some(self.section.about()));
             ui.add_space(tokens::SPACE_L);
             self.pages.show(ui, self.section);
         });
@@ -263,8 +263,8 @@ impl Gallery {
                     ui,
                     Some((section.icon().into(), tint)),
                     section.name(),
-                    section.about(),
-                    "",
+                    Some(section.about()),
+                    None,
                     chosen,
                 ))
             })

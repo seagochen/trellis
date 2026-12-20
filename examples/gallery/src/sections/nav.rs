@@ -73,7 +73,7 @@ fn tabs(ui: &mut Ui, state: &mut State) {
         for (at, (label, count)) in
             [("Problems", Some(3)), ("Output", None), ("Terminal", None)].into_iter().enumerate()
         {
-            if nav::tab(ui, label, state.page == at, count).clicked() {
+            if nav::tab(ui, label, count, state.page == at).clicked() {
                 state.page = at;
             }
         }
@@ -105,7 +105,7 @@ fn tabs(ui: &mut Ui, state: &mut State) {
         let steps = [(0, "Source"), (1, "Classes"), (2, "Split"), (3, "Review")];
         let at = state.step;
         nav::steps(ui, state.step, &steps, |step| step > at);
-        if controls::compact_button(ui, true, "Next step", controls::ButtonVariant::Secondary).clicked() {
+        if controls::compact_button(ui, "Next step", controls::ButtonVariant::Secondary).clicked() {
             state.step = (state.step + 1) % steps.len();
         }
     });
@@ -164,9 +164,9 @@ fn tree(ui: &mut Ui, state: &mut State) {
     ui.add_space(tokens::SPACE_S);
     caption(ui, "Quick input's rows:");
     let tint = Ink::Muted;
-    nav::quick_row(ui, Some((Icon::File.into(), tint)), "main.rs", "src", "", true);
-    nav::quick_row(ui, Some((Icon::Settings.into(), tint)), "Preferences", "", "Ctrl+,", false);
-    nav::quick_row(ui, None, "Go to line…", "", "Ctrl+G", false);
+    nav::quick_row(ui, Some((Icon::File.into(), tint)), "main.rs", Some("src"), None, true);
+    nav::quick_row(ui, Some((Icon::Settings.into(), tint)), "Preferences", None, Some("Ctrl+,"), false);
+    nav::quick_row(ui, None, "Go to line…", None, Some("Ctrl+G"), false);
 }
 
 /// A menu as its popup shows it: a heading, items with keys, checked, disabled and dangerous,
@@ -177,7 +177,7 @@ fn menu(ui: &mut Ui, state: &mut State) {
         nav::menu_heading(ui, "File");
         MenuItem::new("New project…").keys("Ctrl+N").show(ui);
         MenuItem::new("Open…").keys("Ctrl+O").show(ui);
-        nav::submenu_item(ui, "Open recent", true, |ui| {
+        nav::submenu_item(ui, "Open recent", |ui| {
             nav::menu_item(ui, "street-scenes");
             nav::menu_item(ui, "warehouse");
         });
@@ -185,7 +185,7 @@ fn menu(ui: &mut Ui, state: &mut State) {
         if MenuItem::new("Show grid").checked(state.grid).show(ui).clicked() {
             state.grid = !state.grid;
         }
-        MenuItem::new("Export…").enabled(false).show(ui);
+        ui.add_enabled_ui(false, |ui| MenuItem::new("Export…").show(ui));
         nav::menu_separator(ui);
         nav::danger_menu_item(ui, "Delete project");
     });
@@ -206,9 +206,9 @@ fn bars(ui: &mut Ui) {
                     ui,
                     |ui, part| match part {
                         Part::Activity => {
-                            nav::activity_item(ui, Icon::Files, "Explorer", true, None);
-                            nav::activity_item(ui, Icon::Search, "Search", false, None);
-                            nav::activity_item(ui, Icon::SourceControl, "Source control", false, Some(3));
+                            nav::activity_item(ui, Icon::Files, "Explorer", None, true);
+                            nav::activity_item(ui, Icon::Search, "Search", None, false);
+                            nav::activity_item(ui, Icon::SourceControl, "Source control", Some(3), false);
                             nav::activity_text_item(ui, "Py", "Python", false);
                         }
                         Part::Status => {

@@ -174,9 +174,9 @@ mod tests {
         ("primary_button", |ui| controls::primary_button(ui, "Save")),
         ("secondary_button", |ui| controls::secondary_button(ui, "Cancel")),
         ("danger_button", |ui| controls::danger_button(ui, "Delete")),
-        ("compact_button", |ui| controls::compact_button(ui, true, "Apply", ButtonVariant::Secondary)),
+        ("compact_button", |ui| controls::compact_button(ui, "Apply", ButtonVariant::Secondary)),
         ("compact_icon_text_button", |ui| {
-            controls::compact_icon_text_button(ui, true, icon(), "Add row", ButtonVariant::Secondary)
+            controls::compact_icon_text_button(ui, icon(), "Add row", ButtonVariant::Secondary)
         }),
         ("icon_text_button", |ui| controls::icon_text_button(ui, icon(), "Run", ButtonVariant::Primary)),
         ("icon_button", |ui| {
@@ -206,23 +206,23 @@ mod tests {
             controls::combo_box(ui, "c", "One").choose(ui, &mut chosen, [(0, "One"), (1, "Two")])
         }),
         ("choice_card", |ui| {
-            layout::choice_card(ui, true, false, |ui| {
+            layout::choice_card(ui, false, |ui| {
                 ui.label("card");
             })
         }),
-        ("option_card", |ui| layout::option_card(ui, icon(), "Export", "about", true)),
+        ("option_card", |ui| layout::option_card(ui, icon(), "Export", "about")),
         ("collapsing", |ui| layout::collapsing("Log").show(ui, |ui| ui.label("inside")).header_response),
         ("nav_item", |ui| nav::nav_item(ui, icon(), "Images", false)),
         ("nav_group", |ui| nav::nav_group(ui, "Project", 3, true)),
-        ("tab", |ui| nav::tab(ui, "Problems", false, None)),
-        ("chosen tab", |ui| nav::tab(ui, "Problems", true, Some(2))),
-        ("activity_item", |ui| nav::activity_item(ui, icon(), "Explorer", false, None)),
+        ("tab", |ui| nav::tab(ui, "Problems", None, false)),
+        ("chosen tab", |ui| nav::tab(ui, "Problems", Some(2), true)),
+        ("activity_item", |ui| nav::activity_item(ui, icon(), "Explorer", None, false)),
         ("status_item", |ui| nav::status_item(ui, None, "main", nav::StatusEmphasis::Plain)),
         ("menu_item", |ui| nav::menu_item(ui, "Open")),
-        ("welcome::link", |ui| welcome::link(ui, icon(), "New file", "", true)),
+        ("welcome::link", |ui| welcome::link(ui, icon(), "New file", None)),
         ("welcome::recent", |ui| welcome::recent(ui, "trellis", "~/p")),
         ("icon_action_lit", |ui| controls::icon_action_lit(ui, icon(), "Wrap", true)),
-        ("tool_button", |ui| controls::tool_button(ui, true, icon(), "Cut")),
+        ("tool_button", |ui| controls::tool_button(ui, icon(), "Cut")),
         ("tree_row", |ui| {
             let row = nav::TreeRow {
                 depth: 0,

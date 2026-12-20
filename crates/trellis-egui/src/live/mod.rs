@@ -30,7 +30,7 @@ use std::time::Instant;
 
 use egui::{Align2, Rect, Response, Sense, TextureId, TextureOptions, Ui, Vec2, WidgetInfo, WidgetType};
 
-use crate::canvas::{Canvas, View};
+use crate::canvas::{Canvas, CanvasResponse, Pan, View};
 use crate::layout::{OverlayCorner, overlay_badge};
 use crate::look::{BODY_SIZE, NO_TINT, Palette, SPACE_L, Tone, ink_on};
 use crate::texture::{Texture, WHOLE};
@@ -303,7 +303,7 @@ impl Live {
         let (response, view, input) = match self.mode {
             Mode::Canvas => {
                 let size = picture.map_or(Vec2::splat(1.0), |picture| picture.size);
-                let (response, view) = self.canvas.show(ui, size, true);
+                let CanvasResponse { response, view } = self.canvas.show(ui, size, Pan::Primary);
                 if let Some(picture) = picture {
                     paint(ui, view.rect, view.content_rect(), picture.id);
                 }

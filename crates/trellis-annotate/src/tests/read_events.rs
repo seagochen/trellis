@@ -3,7 +3,7 @@
 
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, Vec2, pos2};
 use egui_kittest::Harness;
-use trellis_egui::canvas::Canvas;
+use trellis_egui::canvas::{Canvas, CanvasResponse, Pan};
 
 use crate::tools::{PolygonTool, read_events};
 
@@ -24,7 +24,7 @@ struct Page {
 
 impl Page {
     fn show(&mut self, ui: &mut egui::Ui) {
-        let (response, view) = self.canvas.show(ui, Vec2::new(200.0, 100.0), false);
+        let CanvasResponse { response, view } = self.canvas.show(ui, Vec2::new(200.0, 100.0), Pan::Secondary);
         self.canvas_rect = response.rect;
         egui::Area::new(egui::Id::new("field")).fixed_pos(pos2(5.0, 5.0)).order(egui::Order::Foreground).show(
             ui.ctx(),

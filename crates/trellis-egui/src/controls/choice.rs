@@ -34,11 +34,6 @@ pub fn slider(ui: &mut Ui, slider: egui::Slider<'_>) -> Response {
     .inner
 }
 
-/// A [`slider`] that takes input only while `enabled`.
-pub fn slider_enabled(ui: &mut Ui, enabled: bool, slider: egui::Slider<'_>) -> Response {
-    ui.add_enabled_ui(enabled, |ui| self::slider(ui, slider)).inner
-}
-
 /// A setting switched on or off, labelled `label`, a control's height. Its response: `changed`
 /// when switched, and the place to hang a hover explanation (`on_hover_text`) on.
 #[expect(clippy::disallowed_methods, reason = "a Trellis control: egui's Checkbox made here at the look's height")]
@@ -97,7 +92,7 @@ pub fn text_choice_menu(
 ) -> bool {
     ui.push_id(id_salt, |ui| {
         let current = choices.iter().find(|(value, _)| value == selected).map_or(label, |(_, name)| name.as_str());
-        let response = text_menu_button(ui, current, label, !choices.is_empty());
+        let response = ui.add_enabled_ui(!choices.is_empty(), |ui| text_menu_button(ui, current, label)).inner;
         selection_popup(ui, &response, selected, choices)
     })
     .inner
@@ -107,19 +102,19 @@ pub fn text_choice_menu(
 /// "`label`: `current`", and assistive technology hears the same as a combo box. Clicking it
 /// does nothing by itself: the program opens what it chooses under it with
 /// [`crate::nav::menu_popup`] (a slider, a few fields, a list), as [`text_choice_menu`] opens
-/// a list of choices. Takes no clicks unless `enabled`.
+/// a list of choices. Disabled with the `Ui` (`ui.add_enabled_ui`), it takes no clicks.
 ///
 /// ```no_run
 /// # fn draw(ui: &mut egui::Ui, level: &mut u8) {
 /// use trellis_egui::{controls, nav};
-/// let trigger = controls::text_menu_button(ui, &format!("Level {level}"), "Detail", true);
+/// let trigger = controls::text_menu_button(ui, &format!("Level {level}"), "Detail");
 /// nav::menu_popup(&trigger).show(|ui| controls::slider(ui, egui::Slider::new(level, 1..=9)));
 /// # }
 /// ```
-pub fn text_menu_button(ui: &mut Ui, current: &str, label: &str, enabled: bool) -> Response {
+pub fn text_menu_button(ui: &mut Ui, current: &str, label: &str) -> Response {
     let said = format!("{label}: {current}");
     let response = ui
-        .add_enabled(enabled, egui::Label::new(RichText::new(current).small()).selectable(false).sense(Sense::click()))
+        .add(egui::Label::new(RichText::new(current).small()).selectable(false).sense(Sense::click()))
         .on_hover_text(&said);
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::ComboBox, response.enabled(), &said));
     response
@@ -186,7 +181,7 @@ pub fn suggestions(
                 ui.spacing_mut().item_spacing.y = 0.0;
                 for (at, item) in items.into_iter().enumerate() {
                     let response =
-                        crate::nav::quick_row(ui, Some((item.icon, tint)), item.label, "", "", at == selected);
+                        crate::nav::quick_row(ui, Some((item.icon, tint)), item.label, None, None, at == selected);
                     if at == selected {
                         response.scroll_to_me(None);
                     }
@@ -258,7 +253,7 @@ mod tests {
         frame_ctx(&ctx, Vec::new(), |ui| {
             let before = ui.visuals().clone();
             let mut value = 0.5_f32;
-            let response = slider_enabled(ui, false, egui::Slider::new(&mut value, 0.0..=1.0));
+            let response = ui.add_enabled_ui(false, |ui| slider(ui, egui::Slider::new(&mut value, 0.0..=1.0))).inner;
             assert!(!response.enabled());
             assert_eq!(ui.visuals(), &before);
         });
@@ -335,8 +330,8 @@ mod tests {
             let ctx = crate::testing::in_theme(theme);
             let mut rects = [Rect::NOTHING; 2];
             let output = frame_ctx(&ctx, Vec::new(), |ui| {
-                rects[0] = text_menu_button(ui, "Alpha", "Task", true).rect;
-                rects[1] = text_menu_button(ui, "Beta", "Task", false).rect;
+                rects[0] = text_menu_button(ui, "Alpha", "Task").rect;
+                rects[1] = ui.add_enabled_ui(false, |ui| text_menu_button(ui, "Beta", "Task")).inner.rect;
             });
             for rect in rects {
                 assert!(rect.height() <= CONTROL_HEIGHT, "{}: {rect:?}", theme.label());
@@ -366,7 +361,8 @@ mod tests {
         let mut harness = egui_kittest::Harness::builder().build_ui_state(
             |ui, state: &mut (u8, bool)| {
                 let (level, enabled) = state;
-                let trigger = text_menu_button(ui, &format!("Level {level}"), "Detail", *enabled);
+                let label = format!("Level {level}");
+                let trigger = ui.add_enabled_ui(*enabled, |ui| text_menu_button(ui, &label, "Detail")).inner;
                 crate::nav::menu_popup(&trigger).show(|ui| slider(ui, egui::Slider::new(level, 1..=9)));
             },
             (3_u8, true),

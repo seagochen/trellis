@@ -217,7 +217,7 @@ pub fn toast_detailed(
             }
             actions(ui);
             if dismissable {
-                dismissed = crate::controls::dismiss_button(ui, &crate::words().text("trellis-close"));
+                dismissed = crate::controls::dismiss_button(ui, &crate::words().text("trellis-close")).clicked();
             }
         });
     });
@@ -225,18 +225,18 @@ pub fn toast_detailed(
 }
 
 /// A strip across the page or dialog in `tone`'s soft fill (marked under high contrast, see the
-/// module): `text` in its ink (pass
-/// `RichText::new(..).strong()` for a strong one; empty for none), then `actions` in the same
-/// wrapped row and, when `dismissable`, a × at the right end. True when the × was clicked.
+/// module): `text` in its ink (pass `Some(RichText::new(..).strong())` for a strong one;
+/// `None::<&str>` for none), then `actions` in the same wrapped row and, when `dismissable`,
+/// a × at the right end. True when the × was clicked.
 pub fn banner(
     ui: &mut Ui,
     tone: Tone,
-    text: impl Into<RichText>,
-    actions: impl FnOnce(&mut Ui),
+    text: Option<impl Into<RichText>>,
     dismissable: bool,
+    actions: impl FnOnce(&mut Ui),
 ) -> bool {
     use egui::{Align, Layout};
-    let text = text.into();
+    let text = text.map(Into::into);
     let palette = Palette::of(ui);
     let ink = tone.ink(&palette);
     let mark = tone_mark(&palette, tone);
@@ -248,7 +248,7 @@ pub fn banner(
                 if let Some(mark) = mark {
                     ui.add(mark);
                 }
-                if !text.is_empty() {
+                if let Some(text) = text {
                     ui.add(egui::Label::new(text.color(ink)).wrap());
                 }
                 actions(ui);
@@ -256,7 +256,7 @@ pub fn banner(
         };
         if dismissable {
             ui.allocate_ui_with_layout(line(ui), Layout::right_to_left(Align::Center), |ui| {
-                let clicked = crate::controls::dismiss_button(ui, &crate::words().text("trellis-close"));
+                let clicked = crate::controls::dismiss_button(ui, &crate::words().text("trellis-close")).clicked();
                 row(ui);
                 clicked
             })

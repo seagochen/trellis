@@ -53,18 +53,19 @@ fn a_point_maps_to_the_screen_and_back() {
 
 #[test]
 fn the_box_under_the_pointer_is_the_one_drawn_last_there() {
-    let mut view = Viewport::new(0.2..=3.0);
-    view.zoom = 2.0;
-    let origin = Vec2::new(100.0, 0.0);
+    let mut viewport = Viewport::new(0.2..=3.0);
+    viewport.zoom = 2.0;
+    let view =
+        viewport.view(Rect::from_min_size(Pos2::new(100.0, 0.0), Vec2::new(400.0, 300.0)), Vec2::new(90.0, 20.0));
     let boxes = [
         Rect::from_min_size(Pos2::new(0.0, 0.0), Vec2::new(50.0, 20.0)),
         Rect::from_min_size(Pos2::new(40.0, 0.0), Vec2::new(50.0, 20.0)),
     ];
     // At zoom 2 the first spans 100–200 across, the second 180–280.
-    assert_eq!(hit(view, origin, Pos2::new(150.0, 10.0), boxes.into_iter()), Some(0));
-    assert_eq!(hit(view, origin, Pos2::new(190.0, 10.0), boxes.into_iter()), Some(1), "overlapping: the top one");
-    assert_eq!(hit(view, origin, Pos2::new(100.0, 0.0), boxes.into_iter()), Some(0), "its edge is in it");
-    assert_eq!(hit(view, origin, Pos2::new(99.0, 10.0), boxes.into_iter()), None);
+    assert_eq!(hit(view, Pos2::new(150.0, 10.0), boxes.into_iter()), Some(0));
+    assert_eq!(hit(view, Pos2::new(190.0, 10.0), boxes.into_iter()), Some(1), "overlapping: the top one");
+    assert_eq!(hit(view, Pos2::new(100.0, 0.0), boxes.into_iter()), Some(0), "its edge is in it");
+    assert_eq!(hit(view, Pos2::new(99.0, 10.0), boxes.into_iter()), None);
 }
 
 #[test]
@@ -90,7 +91,7 @@ fn a_canvas_fits_its_content_when_first_shown_and_does_what_is_asked_next_frame(
         let mut canvas = Canvas::new(0.02..=64.0, Fit::Fill);
         let size = Vec2::new(2000.0, 1000.0);
         let mut view = None;
-        let output = frame_ctx(&ctx, Vec::new(), |ui| view = Some(canvas.show(ui, size, true).1));
+        let output = frame_ctx(&ctx, Vec::new(), |ui| view = Some(canvas.show(ui, size, Pan::Primary).view));
         let view = view.expect("the canvas is drawn in the frame");
         assert!((view.content_rect().center() - view.rect.center()).length() < 0.01, "centred");
         assert!(view.content_rect().width() <= view.rect.width() - 2.0 * CANVAS_FIT_MARGIN + 0.01);
@@ -105,12 +106,12 @@ fn a_canvas_fits_its_content_when_first_shown_and_does_what_is_asked_next_frame(
         canvas.apply(ZoomAsk::In);
         assert_eq!(canvas.zoom(), zoom, "not before the next frame");
         frame_ctx(&ctx, Vec::new(), |ui| {
-            canvas.show(ui, size, true);
+            canvas.show(ui, size, Pan::Primary);
         });
         assert!((canvas.zoom() - zoom * ZOOM_STEP).abs() < 0.0001);
         canvas.set_view(1.0, Some(Pos2::new(100.0, 100.0)));
         let mut shown = None;
-        frame_ctx(&ctx, Vec::new(), |ui| shown = Some(canvas.show(ui, size, true).1));
+        frame_ctx(&ctx, Vec::new(), |ui| shown = Some(canvas.show(ui, size, Pan::Primary).view));
         let shown = shown.expect("the canvas is drawn in the frame");
         assert_eq!(canvas.zoom(), 1.0);
         assert!((shown.to_screen(Pos2::new(100.0, 100.0)) - shown.rect.center()).length() < 0.01);
@@ -199,7 +200,7 @@ fn a_canvas_fits_small_content_by_its_fit_natural_at_its_size_fill_to_the_view()
     for (fit, natural) in [(Fit::Natural, true), (Fit::Fill, false)] {
         let mut canvas = Canvas::new(IMAGE_ZOOMS, fit);
         let mut view = None;
-        frame_ctx(&ctx, Vec::new(), |ui| view = Some(canvas.show(ui, small, true).1));
+        frame_ctx(&ctx, Vec::new(), |ui| view = Some(canvas.show(ui, small, Pan::Primary).view));
         let view = view.expect("the canvas is drawn in the frame");
         if natural {
             assert_eq!(canvas.zoom(), 1.0, "a picture looked at keeps its size");
@@ -220,7 +221,7 @@ fn the_navigator_s_ground_has_the_corners_of_its_picture() {
         let ctx = crate::testing::in_theme(theme);
         let mut canvas = Canvas::default();
         let output = frame_ctx(&ctx, Vec::new(), |ui| {
-            ui.allocate_ui(Vec2::new(400.0, 300.0), |ui| canvas.show(ui, Vec2::new(160.0, 90.0), false));
+            ui.allocate_ui(Vec2::new(400.0, 300.0), |ui| canvas.show(ui, Vec2::new(160.0, 90.0), Pan::Secondary));
             ui.allocate_ui(Vec2::new(200.0, 400.0), |ui| navigator(ui, &mut canvas, egui::TextureId::default()));
         });
         let painted = crate::testing::shapes(&output.shapes);
@@ -269,7 +270,7 @@ fn page() -> egui_kittest::Harness<'static, Page> {
                 let output = egui::ScrollArea::vertical().show(ui, |ui| {
                     ui.allocate_space(Vec2::new(ui.available_width(), 100.0));
                     ui.allocate_ui(Vec2::new(ui.available_width(), 200.0), |ui| {
-                        page.canvas.show(ui, Vec2::new(200.0, 100.0), true);
+                        page.canvas.show(ui, Vec2::new(200.0, 100.0), Pan::Primary);
                     });
                     ui.allocate_space(Vec2::new(ui.available_width(), 600.0));
                 });
@@ -322,25 +323,79 @@ fn the_wheel_and_a_pinch_zoom_a_canvas_in_a_scroll_area_and_the_page_stays() {
 }
 
 #[test]
-fn a_diagram_s_area_zooms_with_the_wheel_and_a_pinch() {
+fn a_diagram_s_canvas_zooms_with_the_wheel_and_a_pinch() {
     let mut harness = egui_kittest::Harness::builder().with_size(Vec2::new(400.0, 300.0)).build_ui_state(
-        |ui, (view, origin): &mut (Viewport, Vec2)| {
-            *origin = area(ui, view, &mut false, None).origin;
+        |ui, canvas: &mut Canvas| {
+            canvas.show(ui, Vec2::new(100.0, 50.0), Pan::None);
         },
-        (Viewport::new(0.1..=10.0), Vec2::ZERO),
+        Canvas::new(0.1..=10.0, Fit::Natural),
     );
     harness.run();
     let over = Pos2::new(100.0, 100.0);
-    let content = |(view, origin): &(Viewport, Vec2)| view.to_content(over, *origin);
+    let content = |canvas: &Canvas| canvas.last().map_or(Pos2::ZERO, |view| view.to_content(over));
     let under = content(harness.state());
     harness.hover_at(over);
     harness.event(egui::Event::Zoom(2.0));
     harness.run_steps(2);
-    assert_eq!(harness.state().0.zoom, 2.0);
+    assert_eq!(harness.state().zoom(), 2.0);
     assert!((content(harness.state()) - under).length() < 1e-3, "about the pointer");
     harness.event(wheel(120.0));
     harness.run_steps(60);
-    assert!(harness.state().0.zoom > 2.0, "the wheel up zooms in");
+    assert!(harness.state().zoom() > 2.0, "the wheel up zooms in");
+}
+
+/// `canvas` shown for content `size` with `pan` in a frame of `events`: the frame's view.
+fn shown(ctx: &egui::Context, canvas: &mut Canvas, size: Vec2, pan: Pan, events: Vec<egui::Event>) -> View {
+    let mut view = None;
+    frame_ctx(ctx, events, |ui| view = Some(canvas.show(ui, size, pan).view));
+    view.expect("the canvas is drawn in the frame")
+}
+
+/// A left drag pans a canvas only when its [`Pan`] says so.
+#[test]
+fn a_canvas_pans_with_the_left_button_only_as_its_pan_says() {
+    for (pan, moves) in [(Pan::Primary, true), (Pan::Secondary, false), (Pan::None, false)] {
+        let ctx = themed(false);
+        let mut canvas = Canvas::new(IMAGE_ZOOMS, Fit::Natural);
+        let size = Vec2::new(200.0, 100.0);
+        let before = shown(&ctx, &mut canvas, size, pan, Vec::new());
+        let from = before.rect.center();
+        let (half, to) = (from + Vec2::new(20.0, 0.0), from + Vec2::new(40.0, 0.0));
+        let drag = [
+            egui::Event::PointerMoved(from),
+            crate::testing::pointer(from, true),
+            egui::Event::PointerMoved(half),
+            egui::Event::PointerMoved(to),
+            crate::testing::pointer(to, false),
+        ];
+        for event in drag {
+            shown(&ctx, &mut canvas, size, pan, vec![event]);
+        }
+        let after = shown(&ctx, &mut canvas, size, pan, Vec::new());
+        assert_eq!(after.origin != before.origin, moves, "{pan:?}");
+    }
+}
+
+/// A diagram's canvas ([`Pan::None`]) is panned and fitted by its program: its content growing
+/// does not fit it again, [`Canvas::pan_by`] moves it and [`Canvas::fit_to`] fits a part of it
+/// wherever it is.
+#[test]
+fn a_diagram_s_canvas_is_panned_and_fitted_by_its_program() {
+    let ctx = themed(false);
+    let mut canvas = Canvas::new(0.2..=2.0, Fit::Natural);
+    let first = shown(&ctx, &mut canvas, Vec2::new(200.0, 100.0), Pan::None, Vec::new());
+    let grown = Vec2::new(2000.0, 1000.0);
+    let after = shown(&ctx, &mut canvas, grown, Pan::None, Vec::new());
+    assert_eq!((after.origin, after.zoom), (first.origin, first.zoom), "not fitted again");
+    canvas.pan_by(Vec2::new(30.0, -10.0));
+    let panned = shown(&ctx, &mut canvas, grown, Pan::None, Vec::new());
+    assert_eq!(panned.origin, first.origin + Vec2::new(30.0, -10.0));
+    let boxes = Rect::from_min_size(Pos2::new(-500.0, -200.0), Vec2::new(1000.0, 400.0));
+    canvas.fit_to(boxes);
+    let fitted = shown(&ctx, &mut canvas, grown, Pan::None, Vec::new());
+    let placed = fitted.rect_to_screen(boxes);
+    assert!((placed.center() - fitted.rect.center()).length() < 0.01, "centred");
+    assert!(placed.width() <= fitted.rect.width() - 2.0 * CANVAS_FIT_MARGIN + 0.01);
 }
 
 #[test]
@@ -349,9 +404,9 @@ fn the_zoom_buttons_mean_the_same_to_a_viewport_and_a_canvas() {
     let size = Vec2::new(2000.0, 1000.0);
     let mut canvas = Canvas::new(IMAGE_ZOOMS, Fit::Fill);
     let mut shown = None;
-    frame_ctx(&ctx, Vec::new(), |ui| shown = Some(canvas.show(ui, size, true).1));
+    frame_ctx(&ctx, Vec::new(), |ui| shown = Some(canvas.show(ui, size, Pan::Primary).view));
     canvas.set_view(0.5, Some(Pos2::new(300.0, 200.0)));
-    frame_ctx(&ctx, Vec::new(), |ui| shown = Some(canvas.show(ui, size, true).1));
+    frame_ctx(&ctx, Vec::new(), |ui| shown = Some(canvas.show(ui, size, Pan::Primary).view));
     let before = shown.expect("the canvas is drawn in the frame");
     let middle = before.to_content(before.rect.center());
     // A viewport where the canvas is, asked the same.
@@ -359,7 +414,7 @@ fn the_zoom_buttons_mean_the_same_to_a_viewport_and_a_canvas() {
     viewport.zoom = before.zoom;
     assert!(!viewport.apply(ZoomAsk::Actual, before.rect.size()));
     canvas.apply(ZoomAsk::Actual);
-    frame_ctx(&ctx, Vec::new(), |ui| shown = Some(canvas.show(ui, size, true).1));
+    frame_ctx(&ctx, Vec::new(), |ui| shown = Some(canvas.show(ui, size, Pan::Primary).view));
     let after = shown.expect("the canvas is drawn in the frame");
     assert_eq!(after.zoom, 1.0);
     assert!((after.to_content(after.rect.center()) - middle).length() < 0.01, "what was in the middle stays");

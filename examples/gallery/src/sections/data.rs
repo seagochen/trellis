@@ -14,15 +14,15 @@ use super::{boxed, caption, group};
 const ROWS: usize = 100_000;
 
 /// What quick pick offers: (icon, name, where, keys).
-const COMMANDS: [(Icon, &str, &str, &str); 8] = [
-    (Icon::File, "main.rs", "src", ""),
-    (Icon::File, "lib.rs", "crates/trellis/src", ""),
-    (Icon::Settings, "Preferences", "Command", "Ctrl+,"),
-    (Icon::Search, "Find in files", "Command", "Ctrl+Shift+F"),
-    (Icon::Terminal, "New terminal", "Command", "Ctrl+`"),
-    (Icon::Branch, "Switch branch", "Command", ""),
-    (Icon::Keyboard, "Keyboard shortcuts", "Command", "Ctrl+K Ctrl+S"),
-    (Icon::FileText, "markdown.rs", "examples/gallery/src/sections", ""),
+const COMMANDS: [(Icon, &str, &str, Option<&str>); 8] = [
+    (Icon::File, "main.rs", "src", None),
+    (Icon::File, "lib.rs", "crates/trellis/src", None),
+    (Icon::Settings, "Preferences", "Command", Some("Ctrl+,")),
+    (Icon::Search, "Find in files", "Command", Some("Ctrl+Shift+F")),
+    (Icon::Terminal, "New terminal", "Command", Some("Ctrl+`")),
+    (Icon::Branch, "Switch branch", "Command", None),
+    (Icon::Keyboard, "Keyboard shortcuts", "Command", Some("Ctrl+K Ctrl+S")),
+    (Icon::FileText, "markdown.rs", "examples/gallery/src/sections", None),
 ];
 
 /// The table's rows: a class, its count, its colour, a note.
@@ -126,10 +126,9 @@ pub fn show(ui: &mut Ui, state: &mut State) {
             let area = ScrollArea::vertical().id_salt("gallery-rows").auto_shrink([false, false]);
             let palette = Palette::of(ui);
             state.shown = data::virtual_rows(ui, area, tokens::ROW_HEIGHT, ROWS, |ui, row| {
-                let (rect, response) =
-                    data::list_row(ui, tokens::ROW_HEIGHT, Sense::click(), state.chosen == row, true);
+                let response = data::list_row(ui, tokens::ROW_HEIGHT, Sense::click(), state.chosen == row, true);
                 let text = format!("Row {row:>6} · image_{row:06}.jpg");
-                let at = rect.left_center() + egui::vec2(tokens::SPACE_S, 0.0);
+                let at = response.rect.left_center() + egui::vec2(tokens::SPACE_S, 0.0);
                 let font = egui::TextStyle::Body.resolve(ui.style());
                 ui.painter().text(at, egui::Align2::LEFT_CENTER, text, font, palette.text);
                 if response.clicked() {
@@ -189,7 +188,7 @@ fn quick(ui: &mut Ui, state: &mut State) {
     let answer = pick.show(ui, popup, shown.len(), |ui, selected, moved| {
         data::pick_rows(ui, &shown, selected, moved, "Nothing matches", |ui, at, chosen| {
             let (icon, name, place, keys) = COMMANDS.get(*at)?;
-            Some(nav::quick_row(ui, Some(((*icon).into(), tint)), name, place, keys, chosen))
+            Some(nav::quick_row(ui, Some(((*icon).into(), tint)), name, Some(place), *keys, chosen))
         })
     });
     match answer {

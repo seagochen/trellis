@@ -86,16 +86,16 @@ pub fn narrow<R>(ui: &mut Ui, width: f32, contents: impl FnOnce(&mut Ui) -> R) -
 
 /// A card that folds away under its title, closed at first (a preferences group, a run's
 /// parameters): the folding mark ([`crate::icons::paint_fold_before`]) then the title, and
-/// `summary` in muted text beside it saying what is folded away; the whole title row folds and
-/// unfolds it. `id_salt`, salted with `ui`'s id, keeps whether it is open: cards with the same
-/// salt under different parents fold apart.
+/// `summary` in muted text beside it saying what is folded away (none without it); the whole
+/// title row folds and unfolds it. `id_salt`, salted with `ui`'s id, keeps whether it is open:
+/// cards with the same salt under different parents fold apart. The card's response.
 pub fn collapsible_card(
     ui: &mut Ui,
     id_salt: impl egui::AsIdSalt,
     title: &str,
-    summary: &str,
+    summary: Option<&str>,
     content: impl FnOnce(&mut Ui),
-) {
+) -> InnerResponse<()> {
     let palette = Palette::of(ui);
     let id = ui.make_persistent_id(id_salt);
     let mut state = egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, false);
@@ -117,16 +117,16 @@ pub fn collapsible_card(
             ui.add_space(SPACE_S);
             content(ui);
         });
-    });
+    })
 }
 
 /// A [`collapsible_card`]'s title row: `title` in the buttons' text, `summary` small and muted
 /// after it.
-fn card_heading(ui: &Ui, title: &str, summary: &str, palette: &Palette) -> egui::text::LayoutJob {
+fn card_heading(ui: &Ui, title: &str, summary: Option<&str>, palette: &Palette) -> egui::text::LayoutJob {
     let mut heading = egui::text::LayoutJob::default();
     let font = ui.style().text_styles.get(&egui::TextStyle::Button).cloned().unwrap_or_default();
     heading.append(title, 0.0, egui::TextFormat { font_id: font, color: palette.text, ..Default::default() });
-    if !summary.is_empty() {
+    if let Some(summary) = summary {
         let format = egui::TextFormat {
             font_id: egui::FontId::proportional(SMALL_SIZE),
             color: palette.text_muted,
@@ -232,10 +232,12 @@ pub fn more_below<R>(ui: &Ui, output: &egui::scroll_area::ScrollAreaOutput<R>) {
 }
 
 /// A card that is chosen by a click (an environment, a model directory, a way to go on)
-/// around `contents`: with `choosable` a click on it (not on its buttons, which stay on top)
-/// chooses it, its border stronger under the pointer; `selected` is outlined in the accent.
-pub fn choice_card(ui: &mut Ui, choosable: bool, selected: bool, contents: impl FnOnce(&mut Ui)) -> Response {
+/// around `contents`: a click on it (not on its buttons, which stay on top) chooses it, its
+/// border stronger under the pointer; `selected` is outlined in the accent. Disabled with the
+/// `Ui` (`ui.add_enabled_ui`), it cannot be chosen, and its contents are disabled with it.
+pub fn choice_card(ui: &mut Ui, selected: bool, contents: impl FnOnce(&mut Ui)) -> Response {
     let palette = Palette::of(ui);
+    let choosable = ui.is_enabled();
     let sense = if choosable { egui::Sense::click() } else { egui::Sense::hover() };
     let scoped = ui.scope_builder(egui::UiBuilder::new().sense(sense), |ui| {
         let hovered = choosable && ui.response().hovered();
@@ -255,18 +257,13 @@ pub fn choice_card(ui: &mut Ui, choosable: bool, selected: bool, contents: impl 
 }
 
 /// One of a few ways to go on, as a [`choice_card`]: `icon`, `title` in bold and what it
-/// does (`about`) as a note below; faint and not choosable unless `enabled`. Clicked when
-/// chosen.
-pub fn option_card<'a>(
-    ui: &mut Ui,
-    icon: impl Into<ImageSource<'a>>,
-    title: &str,
-    about: &str,
-    enabled: bool,
-) -> Response {
+/// does (`about`) as a note below; disabled with the `Ui` (`ui.add_enabled_ui`), faint and
+/// not choosable. Clicked when chosen.
+pub fn option_card<'a>(ui: &mut Ui, icon: impl Into<ImageSource<'a>>, title: &str, about: &str) -> Response {
     let palette = Palette::of(ui);
     let icon = icon.into();
-    choice_card(ui, enabled, false, |ui| {
+    let enabled = ui.is_enabled();
+    choice_card(ui, false, |ui| {
         ui.horizontal(|ui| {
             let ink = if enabled { Ink::Accent } else { Ink::Muted };
             ui.add(crate::icons::image(icon, ICON_SIZE, ink));

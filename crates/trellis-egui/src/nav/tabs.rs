@@ -137,7 +137,7 @@ fn segment_text(palette: &Palette, label: &str, selected: bool, faint_step: bool
 /// A tab a control's height: `label`, softly filled in the accent while `selected`, with
 /// `count` in a badge after it; outlined under the pointer, or chosen and focused from the
 /// keyboard (a tab that keeps the focus of a click once another is chosen is not outlined).
-pub fn tab(ui: &mut Ui, label: &str, selected: bool, count: Option<usize>) -> Response {
+pub fn tab(ui: &mut Ui, label: &str, count: Option<usize>, selected: bool) -> Response {
     let palette = Palette::of(ui);
     let ink = if selected { palette.accent_ink } else { palette.text_muted };
     let galley = line(ui, label, BODY_SIZE);
@@ -169,7 +169,7 @@ pub fn tab_bar<T: Copy + PartialEq>(ui: &mut Ui, current: T, tabs: &[(T, impl As
         ui.spacing_mut().item_spacing.x = SPACE_XS;
         for (value, label) in tabs {
             let selected = *value == current;
-            if tab(ui, label.as_ref(), selected, None).clicked() && !selected {
+            if tab(ui, label.as_ref(), None, selected).clicked() && !selected {
                 clicked = Some(*value);
             }
         }

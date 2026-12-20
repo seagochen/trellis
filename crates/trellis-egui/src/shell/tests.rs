@@ -113,12 +113,12 @@ fn menus_open_on_a_click_and_follow_the_pointer_across_the_bar() {
             ui.add_enabled_ui(enabled.get(), |ui| {
                 ui.horizontal(|ui| {
                     for name in ["File", "Edit"] {
-                        let (response, inner) = menu(ui, name, |ui| {
+                        let shown_menu = menu(ui, name, |ui| {
                             crate::nav::menu_item(ui, "Open");
                             ui.min_rect().width()
                         });
-                        names.borrow_mut().push(response.rect);
-                        if let Some(width) = inner {
+                        names.borrow_mut().push(shown_menu.response.rect);
+                        if let Some(width) = shown_menu.inner {
                             shown.borrow_mut().push((name, width));
                         }
                     }
@@ -220,7 +220,7 @@ impl CommandCentre {
         let popup = QuickPopup { id: egui::Id::new("pages"), area: screen(), hint: "Go to a page" };
         let answer = pick.show(ui, popup, shown.len(), |ui, selected, moved| {
             pick_rows(ui, &shown, selected, moved, "No page", |ui, page, lit| {
-                Some(crate::nav::quick_row(ui, None, page, "", "", lit))
+                Some(crate::nav::quick_row(ui, None, page, None, None, lit))
             })
         });
         match answer {
@@ -466,11 +466,11 @@ fn escape_closes_a_dialog_over_the_preferences_window_not_the_window() {
     let open = Cell::new(true);
     let asking = Cell::new(true);
     let draw = |ui: &mut Ui| {
-        if open.get() {
-            open.set(preferences::window(ui.ctx(), "prefs", "Preferences", |ui| {
-                ui.label("settings");
-            }));
-        }
+        let mut shown = open.get();
+        preferences::window(ui.ctx(), "prefs", "Preferences", &mut shown, |ui| {
+            ui.label("settings");
+        });
+        open.set(shown);
         if asking.get() {
             let shown = crate::dialog::Dialog::new(egui::Id::new("reset"), "Reset all?")
                 .show(ui.ctx(), |d| d.body(|ui| ui.label("sure?")));
@@ -492,14 +492,14 @@ fn the_welcome_page_lists_links_and_recent_entries() {
     for theme in crate::look::Theme::ALL {
         let ctx = crate::testing::in_theme(theme);
         let starts = [
-            welcome::Start { icon: icon(), label: "Open".into(), hint: String::new(), enabled: true },
-            welcome::Start { icon: icon(), label: "Run".into(), hint: "why".into(), enabled: false },
+            welcome::Start { icon: icon(), label: "Open".into(), hint: None, enabled: true },
+            welcome::Start { icon: icon(), label: "Run".into(), hint: Some("why".into()), enabled: false },
         ];
         let entries: Vec<welcome::Recent> = (0..7)
             .map(|at| welcome::Recent {
                 name: format!("f{at}"),
                 place: "dir".into(),
-                hint: String::new(),
+                hint: None,
                 full: format!("dir/f{at}"),
             })
             .collect();
@@ -538,7 +538,7 @@ fn the_welcome_page_lists_links_and_recent_entries() {
 fn a_start_link_is_followed_unless_disabled() {
     for enabled in [true, false] {
         let ctx = themed(false);
-        let starts = [welcome::Start { icon: icon(), label: "Open folder".into(), hint: String::new(), enabled }];
+        let starts = [welcome::Start { icon: icon(), label: "Open folder".into(), hint: None, enabled }];
         let rect = Cell::new(Rect::NOTHING);
         let chosen: Cell<Option<usize>> = Cell::new(None);
         let draw = |ui: &mut Ui| {
@@ -552,6 +552,25 @@ fn a_start_link_is_followed_unless_disabled() {
     }
 }
 
+/// A start link disabled with its `Ui` still says its hint on hover: why it cannot be
+/// followed.
+#[test]
+fn a_disabled_link_still_says_its_hint() {
+    use egui_kittest::kittest::Queryable;
+    let mut harness = egui_kittest::Harness::builder().with_size(egui::vec2(300.0, 80.0)).build_ui(|ui| {
+        ui.add_enabled_ui(false, |ui| welcome::link(ui, icon(), "Connect", Some("No server saved")));
+    });
+    harness.ctx.all_styles_mut(|style| style.interaction.tooltip_delay = 0.0);
+    harness.get_by_label("Connect").hover();
+    harness.run_steps(3);
+    let said = harness
+        .output()
+        .shapes
+        .iter()
+        .any(|shape| matches!(&shape.shape, egui::Shape::Text(text) if text.galley.job.text == "No server saved"));
+    assert!(said, "the hint shows over the disabled link");
+}
+
 /// The preferences window keeps its toggles on one line, stays open, and Escape closes it.
 #[test]
 fn the_preferences_window_closes_on_escape() {
@@ -561,7 +580,8 @@ fn the_preferences_window_closes_on_escape() {
         let on = Cell::new(true);
         let open = Cell::new(true);
         let draw = |ui: &mut Ui| {
-            let kept = preferences::window(ui.ctx(), "prefs", "Preferences", |ui| {
+            let mut kept = open.get();
+            preferences::window(ui.ctx(), "prefs", "Preferences", &mut kept, |ui| {
                 let mut value = on.get();
                 crate::controls::toggle(ui, &mut value, "Semantic Completion");
                 on.set(value);
@@ -579,6 +599,33 @@ fn the_preferences_window_closes_on_escape() {
     }
 }
 
+/// The preferences window's close button and Escape both set `open` to false; shut, it is
+/// not drawn.
+#[test]
+fn the_preferences_window_s_close_button_and_escape_set_open_to_false() {
+    use egui_kittest::kittest::Queryable;
+    for by_button in [true, false] {
+        let mut harness = egui_kittest::Harness::builder().with_size(egui::vec2(800.0, 600.0)).build_ui_state(
+            |ui, open: &mut bool| {
+                preferences::window(ui.ctx(), "prefs", "Preferences", open, |ui| {
+                    ui.label("settings");
+                });
+            },
+            true,
+        );
+        harness.run();
+        assert!(harness.query_by_label("settings").is_some(), "open at first");
+        if by_button {
+            harness.get_by_label(&crate::words().text("trellis-close")).click();
+        } else {
+            harness.key_press(Key::Escape);
+        }
+        harness.run();
+        assert!(!harness.state(), "closed by the button: {by_button}");
+        assert!(harness.query_by_label("settings").is_none(), "shut, it is not drawn");
+    }
+}
+
 /// Drawn in place, the preferences window stays in the page's column (no floating window of
 /// its own) and fits a narrow one.
 #[test]
@@ -590,11 +637,11 @@ fn the_preferences_window_drawn_in_place_stays_in_its_column() {
         let closed = Cell::new(false);
         let draw = |ui: &mut Ui| {
             let mut child = ui.new_child(egui::UiBuilder::new().max_rect(column));
-            let clicked = preferences::inline(&mut child, "Preferences", |ui| {
+            let close = preferences::inline(&mut child, "Preferences", |ui| {
                 let mut value = true;
                 crate::controls::toggle(ui, &mut value, "Semantic Completion");
             });
-            closed.set(clicked);
+            closed.set(close.clicked());
             drawn.set(child.min_rect());
         };
         frame_ctx(&ctx, Vec::new(), draw);
@@ -615,7 +662,7 @@ fn the_preferences_window_fits_its_settings_and_does_not_fold() {
     for theme in crate::look::Theme::ALL {
         let ctx = crate::testing::in_theme(theme);
         let draw = |ui: &mut Ui| {
-            preferences::window(ui.ctx(), "prefs", "Preferences", |ui| {
+            preferences::window(ui.ctx(), "prefs", "Preferences", &mut true, |ui| {
                 let mut value = true;
                 crate::controls::toggle(ui, &mut value, "Semantic Completion");
             });

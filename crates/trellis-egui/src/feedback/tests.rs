@@ -49,7 +49,7 @@ fn toasts_and_banners_are_dismissed_by_their_cross_in_both_themes() {
                 frame_ctx(&ctx, events, |ui| {
                     ui.add_enabled_ui(enabled, |ui| {
                         let toast = ui.scope(|ui| toast(ui, Tone::Danger, "Disk full", true, |_| ()));
-                        let banner = ui.scope(|ui| banner(ui, Tone::Warning, "Offline", |_| (), true));
+                        let banner = ui.scope(|ui| banner(ui, Tone::Warning, Some("Offline"), true, |_| ()));
                         shown = ((toast.response.rect, banner.response.rect), (toast.inner, banner.inner));
                     });
                 });
@@ -141,7 +141,7 @@ fn tones_are_marked_by_more_than_colour_under_high_contrast() {
             let edge = palette.line(palette.border_strong);
             let parts: [(&str, Part); 3] = [
                 ("banner", |ui, tone| {
-                    banner(ui, tone, "Offline", |_| (), false);
+                    banner(ui, tone, Some("Offline"), false, |_| ());
                 }),
                 ("callout", |ui, tone| {
                     callout(ui, tone, |ui| ui.label("Conflict"));

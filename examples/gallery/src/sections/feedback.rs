@@ -47,7 +47,7 @@ pub fn show(ui: &mut Ui, state: &mut State) {
     let trellis = words();
     group(ui, "Banners", |ui| {
         for (tone, text) in TONES {
-            feedback::banner(ui, tone, text, |_| {}, false);
+            feedback::banner(ui, tone, Some(text), false, |_| {});
             ui.add_space(tokens::SPACE_XS);
         }
         if state.banner {
@@ -55,11 +55,11 @@ pub fn show(ui: &mut Ui, state: &mut State) {
             let shut = feedback::banner(
                 ui,
                 Tone::Danger,
-                "Upload failed: with an action and a close button.",
-                |ui| {
-                    controls::compact_button(ui, true, retry, ButtonVariant::Secondary);
-                },
+                Some("Upload failed: with an action and a close button."),
                 true,
+                |ui| {
+                    controls::compact_button(ui, retry, ButtonVariant::Secondary);
+                },
             );
             state.banner = !shut;
         } else if controls::text_link(ui, "Show the dismissable banner again").clicked() {
@@ -78,7 +78,7 @@ pub fn show(ui: &mut Ui, state: &mut State) {
         ui.horizontal_top(|ui| {
             feedback::toast(ui, Tone::Success, "Saved", true, |_| {});
             feedback::toast_detailed(ui, Tone::Danger, "Export failed", Some("Disk full: 0 bytes left."), true, |ui| {
-                controls::compact_button(ui, true, words().text("trellis-retry"), ButtonVariant::Secondary);
+                controls::compact_button(ui, words().text("trellis-retry"), ButtonVariant::Secondary);
             });
             feedback::toast(ui, Tone::Info, "Copied", false, |_| {});
         });

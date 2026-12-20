@@ -88,22 +88,19 @@ fn buttons(ui: &mut Ui) {
     });
     ui.horizontal_wrapped(|ui| {
         for variant in ButtonVariant::ALL {
-            controls::enabled_button(ui, false, format!("{variant:?}"), variant);
+            ui.add_enabled_ui(false, |ui| controls::button(ui, format!("{variant:?}"), variant));
         }
         caption(ui, "disabled");
     });
     ui.horizontal_wrapped(|ui| {
         controls::icon_text_button(ui, Icon::Add, "New project", ButtonVariant::Primary);
         controls::icon_text_button(ui, Icon::Import, "Import", ButtonVariant::Secondary);
-        controls::compact_button(ui, true, trellis.text("trellis-apply"), ButtonVariant::Secondary);
-        controls::compact_button(ui, false, trellis.text("trellis-retry"), ButtonVariant::Secondary);
-        controls::compact_icon_text_button(
-            ui,
-            true,
-            Icon::Undo,
-            trellis.text("trellis-edit"),
-            ButtonVariant::Secondary,
-        );
+        controls::compact_button(ui, trellis.text("trellis-apply"), ButtonVariant::Secondary);
+        // `add_enabled` keeps it in the wrapping row, which a scope of its own would leave.
+        ui.add_enabled(false, |ui: &mut Ui| {
+            controls::compact_button(ui, trellis.text("trellis-retry"), ButtonVariant::Secondary)
+        });
+        controls::compact_icon_text_button(ui, Icon::Undo, trellis.text("trellis-edit"), ButtonVariant::Secondary);
         controls::refresh(ui, Icon::Refresh, &trellis.text("trellis-refresh"), tokens::CONTROL_HEIGHT);
         controls::text_link(ui, "A text link");
     });
@@ -114,8 +111,8 @@ fn tools(ui: &mut Ui) {
     ui.horizontal_wrapped(|ui| {
         controls::icon_action(ui, Icon::Copy, "Copy").on_hover_text("icon_action");
         controls::icon_action_lit(ui, Icon::MatchCase, "Match case", true).on_hover_text("icon_action_lit, on");
-        controls::tool_button(ui, true, Icon::Filter, "tool_button");
-        controls::tool_button(ui, false, Icon::Trash, "tool_button, disabled");
+        controls::tool_button(ui, Icon::Filter, "tool_button");
+        ui.add_enabled_ui(false, |ui| controls::tool_button(ui, Icon::Trash, "tool_button, disabled"));
         controls::counted_action(ui, Icon::Sync, "Sync", "3↓ 1↑");
         controls::close_action(ui, "Close");
         controls::more_action(ui, "More");
@@ -260,7 +257,7 @@ fn choosing(ui: &mut Ui, state: &mut State) {
         ui.add_space(tokens::SPACE_L);
         controls::slider(ui, Slider::new(&mut state.amount, 0.0..=100.0).text("Opacity"));
         let mut fixed = 60.0_f32;
-        controls::slider_enabled(ui, false, Slider::new(&mut fixed, 0.0..=100.0).text("disabled"));
+        ui.add_enabled_ui(false, |ui| controls::slider(ui, Slider::new(&mut fixed, 0.0..=100.0).text("disabled")));
     });
     ui.add_space(tokens::SPACE_S);
     ui.horizontal_wrapped(|ui| {
@@ -268,7 +265,7 @@ fn choosing(ui: &mut Ui, state: &mut State) {
         controls::choice_menu(ui, "gallery-choice", &mut state.model, "Pick a task", &choices);
         controls::text_choice_menu(ui, "gallery-text-choice", &mut state.mode, "Task", &choices);
         // The same caption opening the program's own menu: here a slider.
-        let detail = controls::text_menu_button(ui, &format!("Detail {}", state.detail), "Detail", true);
+        let detail = controls::text_menu_button(ui, &format!("Detail {}", state.detail), "Detail");
         nav::menu_popup(&detail).show(|ui| controls::slider(ui, Slider::new(&mut state.detail, 1..=9).text("Detail")));
         let sizes = ["Small", "Medium", "Large"].map(|size| (size.to_string(), size));
         controls::combo_box(ui, "gallery-combo", state.size.clone()).choose(ui, &mut state.size, sizes);

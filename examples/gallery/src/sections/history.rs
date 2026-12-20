@@ -55,7 +55,7 @@ pub fn show(ui: &mut Ui, state: &mut State) {
             if redo.on_hover_text("Redo").clicked() {
                 state.history.redo(&mut state.shapes);
             }
-            if controls::compact_button(ui, true, "Clear history", ButtonVariant::DangerGhost).clicked() {
+            if controls::compact_button(ui, "Clear history", ButtonVariant::DangerGhost).clicked() {
                 state.history.clear();
             }
         });

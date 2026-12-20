@@ -3,7 +3,7 @@
 
 use egui::{Id, Ui};
 use trellis::egui::controls;
-use trellis::egui::dialog::{self, ConfirmSpec, Dialog, DialogKind, DialogWidth};
+use trellis::egui::dialog::{self, ConfirmSpec, Decision, Dialog, DialogKind, DialogWidth};
 use trellis::egui::look as tokens;
 use trellis::egui::{nav, words};
 
@@ -78,9 +78,9 @@ pub fn show(ui: &mut Ui, state: &mut State) {
             ui.label("They go to the trash, with their labels.");
             true
         });
-        if let Some(confirmed) = answer {
+        if answer != Decision::Open {
             state.confirm = false;
-            state.answer = if confirmed { "Deleted." } else { "Kept." }.to_string();
+            state.answer = if answer == Decision::Confirmed { "Deleted." } else { "Kept." }.to_string();
         }
     }
 }
@@ -102,24 +102,17 @@ fn builder(ctx: &egui::Context, state: &mut State) {
                     ui,
                     ready,
                     enter,
-                    |ui| {
-                        controls::enabled_button(
-                            ui,
-                            ready,
-                            trellis.text("trellis-save"),
-                            controls::ButtonVariant::Primary,
-                        )
-                    },
+                    |ui| controls::button(ui, trellis.text("trellis-save"), controls::ButtonVariant::Primary),
                     |ui| controls::secondary_button(ui, trellis.text("trellis-cancel")),
                 )
             })
         },
     );
-    if shown.cancelled || shown.inner.is_some() {
+    if shown.cancelled || shown.inner != Decision::Open {
         state.open = false;
         state.answer = match shown.inner {
-            Some(true) => format!("Renamed to {}.", state.name),
-            _ => "Not renamed.".to_string(),
+            Decision::Confirmed => format!("Renamed to {}.", state.name),
+            Decision::Open | Decision::Cancelled => "Not renamed.".to_string(),
         };
     }
 }

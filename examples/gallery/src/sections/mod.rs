@@ -400,7 +400,11 @@ mod tests {
             let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
                 boxed(ui, 200.0, |ui| {
                     inside = ui.max_rect();
-                    trellis::egui::canvas::Canvas::default().show(ui, Vec2::new(64.0, 48.0), false);
+                    trellis::egui::canvas::Canvas::default().show(
+                        ui,
+                        Vec2::new(64.0, 48.0),
+                        trellis::egui::canvas::Pan::Secondary,
+                    );
                 });
             });
             output.textures_delta.clear();

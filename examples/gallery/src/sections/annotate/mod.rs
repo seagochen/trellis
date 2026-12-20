@@ -12,7 +12,7 @@ use egui::{Rect, TextureOptions, Ui, Vec2, pos2};
 use trellis::annotate::geometry::Geometry;
 use trellis::annotate::paint::{Emphasis, paint_drawing, paint_placing, paint_selection_marks, paint_shape};
 use trellis::annotate::tools::{Edit, Event, Modifiers, PolygonTool, RectTool, SelectTool, read_events};
-use trellis::egui::canvas::{Canvas, View};
+use trellis::egui::canvas::{Canvas, CanvasResponse, Pan, View};
 use trellis::egui::look::ClassColour;
 use trellis::egui::look::{Ink, NO_TINT};
 use trellis::egui::nav;
@@ -197,7 +197,8 @@ pub fn show(ui: &mut Ui, state: &mut State) {
 /// The canvas: the picture, the shapes, and what the tool shows.
 fn canvas(ui: &mut Ui, state: &mut State) {
     let picture = state.picture(ui);
-    let (response, view) = state.canvas.show(ui, Vec2::new(WIDTH as f32, HEIGHT as f32), false);
+    let CanvasResponse { response, view } =
+        state.canvas.show(ui, Vec2::new(WIDTH as f32, HEIGHT as f32), Pan::Secondary);
     state.seed(&view);
     state.edit(&view, &read_events(ui, &response));
     let painter = ui.painter_at(view.rect);

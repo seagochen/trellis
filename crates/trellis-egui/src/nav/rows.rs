@@ -130,10 +130,7 @@ pub fn section_header(
     let right = if over { trailing_ui(ui, rect, SPACE_S, actions) } else { rect.right() - SPACE_S };
     let text = text_rect(rect, text_left, right);
     text::paint(ui.painter(), text, &title.to_uppercase(), LABEL_SIZE, Ink::Text, Shorten::Abbreviate);
-    let response = match hint {
-        Some(hint) if !hint.is_empty() => response.on_hover_text(hint),
-        _ => response.on_hover_text(title),
-    };
+    let response = response.on_hover_text(hint.unwrap_or(title));
     // Actions own their portion of the row and must not fold the section.
     if response.clicked() && ui.input(|input| input.pointer.interact_pos().is_none_or(|at| at.x <= right)) {
         *folded = !*folded;
@@ -246,7 +243,7 @@ fn tree_row_shortened(
     // As `text::paint` decides it.
     let shortened = tree_name_width(ui, row.text) > name_rect.width();
     let name = text::paint(ui.painter(), name_rect, row.text, BODY_SIZE, ink, shortening);
-    if let Some(detail) = row.detail.filter(|detail| !detail.is_empty()) {
+    if let Some(detail) = row.detail {
         let detail_rect = text_rect(rect, name_rect.left() + name.width() + SPACE_S, right);
         // A detail is abbreviated as its name is; an elided name's detail shows only whole.
         let detail_shorten = if shortening == Shorten::Elide { Shorten::WholeOrNothing } else { shortening };
@@ -325,8 +322,8 @@ pub fn quick_row(
     ui: &mut Ui,
     icon: Option<(ImageSource<'_>, Ink)>,
     text: &str,
-    detail: &str,
-    keys: &str,
+    detail: Option<&str>,
+    keys: Option<&str>,
     selected: bool,
 ) -> Response {
     let palette = Palette::of(ui);
@@ -338,11 +335,11 @@ pub fn quick_row(
         icons::paint(ui.painter(), at, icon, tint);
         x += ICON_SIZE + SPACE_S;
     }
-    let keys_galley = (!keys.is_empty()).then(|| line(ui, keys, SMALL_SIZE));
+    let keys_galley = keys.map(|keys| line(ui, keys, SMALL_SIZE));
     let keys_width = keys_galley.as_ref().map_or(0.0, |galley| galley.size().x + 2.0 * SPACE_S);
     let mut job = egui::text::LayoutJob::default();
     job.append(text, 0.0, egui::TextFormat::simple(FontId::proportional(BODY_SIZE), palette.text));
-    if !detail.is_empty() {
+    if let Some(detail) = detail {
         job.append(detail, SPACE_S, egui::TextFormat::simple(FontId::proportional(SMALL_SIZE), palette.text_muted));
     }
     let galley = elided_job(ui.painter(), job, (rect.right() - x - keys_width - SPACE_S).max(0.0));

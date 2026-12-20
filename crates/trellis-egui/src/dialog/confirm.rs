@@ -3,7 +3,7 @@
 
 use egui::{Context, Id, Ui};
 
-use super::{Dialog, DialogKind, DialogWidth, confirm_actions};
+use super::{Decision, Dialog, DialogKind, DialogWidth, confirm_actions};
 use crate::controls::{ButtonVariant, button, secondary_button};
 
 /// What a [`confirm`] dialog asks: its title, the button that goes ahead (in `variant`: a
@@ -44,16 +44,12 @@ impl ConfirmSpec {
 
 /// A question before a step: `spec`'s title, `body` (what the step does, and any field it
 /// needs; it answers whether the step can go ahead now), then the go-ahead button and Cancel.
-/// Enter goes ahead when it can. `Some(true)` once confirmed, `Some(false)` once cancelled
-/// (Cancel, Esc or the close button), `None` while open. It is a [`DialogKind::Form`]: a click
-/// beside it keeps it open with whatever was typed.
-pub fn confirm(
-    ctx: &Context,
-    id: impl Into<Id>,
-    spec: ConfirmSpec,
-    body: impl FnOnce(&mut Ui) -> bool,
-) -> Option<bool> {
-    let mut answer = None;
+/// Enter goes ahead when it can. [`Decision::Confirmed`] once gone ahead with,
+/// [`Decision::Cancelled`] once cancelled (Cancel, Esc or the close button), [`Decision::Open`]
+/// while open. It is a [`DialogKind::Form`]: a click beside it keeps it open with whatever was
+/// typed.
+pub fn confirm(ctx: &Context, id: impl Into<Id>, spec: ConfirmSpec, body: impl FnOnce(&mut Ui) -> bool) -> Decision {
+    let mut answer = Decision::Open;
     let ConfirmSpec { title, confirm_label, variant, width } = spec;
     let dialog = Dialog::new(id, title).width(width).kind(DialogKind::Form).show(ctx, |dialog| {
         let ready = dialog.body(body);
@@ -67,8 +63,8 @@ pub fn confirm(
             );
         });
     });
-    if answer.is_none() && dialog.cancelled {
-        answer = Some(false);
+    if answer == Decision::Open && dialog.cancelled {
+        answer = Decision::Cancelled;
     }
     answer
 }

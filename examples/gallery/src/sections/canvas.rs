@@ -6,7 +6,7 @@
 use egui::{Align2, Pos2, Rect, Ui, Vec2};
 use trellis::annotate::geometry::Geometry;
 use trellis::annotate::paint::{Emphasis, paint_shape};
-use trellis::egui::canvas::{self, Canvas, Fit, IMAGE_ZOOMS, ViewBar};
+use trellis::egui::canvas::{self, Canvas, Fit, IMAGE_ZOOMS, Pan, ViewBar};
 use trellis::egui::look::{self as tokens, Ink};
 use trellis::egui::look::{ClassColour, data_colour};
 
@@ -59,7 +59,7 @@ fn view(ui: &mut Ui, canvas: &mut Canvas, title: &str) {
         ui.allocate_ui(Vec2::new(ui.available_width(), tokens::VIEW_BAR_HEIGHT), |ui| {
             canvas::view_bar(ui, canvas, &ViewBar::standard(), |_| {}, |_| {});
         });
-        let (_, view) = canvas.show(ui, PICTURE, true);
+        let view = canvas.show(ui, PICTURE, Pan::Primary).view;
         let painter = ui.painter_at(view.rect);
         let picture = view.rect_to_screen(Rect::from_min_size(Pos2::ZERO, PICTURE));
         painter.rect_filled(picture, 0.0, data_colour(SKY));

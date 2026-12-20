@@ -164,11 +164,6 @@ pub fn danger_button(ui: &mut Ui, text: impl Into<String>) -> Response {
     button(ui, text, ButtonVariant::DangerOutline)
 }
 
-/// A [`button`] that takes clicks only while `enabled` (greyed out otherwise).
-pub fn enabled_button(ui: &mut Ui, enabled: bool, text: impl Into<String>, variant: ButtonVariant) -> Response {
-    ui.add_enabled_ui(enabled, |ui| button(ui, text, variant)).inner
-}
-
 /// A [`button`] with `icon` before its text, tinted as the text is (a tool bar's Run, a page's
 /// New).
 #[expect(clippy::disallowed_methods, reason = "a Trellis control: egui's Button made here and styled from the look")]
@@ -211,13 +206,15 @@ fn atom_button(
     })
 }
 
-/// A lower button in the small text, for small boxes over a canvas and the rows of a bar,
-/// taking clicks only while `enabled`. Never broken over lines: in a row that wraps, one too
-/// long for what is left goes to the next line whole ([`wrap_before`]).
+/// A lower button in the small text, for small boxes over a canvas and the rows of a bar.
+/// Never broken over lines: in a row that wraps, one too long for what is left goes to the
+/// next line whole ([`wrap_before`]). Disabled with the `Ui`: in such a row disable it with
+/// `ui.add_enabled(enabled, |ui: &mut Ui| compact_button(..))`, which keeps it in the row
+/// (`add_enabled_ui` gives it a scope of its own, which the row cannot wrap).
 #[expect(clippy::disallowed_methods, reason = "a Trellis control: egui's Button made here and styled from the look")]
-pub fn compact_button(ui: &mut Ui, enabled: bool, text: impl Into<String>, variant: ButtonVariant) -> Response {
+pub fn compact_button(ui: &mut Ui, text: impl Into<String>, variant: ButtonVariant) -> Response {
     let text = RichText::new(text.into()).size(SMALL_SIZE);
-    compact(ui, enabled, &text, 0.0, |ui| {
+    compact(ui, &text, 0.0, |ui| {
         let button = egui::Button::new(text.clone()).wrap_mode(egui::TextWrapMode::Extend);
         styled(ui, button.min_size(Vec2::new(0.0, ROW_HEIGHT)), variant)
     })
@@ -228,7 +225,6 @@ pub fn compact_button(ui: &mut Ui, enabled: bool, text: impl Into<String>, varia
 #[expect(clippy::disallowed_methods, reason = "a Trellis control: egui's Button made here and styled from the look")]
 pub fn compact_icon_text_button<'a>(
     ui: &mut Ui,
-    enabled: bool,
     icon: impl Into<ImageSource<'a>>,
     text: impl Into<String>,
     variant: ButtonVariant,
@@ -237,7 +233,7 @@ pub fn compact_icon_text_button<'a>(
     let id = ui.id().with(("trellis-compact-icon-text", text.text()));
     let icon = icon.into();
     let room = ICON_SIZE + ui.spacing().icon_spacing;
-    compact(ui, enabled, &text, room, |ui| {
+    compact(ui, &text, room, |ui| {
         let atoms = (egui::Atom::custom(id, Vec2::splat(ICON_SIZE)), text.clone());
         let button = egui::Button::new(atoms).wrap_mode(egui::TextWrapMode::Extend);
         atom_button(ui, button.min_size(Vec2::new(0.0, ROW_HEIGHT)), id, icon, variant, None)
@@ -245,9 +241,8 @@ pub fn compact_icon_text_button<'a>(
 }
 
 /// Lay out a compact button showing `text` and `room` more (an icon) with `add`: whole on the
-/// next line when the rest of a wrapped row is too short, a row high, taking clicks only while
-/// `enabled`.
-fn compact(ui: &mut Ui, enabled: bool, text: &RichText, room: f32, add: impl FnOnce(&mut Ui) -> Response) -> Response {
+/// next line when the rest of a wrapped row is too short, a row high.
+fn compact(ui: &mut Ui, text: &RichText, room: f32, add: impl FnOnce(&mut Ui) -> Response) -> Response {
     // A label squeezed letter by letter into a column was unreadable. The
     // button is added in a scope of its own, which the row does not wrap: it is measured first.
     let galley = egui::WidgetText::from(text.clone()).into_galley(
@@ -257,7 +252,7 @@ fn compact(ui: &mut Ui, enabled: bool, text: &RichText, room: f32, add: impl FnO
         egui::TextStyle::Button,
     );
     wrap_before(ui, galley.size().x + room + 2.0 * ui.spacing().button_padding.x);
-    ui.add_enabled_ui(enabled, |ui| {
+    ui.scope(|ui| {
         // egui holds a button to the controls' height at least: lowered here alone.
         ui.spacing_mut().interact_size.y = ROW_HEIGHT;
         add(ui)
@@ -341,10 +336,10 @@ fn action(ui: &mut Ui, icon: ImageSource<'_>, label: &str, on: bool, side: f32, 
     hand(ui, response)
 }
 
-/// An [`icon_action`] that takes clicks while `enabled` and says `hint` on hover, also while
-/// disabled.
-pub fn tool_button<'a>(ui: &mut Ui, enabled: bool, icon: impl Into<ImageSource<'a>>, hint: &str) -> Response {
-    ui.add_enabled_ui(enabled, |ui| icon_action(ui, icon, hint)).inner.on_hover_text(hint).on_disabled_hover_text(hint)
+/// An [`icon_action`] that says `hint` on hover, also while disabled with the `Ui`
+/// (`ui.add_enabled_ui`): why it does nothing then is the hint's to say.
+pub fn tool_button<'a>(ui: &mut Ui, icon: impl Into<ImageSource<'a>>, hint: &str) -> Response {
+    icon_action(ui, icon, hint).on_hover_text(hint).on_disabled_hover_text(hint)
 }
 
 /// A [`counted_action`]'s `counts` laid out in `ink`, in the captions' size.
@@ -385,9 +380,10 @@ pub fn more_action(ui: &mut Ui, label: &str) -> Response {
 }
 
 /// The × that dismisses a notice or removes a row's thing: small, frameless, filled under the
-/// pointer; `hint` says what it does (tooltip and accessible name). True when clicked.
-pub fn dismiss_button(ui: &mut Ui, hint: &str) -> bool {
-    action(ui, Icon::Close.source(), hint, false, DISMISS_SIZE, ICON_SMALL).on_hover_text(hint).clicked()
+/// pointer; `hint` says what it does (tooltip and accessible name). Its response: clicked
+/// when dismissed.
+pub fn dismiss_button(ui: &mut Ui, hint: &str) -> Response {
+    action(ui, Icon::Close.source(), hint, false, DISMISS_SIZE, ICON_SMALL).on_hover_text(hint)
 }
 
 /// A square button `height` tall showing `icon` in the muted text colour; `text` says what it

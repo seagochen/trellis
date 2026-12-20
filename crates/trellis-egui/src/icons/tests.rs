@@ -177,14 +177,14 @@ fn every_icon_control_has_a_name_and_its_icon_none() {
     let harness = egui_kittest::Harness::new_ui(|ui| {
         crate::look::Look::STANDARD.install(ui.ctx());
         icon_action(ui, Icon::Undo, "Undo");
-        tool_button(ui, false, Icon::Brush, "Brush");
+        ui.add_enabled_ui(false, |ui| tool_button(ui, Icon::Brush, "Brush"));
         counted_action(ui, Icon::Sync, "Sync", "↑1");
         close_action(ui, "Close");
         more_action(ui, "More");
         dismiss_button(ui, "Dismiss");
         icon_button(ui, Icon::Settings, "Settings", ButtonVariant::Secondary, Vec2::splat(28.0));
         icon_text_button(ui, Icon::Add, "New", ButtonVariant::Primary);
-        compact_icon_text_button(ui, true, Icon::RunCell, "Run", ButtonVariant::Secondary);
+        compact_icon_text_button(ui, Icon::RunCell, "Run", ButtonVariant::Secondary);
         refresh(ui, Icon::Refresh, "Refresh", 28.0);
         crate::nav::nav_item(ui, Icon::Dashboard, "Overview", true);
     });

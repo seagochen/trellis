@@ -808,17 +808,37 @@ fn block_ids_do_not_depend_on_the_width() {
          ```mermaid\nflowchart LR\nC-->D\n```\n"
     );
     let ctx = themed(false);
+    let mut salt = egui::Id::NULL;
     let keys = [2000.0, 120.0].map(|width| {
         let mut host = Keys::default();
         frame_ctx(&ctx, Vec::new(), |ui| {
             ui.set_max_width(width);
+            salt = ui.make_persistent_id(("trellis-markdown", egui::Id::new("doc")));
             Markdown::new(&source).id_salt("doc").show(ui, &mut host);
         });
         // A pass egui may repeat offers them again.
         host.0.truncate(2);
         host.0
     });
-    let salt = egui::Id::new(("trellis-markdown", "doc"));
     assert_eq!(keys[0], [salt.with(1), salt.with(3)], "the first block, then the third after the table");
     assert_eq!(keys[1], keys[0]);
+}
+
+/// A document's salt is salted with the `Ui` it is shown in: the same salt under two parents
+/// keys its blocks apart.
+#[test]
+fn one_salt_under_two_parents_keys_two_documents_apart() {
+    let ctx = themed(false);
+    let mut keys = [Vec::new(), Vec::new()];
+    frame_ctx(&ctx, Vec::new(), |ui| {
+        for (at, parent) in ["first", "second"].into_iter().enumerate() {
+            ui.push_id(parent, |ui| {
+                let mut host = Keys::default();
+                Markdown::new("```mermaid\ngraph TD\nA-->B\n```\n").id_salt("doc").show(ui, &mut host);
+                keys[at] = host.0;
+            });
+        }
+    });
+    assert!(!keys[0].is_empty() && !keys[1].is_empty(), "both diagrams offered");
+    assert_ne!(keys[0][0], keys[1][0]);
 }

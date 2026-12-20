@@ -39,14 +39,13 @@ pub struct MenuItem<'a> {
     text: &'a str,
     keys: &'a str,
     checked: Option<bool>,
-    enabled: bool,
     danger: bool,
 }
 
 impl<'a> MenuItem<'a> {
-    /// An enabled entry saying `text`, with no shortcut and no tick.
+    /// An entry saying `text`, with no shortcut and no tick.
     pub fn new(text: &'a str) -> Self {
-        Self { text, keys: "", checked: None, enabled: true, danger: false }
+        Self { text, keys: "", checked: None, danger: false }
     }
 
     /// Its shortcut, faint at the right end (empty for none).
@@ -61,34 +60,29 @@ impl<'a> MenuItem<'a> {
         self
     }
 
-    /// Dimmed and inert unless `enabled`.
-    pub fn enabled(mut self, enabled: bool) -> Self {
-        self.enabled = enabled;
-        self
-    }
-
     /// In the danger colour: it removes or deletes.
     pub fn danger(mut self) -> Self {
         self.danger = true;
         self
     }
 
-    /// Add it to `ui` (a menu). Its response: clicked when chosen, which closes the menu; a
-    /// disabled entry senses only hovering.
+    /// Add it to `ui` (a menu). Its response: clicked when chosen, which closes the menu.
+    /// Disabled with the `Ui` (`ui.add_enabled_ui`), it is dimmed and senses only hovering.
     pub fn show(self, ui: &mut Ui) -> Response {
         let palette = Palette::of(ui);
-        let ink = menu_ink(&palette, self.enabled, self.danger);
+        let enabled = ui.is_enabled();
+        let ink = menu_ink(&palette, enabled, self.danger);
         let keys = (!self.keys.is_empty()).then(|| line(ui, self.keys, BODY_SIZE));
         let keys_width = keys.as_ref().map_or(0.0, |galley| galley.size().x + SPACE_XL);
-        let (rect, response) = menu_row(ui, self.text, keys_width, ink, self.enabled, false);
+        let (rect, response) = menu_row(ui, self.text, keys_width, ink, enabled, false);
         match self.checked {
             Some(checked) => {
                 response.widget_info(|| {
-                    egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, self.enabled, checked, self.text)
+                    egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, enabled, checked, self.text)
                 });
             }
             None => {
-                response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, self.enabled, self.text));
+                response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, self.text));
             }
         }
         if self.checked == Some(true) {
@@ -102,7 +96,7 @@ impl<'a> MenuItem<'a> {
             let x = rect.right() - MENU_TRAILING_INSET - galley.size().x;
             paint_line(ui, galley, x, rect, palette.text_muted);
         }
-        if self.enabled && response.clicked() {
+        if enabled && response.clicked() {
             ui.close();
         }
         response
@@ -155,11 +149,13 @@ fn menu_row(ui: &mut Ui, text: &str, trailing: f32, ink: Color32, enabled: bool,
 
 /// An entry that opens a submenu: laid out as a [`MenuItem`], with an arrow at the right.
 /// Hovering or clicking it opens `content` beside it through egui's submenus, so a choice there
-/// closes the whole menu; dimmed and inert unless `enabled`. From the keyboard, Enter or → on
-/// it opens it (→ also moves into it), and ← inside it or Esc closes it and gives the entry
-/// back its focus, the menu staying open. What `content` gave while shown.
-pub fn submenu_item<R>(ui: &mut Ui, text: &str, enabled: bool, content: impl FnOnce(&mut Ui) -> R) -> Option<R> {
+/// closes the whole menu; disabled with the `Ui` (`ui.add_enabled_ui`), dimmed and inert.
+/// From the keyboard, Enter or → on it opens it (→ also moves into it), and ← inside it or
+/// Esc closes it and gives the entry back its focus, the menu staying open. What `content`
+/// gave while shown.
+pub fn submenu_item<R>(ui: &mut Ui, text: &str, content: impl FnOnce(&mut Ui) -> R) -> Option<R> {
     let palette = Palette::of(ui);
+    let enabled = ui.is_enabled();
     let ink = menu_ink(&palette, enabled, false);
     let submenu = SubMenu::id_from_widget_id(ui.next_auto_id());
     let open = enabled && MenuState::from_ui(ui, |state, _| state.open_item == Some(submenu));
