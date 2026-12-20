@@ -88,6 +88,9 @@ relations:
 - from: gallery
   to: winframe
   label: 经入口 trellis::winframe 调用（re-export，调用解析到下层 crate；画廊不直接依赖它）
+- from: gallery
+  to: fonts
+  label: 经入口 trellis::fonts 调用（re-export，调用解析到下层 crate；画廊不直接依赖它）
 - from: chart
   to: i18n
   label: 经 trellis-egui 的 words() 取得的 Catalog 的方法（不直接依赖 trellis-i18n）

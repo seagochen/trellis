@@ -24,13 +24,59 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 /// try first (`named`, the program's own setting), the general CJK fonts to
 /// try (its own list, [`GENERAL`] by default), whether the system's
 /// interface and code fonts go before the interface library's own, and how files are read.
+///
+/// Made with [`Choice::new`] and its setters, so a field added later breaks no program:
+///
+/// ```
+/// use trellis_fonts::Choice;
+/// let choice = Choice::new("zh-Hans").system_text(false);
+/// assert_eq!((choice.language, choice.named, choice.system_text), ("zh-Hans", None, false));
+/// ```
 #[derive(Clone, Copy)]
+#[non_exhaustive]
 pub struct Choice<'a> {
+    /// The interface language, whose own CJK font comes first.
     pub language: &'a str,
+    /// A CJK font file to try before any other: the program's own setting.
     pub named: Option<&'a Path>,
+    /// The general CJK fonts to try after the language's own.
     pub general: &'a [&'a str],
+    /// Whether the system's interface and code fonts go before the interface library's own.
     pub system_text: bool,
+    /// How the font files are read.
     pub files: &'a dyn FontFiles,
+}
+
+impl<'a> Choice<'a> {
+    /// The fonts for `language`: no named file, the [`GENERAL`] list, the system's interface
+    /// and code fonts, read from this computer's disk ([`LocalFiles`]).
+    pub fn new(language: &'a str) -> Choice<'a> {
+        Choice { language, named: None, general: GENERAL, system_text: true, files: &LocalFiles }
+    }
+
+    /// A CJK font file to try before any other (`None`: none).
+    pub fn named(mut self, named: Option<&'a Path>) -> Choice<'a> {
+        self.named = named;
+        self
+    }
+
+    /// The general CJK fonts to try, instead of [`GENERAL`].
+    pub fn general(mut self, general: &'a [&'a str]) -> Choice<'a> {
+        self.general = general;
+        self
+    }
+
+    /// Whether the system's interface and code fonts go before the interface library's own.
+    pub fn system_text(mut self, system_text: bool) -> Choice<'a> {
+        self.system_text = system_text;
+        self
+    }
+
+    /// How the font files are read, instead of from this computer's disk.
+    pub fn files(mut self, files: &'a dyn FontFiles) -> Choice<'a> {
+        self.files = files;
+        self
+    }
 }
 
 /// How the program reads the system's font files: the lookup itself reads
@@ -348,7 +394,7 @@ mod tests {
     /// The editor's own choice: its variable, the general list, the
     /// system's text fonts.
     fn editor(language: &str) -> Choice<'_> {
-        Choice { language, named: None, general: GENERAL, system_text: true, files: &NoFiles }
+        Choice::new(language).files(&NoFiles)
     }
 
     /// No files at all: what is tried, not what is found (the tests that find fonts give
@@ -419,7 +465,7 @@ mod tests {
     fn a_source_never_sees_the_files_another_has_read() {
         // Any font will do: only that it was read matters, not what it draws.
         let files = OneFont(epaint_default_fonts::HACK_REGULAR);
-        let one = Choice { files: &files, ..editor("zh-Hans") };
+        let one = editor("zh-Hans").files(&files);
         assert!(resolve(&one).code.is_some());
         assert_eq!(resolve(&editor("zh-Hans")), Resolved::default());
     }
@@ -441,7 +487,7 @@ mod tests {
         // Any parseable font will do, the test does not care what it draws: egui's own, so the
         // test runs on every computer whatever fonts it has.
         let files = OneFont(epaint_default_fonts::HACK_REGULAR);
-        let choice = Choice { language: "zh-Hans", named: None, general: GENERAL, system_text: true, files: &files };
+        let choice = Choice::new("zh-Hans").files(&files);
         let resolved = resolve(&choice);
         assert_eq!(resolved.code.as_ref().map(|font| font.path.as_path()), Some(Path::new(CODE[0])));
         assert!(resolved.interface.is_none());
@@ -453,7 +499,7 @@ mod tests {
         faces.dedup();
         assert_eq!(faces.len(), resolved.cjk.len(), "a face of a file is added once");
         let named = Path::new("/my/font.ttf");
-        let plan = fallbacks(&Choice { named: Some(named), ..choice });
+        let plan = fallbacks(&choice.named(Some(named)));
         assert_eq!(plan[0].1.first().map(PathBuf::as_path), Some(named));
     }
 
@@ -502,13 +548,7 @@ mod tests {
                 (GENERAL[0], bad),
                 (GENERAL[1], font),
             ]);
-            let choice = Choice {
-                language: "en",
-                named: Some(Path::new(named)),
-                general: GENERAL,
-                system_text: true,
-                files: &files,
-            };
+            let choice = Choice::new("en").named(Some(Path::new(named))).files(&files);
             assert_eq!(first_readable([Path::new(named)], &files), None, "{what}");
             let resolved = resolve(&choice);
             let path = |font: &Option<Font>| font.as_ref().map(|font| font.path.clone());
@@ -517,7 +557,7 @@ mod tests {
             assert_eq!(resolved.cjk.first().map(|cjk| cjk.name), Some("cjk"), "{what}");
             assert!(resolved.cjk.iter().all(|cjk| cjk.font.path == Path::new(GENERAL[1])), "{what}: {resolved:?}");
             let only_bad = Files(files.0.iter().copied().filter(|(_, bytes)| *bytes == bad).collect());
-            assert_eq!(resolve(&Choice { files: &only_bad, ..choice }), Resolved::default(), "{what}");
+            assert_eq!(resolve(&choice.files(&only_bad)), Resolved::default(), "{what}");
         }
     }
 
@@ -550,7 +590,7 @@ mod tests {
     /// before the macOS fonts that would otherwise draw it (Hiragino Sans GB).
     #[test]
     fn pingfang_s_asset_is_tried_for_every_chinese_list() {
-        let choice = |language| Choice { files: &AssetMac, ..editor(language) };
+        let choice = |language| editor(language).files(&AssetMac);
         let at = |paths: &[PathBuf], file: &str| paths.iter().position(|path| path == Path::new(file));
         let hiragino = "/System/Library/Fonts/Hiragino Sans GB.ttc";
         for language in ["zh-Hans", "zh-Hant-TW", "en"] {

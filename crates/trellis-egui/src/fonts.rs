@@ -136,7 +136,7 @@ mod tests {
 
     /// A choice in English with `named` and `general`, the system's text fonts left out.
     fn choice<'a>(named: Option<&'a Path>, general: &'a [&'a str]) -> Choice<'a> {
-        Choice { language: "en", named, general, system_text: false, files: &StandIn }
+        Choice::new("en").named(named).general(general).system_text(false).files(&StandIn)
     }
 
     #[test]

@@ -23,7 +23,8 @@ specs:
     allowed_callers:
     - crates/trellis-egui/**
     - crates/trellis/**
-  reason: 桌面组件仅由入口和明确登记的调用方使用。
+    - examples/gallery/**
+  reason: 桌面组件仅由入口和明确登记的调用方使用；画廊用 Choice::new 选字体，只经入口 crate 调用（trellis::* 为 re-export，调用解析到下层 crate）。
   status: confirmed
 - id: TS-012
   title: trellis-winframe 只许被分层表中依赖它的 crate 调用

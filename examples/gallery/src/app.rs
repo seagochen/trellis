@@ -109,14 +109,7 @@ impl Gallery {
             tokens::install_look(ctx, look);
             self.installed_look = Some(look);
         }
-        let choice = trellis::fonts::Choice {
-            language: i18n::language(),
-            named: None,
-            general: trellis::fonts::GENERAL,
-            system_text: true,
-            files: &trellis::fonts::LocalFiles,
-        };
-        trellis::egui::fonts::install(ctx, &choice);
+        trellis::egui::fonts::install(ctx, &trellis::fonts::Choice::new(i18n::language()));
     }
 
     /// Draw a frame of the gallery in `ui`, the whole window's.
