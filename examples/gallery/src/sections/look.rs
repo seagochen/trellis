@@ -32,7 +32,7 @@ fn colour_scheme(ui: &mut Ui) {
     );
     let ctx = ui.ctx().clone();
     let mut brand = crate::scheme::is_brand(&ctx);
-    if controls::toggle(ui, &mut brand, "Brand palette: the accent made violet, the page warm (brand.toml)") {
+    if controls::toggle(ui, &mut brand, "Brand palette: the accent made violet, the page warm (brand.toml)").changed() {
         crate::scheme::install(&ctx, brand);
     }
     ui.add_space(tokens::SPACE_S);

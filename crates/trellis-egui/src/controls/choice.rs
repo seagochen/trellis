@@ -38,15 +38,15 @@ pub fn slider_enabled(ui: &mut Ui, enabled: bool, slider: egui::Slider<'_>) -> R
     ui.add_enabled_ui(enabled, |ui| self::slider(ui, slider)).inner
 }
 
-/// A setting switched on or off, labelled `label`, a control's height; whether it changed.
+/// A setting switched on or off, labelled `label`, a control's height. Its response: `changed`
+/// when switched, and the place to hang a hover explanation (`on_hover_text`) on.
 #[expect(clippy::disallowed_methods, reason = "a Trellis control: egui's Checkbox made here at the look's height")]
-pub fn toggle(ui: &mut Ui, value: &mut bool, label: &str) -> bool {
+pub fn toggle(ui: &mut Ui, value: &mut bool, label: &str) -> Response {
     ui.scope(|ui| {
         ui.spacing_mut().interact_size.y = CONTROL_HEIGHT;
         ui.add(egui::Checkbox::new(value, label))
     })
     .inner
-    .changed()
 }
 
 /// A secondary button showing the chosen `(value, name)` of `choices` (or `placeholder`) with a
@@ -206,7 +206,7 @@ mod tests {
                 let mut shown = (Rect::NOTHING, false);
                 frame_ctx(&ctx, events, |ui| {
                     ui.scope(|ui| {
-                        let changed = toggle(ui, value, "Semantic completion");
+                        let changed = toggle(ui, value, "Semantic completion").changed();
                         shown = (ui.min_rect(), changed);
                     });
                 });
@@ -220,6 +220,20 @@ mod tests {
             }
             assert!(changed && value);
         }
+    }
+
+    #[test]
+    fn a_toggle_s_response_is_the_one_hovered_so_an_explanation_hangs_on_it() {
+        let ctx = themed(false);
+        let mut value = false;
+        let mut rect = Rect::NOTHING;
+        frame_ctx(&ctx, Vec::new(), |ui| rect = toggle(ui, &mut value, "Semantic completion").rect);
+        let over = egui::Event::PointerMoved(rect.center());
+        let mut hovered = false;
+        for _ in 0..2 {
+            frame_ctx(&ctx, vec![over.clone()], |ui| hovered = toggle(ui, &mut value, "Semantic completion").hovered());
+        }
+        assert!(hovered, "{rect:?}");
     }
 
     #[test]
