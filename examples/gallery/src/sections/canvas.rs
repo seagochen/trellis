@@ -8,7 +8,7 @@ use trellis::annotate::geometry::Geometry;
 use trellis::annotate::paint::{Emphasis, paint_shape};
 use trellis::egui::canvas::{self, Canvas, Fit, IMAGE_ZOOMS, ViewBar};
 use trellis::egui::look::chart::{ClassColour, data_colour};
-use trellis::egui::look::{self as tokens, Palette};
+use trellis::egui::look::{self as tokens, Ink};
 
 use super::{boxed, caption, group};
 
@@ -23,6 +23,8 @@ const SKY: [u8; 4] = [140, 180, 220, 255];
 const SUN: [u8; 4] = [250, 220, 140, 255];
 /// The sun's name, written on the sky: part of the picture, the same in every theme.
 const SUN_INK: [u8; 4] = [40, 60, 90, 255];
+/// The box's class colour: the program's data, the same in every theme.
+const CAR: ClassColour = ClassColour::rgb(0xF0, 0x6E, 0x2B);
 
 /// The two canvases.
 pub struct State {
@@ -65,11 +67,10 @@ fn view(ui: &mut Ui, canvas: &mut Canvas, title: &str) {
         // Text of the content's own, at the look's size times the zoom: it scales with the sun.
         let under_sun = view.to_screen(Pos2::new(PICTURE.x / 2.0, PICTURE.y * 0.84));
         painter.text(under_sun, Align2::CENTER_TOP, "sun", view.font(tokens::SMALL_SIZE), data_colour(SUN_INK));
-        // The class's colour is the program's data: the look's second chart hue stands in for it.
-        let class = ClassColour::from(Palette::of(ui).chart().categorical[1]);
-        paint_shape(&painter, &view, &Geometry::Rect(BOX), class, Emphasis::Plain);
+        // The class's colour is the program's data.
+        paint_shape(&painter, &view, &Geometry::Rect(BOX), Ink::Data(CAR), Emphasis::Plain);
         let corner = view.rect_to_screen(BOX).left_top();
-        canvas::label_chip(&painter, corner, "car".to_string(), tokens::OVERLAY_SIZE, class);
+        canvas::paint_label_chip(&painter, corner, "car", tokens::OVERLAY_SIZE, Ink::Data(CAR));
     });
 }
 

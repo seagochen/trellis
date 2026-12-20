@@ -96,11 +96,11 @@ pub fn overlay_badge_with_icon(
 }
 
 /// Draw a single-line bottom caption bar inside `rect` with [`OVERLAY_BACKDROP`]
-/// and ellipsis-truncated white text. Returns the painted bar rect, or `None`
+/// and ellipsis-truncated white text. Returns the painted bar rect, or [`Rect::NOTHING`]
 /// when `text` or `rect` is empty.
-pub fn overlay_bar(painter: &Painter, rect: Rect, text: &str) -> Option<Rect> {
+pub fn paint_overlay_bar(painter: &Painter, rect: Rect, text: &str) -> Rect {
     if text.is_empty() || rect.width() <= 0.0 || rect.height() <= 0.0 {
-        return None;
+        return Rect::NOTHING;
     }
     let band = bottom_band(rect, OVERLAY_BAR_HEIGHT);
     let clipped = painter.with_clip_rect(band.intersect(painter.clip_rect()));
@@ -109,7 +109,7 @@ pub fn overlay_bar(painter: &Painter, rect: Rect, text: &str) -> Option<Rect> {
     let galley = single_line_galley(&clipped, text, max_width, OVERLAY_TEXT);
     let pos = Pos2::new(band.min.x + OVERLAY_BAR_PAD_X, band.center().y - galley.size().y / 2.0);
     clipped.galley(pos, galley, OVERLAY_TEXT);
-    Some(band)
+    band
 }
 
 /// Draw a single-line bottom overlay bar inside `rect` with left-aligned `text`
@@ -177,11 +177,11 @@ pub fn overlay_action_bar(
 /// Draw a wrapped caption bar over the foot of `shown`, using
 /// [`OVERLAY_BACKDROP`] and [`OVERLAY_TEXT`], clamped to at least
 /// [`OVERLAY_SIZE`] and at most `OVERLAY_CAPTION_SHARE` of the picture's height.
-/// Returns the painted bar rect, or `None` when `caption` or `shown` is empty.
-pub fn overlay_caption_bar(painter: &Painter, shown: Rect, caption: &str, size: f32) -> Option<Rect> {
+/// Returns the painted bar rect, or [`Rect::NOTHING`] when `caption` or `shown` is empty.
+pub fn paint_overlay_caption(painter: &Painter, shown: Rect, caption: &str, size: f32) -> Rect {
     let caption = caption.trim();
     if caption.is_empty() || shown.width() <= 0.0 || shown.height() <= 0.0 {
-        return None;
+        return Rect::NOTHING;
     }
     let size = size.max(OVERLAY_SIZE);
     let pad = (size * 0.6).round();
@@ -197,7 +197,7 @@ pub fn overlay_caption_bar(painter: &Painter, shown: Rect, caption: &str, size: 
     let clipped = painter.with_clip_rect(band.intersect(painter.clip_rect()));
     clipped.rect_filled(band, 0.0, OVERLAY_BACKDROP);
     clipped.galley(band.min + Vec2::splat(pad), galley, OVERLAY_TEXT);
-    Some(band)
+    band
 }
 
 /// Single-line text at [`OVERLAY_SIZE`], cut short with an ellipsis at `max_width` by

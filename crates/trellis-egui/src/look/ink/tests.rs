@@ -171,7 +171,15 @@ fn icons_and_names_are_painted_in_the_scheme_s_colour_in_each_theme() {
         let rect = egui::Rect::from_min_size(egui::pos2(10.0, 10.0), egui::Vec2::splat(crate::look::ICON_SIZE));
         let output = frame_ctx(&ctx, Vec::new(), |ui| {
             crate::icons::paint(ui.painter(), rect, crate::icons::Icon::Search, Ink::Custom(BRAND_INK));
-            crate::text::paint_name(ui, "Brand", rect.translate(egui::vec2(40.0, 0.0)), 13.0, Ink::Custom(BRAND_INK));
+            let name = rect.translate(egui::vec2(40.0, 0.0));
+            crate::text::paint(
+                ui.painter(),
+                name,
+                "Brand",
+                13.0,
+                Ink::Custom(BRAND_INK),
+                crate::text::Shorten::Abbreviate,
+            );
         });
         let expected = scheme.colour("brand").map(|colour| colour.value(theme));
         let shapes = crate::testing::shapes(&output.shapes);

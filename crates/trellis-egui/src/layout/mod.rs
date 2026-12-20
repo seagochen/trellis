@@ -28,8 +28,8 @@ pub use grid::{card_grid, grid_columns};
 pub use heading::{card_title, page_header, page_header_with};
 pub use kanban::{Column, kanban, kanban_card, progress_track};
 pub use overlay::{
-    OverlayBarAction, OverlayCorner, overlay_action_bar, overlay_badge, overlay_badge_with_icon, overlay_bar,
-    overlay_caption_bar,
+    OverlayBarAction, OverlayCorner, overlay_action_bar, overlay_badge, overlay_badge_with_icon, paint_overlay_bar,
+    paint_overlay_caption,
 };
 pub use page::{Body, PageSpec, page, page_with};
 pub(crate) use popup::popup_scroll;

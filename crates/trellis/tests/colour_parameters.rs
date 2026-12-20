@@ -3,10 +3,18 @@
 //! `Edge`, `ClassColour`). The sources of the crates that draw are read, and every `pub fn`'s
 //! parameters and every `pub` field are checked for `Color32`; the look, which makes the
 //! colours, and the test helpers are where colours are allowed.
+//!
+//! Further, outside the look no public function takes a `ClassColour` (data reaches a drawing
+//! function as `Ink::Data`), a parameter of type `Ink`, `Fill`, `Edge` or `&Palette` is named
+//! `ink`, `fill`, `edge` or `palette`, and no type is made from an egui `Color32` (`From`), so
+//! a data colour is made only from the data's numbers.
 
 mod common;
 
-use common::{Token, body, closing, head_end, parts, production, sources, tokens, without_attributes};
+use common::{
+    PublicFn, Token, body, closing, head_end, parts, production, public_functions, public_functions_under, sources,
+    tokens, without_attributes,
+};
 use std::fs;
 
 /// The source folders read, from the workspace's root.
@@ -185,4 +193,145 @@ fn the_check_passes_what_takes_no_colour() {
     for source in cases {
         assert!(colour_parameters(source).is_empty(), "{source}: {:?}", colour_parameters(source));
     }
+}
+
+/// The name each colour type's parameter takes, by the type as its tokens joined by spaces,
+/// without its path.
+const COLOUR_NAMES: &[(&str, &str)] = &[("Ink", "ink"), ("Fill", "fill"), ("Edge", "edge"), ("& Palette", "palette")];
+
+/// A type, as its tokens joined by spaces, without the paths of its names: `& egui : : Painter`
+/// is `& Painter`.
+fn unqualified(ty: &str) -> String {
+    let mut kept: Vec<&str> = Vec::new();
+    let mut tokens = ty.split(' ').peekable();
+    while let Some(token) = tokens.next() {
+        if token == ":" && tokens.peek() == Some(&":") {
+            tokens.next();
+            kept.pop();
+        } else {
+            kept.push(token);
+        }
+    }
+    kept.join(" ")
+}
+
+/// Whether `file` (from the workspace's root) is where colours may be taken.
+fn allowed(file: &str) -> bool {
+    ALLOWED.iter().any(|allowed| file.starts_with(allowed))
+}
+
+/// The public functions among `functions` outside the look that take a `ClassColour`, as
+/// `"file:line function(parameter)"`.
+fn class_colour_parameters(functions: &[PublicFn]) -> Vec<String> {
+    functions
+        .iter()
+        .filter(|function| !allowed(&function.file))
+        .flat_map(|function| {
+            function
+                .parameters
+                .iter()
+                .filter(|(_, ty)| ty.split(' ').any(|token| token == "ClassColour"))
+                .map(move |(name, _)| format!("{}:{} {}({name})", function.file, function.line, function.name))
+        })
+        .collect()
+}
+
+/// The parameters among `functions` whose type is a colour type but whose name is not that
+/// type's, as `"file:line function(name: type), want want"`.
+fn misnamed_colour_parameters(functions: &[PublicFn]) -> Vec<String> {
+    functions
+        .iter()
+        .flat_map(|function| {
+            function.parameters.iter().filter_map(move |(name, ty)| {
+                let bare = unqualified(ty);
+                let (_, want) = COLOUR_NAMES.iter().find(|(colour, _)| *colour == bare)?;
+                (name != want).then(|| {
+                    format!("{}:{} {}({name}: {ty}), want {want}", function.file, function.line, function.name)
+                })
+            })
+        })
+        .collect()
+}
+
+/// The lines of `source` that implement `From<Color32>` for a type.
+fn colour_conversions(source: &str) -> Vec<usize> {
+    let tokens = tokens(production(source));
+    let texts: Vec<&str> = tokens.iter().map(|token| token.text).collect();
+    texts
+        .windows(4)
+        .enumerate()
+        .filter(|(at, window)| match window {
+            ["impl", "From", "<", "Color32"] => true,
+            ["impl", "From", "<", "egui"] => texts.get(at + 6) == Some(&"Color32"),
+            _ => false,
+        })
+        .map(|(at, _)| tokens[at].line)
+        .collect()
+}
+
+/// The public functions of the crates that draw.
+fn drawing_functions() -> Vec<PublicFn> {
+    let functions = public_functions_under(READ);
+    assert!(functions.len() > 300, "too few public functions found: {}", functions.len());
+    functions
+}
+
+#[test]
+fn no_public_function_outside_the_look_takes_a_class_colour() {
+    let offences = class_colour_parameters(&drawing_functions());
+    assert!(offences.is_empty(), "public functions that take a ClassColour, not an Ink:\n{}", offences.join("\n"));
+}
+
+#[test]
+fn colour_parameters_are_named_for_their_type() {
+    let offences = misnamed_colour_parameters(&drawing_functions());
+    assert!(offences.is_empty(), "colour parameters not named for their type:\n{}", offences.join("\n"));
+}
+
+#[test]
+fn no_type_is_made_from_an_egui_colour() {
+    let root = common::root();
+    let mut files = Vec::new();
+    for dir in READ {
+        sources(&root.join(dir), &mut files);
+    }
+    let mut offences = Vec::new();
+    for path in files {
+        let source = fs::read_to_string(&path).unwrap_or_default();
+        let relative = path.strip_prefix(&root).unwrap_or(&path).to_string_lossy().replace('\\', "/");
+        offences.extend(colour_conversions(&source).into_iter().map(|line| format!("{relative}:{line}")));
+    }
+    assert!(
+        offences.is_empty(),
+        "types made from a Color32 (data colours come from numbers):\n{}",
+        offences.join("\n")
+    );
+}
+
+#[test]
+fn the_checks_catch_a_class_colour_a_misnamed_colour_and_a_conversion() {
+    let source = "pub fn paint_shape(painter: &Painter, colour: ClassColour) -> Rect {}\n\
+                  pub fn chip(ui: &mut Ui, text: &str, colour: Ink) {}\n\
+                  pub fn frame(ui: &Ui, fill: Fill, border: look::Edge) {}\n\
+                  pub fn title(facts: &Facts, colours: &Palette) {}\n\
+                  pub fn fine(ui: &Ui, ink: Ink, fill: Fill, edge: Edge, palette: &Palette, tint: Option<Ink>) {}\n";
+    let outside = public_functions("crates/trellis-annotate/src/paint.rs", source);
+    assert_eq!(class_colour_parameters(&outside), ["crates/trellis-annotate/src/paint.rs:1 paint_shape(colour)"]);
+    let look = public_functions("crates/trellis-egui/src/look/ink.rs", source);
+    assert!(class_colour_parameters(&look).is_empty(), "the look may take one");
+    let misnamed: Vec<String> = misnamed_colour_parameters(&outside)
+        .into_iter()
+        .map(|offence| offence.split_once(' ').map_or(offence.clone(), |(_, rest)| rest.to_string()))
+        .collect();
+    assert_eq!(
+        misnamed,
+        [
+            "chip(colour: Ink), want ink",
+            "frame(border: look : : Edge), want edge",
+            "title(colours: & Palette), want palette",
+        ]
+    );
+    let conversions = "impl From<Color32> for ClassColour {}\nimpl From<Icon> for Image {}\n\
+                       impl From<egui::Color32> for Tint {}\n// impl From<Color32> for X {}\n";
+    assert_eq!(colour_conversions(conversions), [1, 3]);
 }

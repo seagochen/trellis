@@ -1692,6 +1692,29 @@ mod tests {
         }
     }
 
+    /// A swatch of the ring is painted where asked, in the theme of the painter's context:
+    /// the ring's stroke, and under high contrast a second line inside it.
+    #[test]
+    fn a_painted_focus_ring_takes_the_painter_s_theme() {
+        for theme in Theme::ALL {
+            let ctx = crate::testing::in_theme(theme);
+            let rect = egui::Rect::from_min_size(egui::pos2(10.0, 10.0), egui::vec2(60.0, 24.0));
+            let output = crate::testing::frame_ctx(&ctx, Vec::new(), |ui| {
+                assert_eq!(paint_focus_ring(ui.painter(), rect), rect);
+            });
+            let palette = Palette::of_ctx(&ctx);
+            let strokes: Vec<Stroke> = crate::testing::shapes(&output.shapes)
+                .into_iter()
+                .filter_map(|shape| match shape {
+                    egui::Shape::Rect(drawn) if rect.contains_rect(drawn.rect) => Some(drawn.stroke),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(strokes.first(), Some(&palette.focus_ring()), "{}", theme.name());
+            assert_eq!(strokes.len(), if palette.is_high_contrast() { 2 } else { 1 }, "{}", theme.name());
+        }
+    }
+
     /// The installed styles carry the palettes and the scales.
     #[test]
     fn both_themes_are_installed_with_the_scales() {

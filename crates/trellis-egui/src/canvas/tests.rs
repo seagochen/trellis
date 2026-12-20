@@ -7,8 +7,8 @@ use egui_kittest::kittest::Queryable;
 
 use super::*;
 use crate::look::chart::ClassColour;
-use crate::look::ink_on;
 use crate::look::{CANVAS_FIT_MARGIN, CANVAS_LABEL_PAD, contrast_ratio};
+use crate::look::{Ink, ink_on};
 use crate::testing::icon;
 use crate::testing::{frame_ctx, themed};
 
@@ -181,7 +181,7 @@ fn a_label_reads_on_its_colour_and_is_padded_from_the_look() {
     let mut chip = Rect::NOTHING;
     let anchor = Pos2::new(100.0, 100.0);
     let output = frame_ctx(&ctx, Vec::new(), |ui| {
-        chip = label_chip(ui.painter(), anchor, "cat".into(), 14.0, ClassColour::rgba(200, 40, 10, 90));
+        chip = paint_label_chip(ui.painter(), anchor, "cat", 14.0, Ink::Data(ClassColour::rgba(200, 40, 10, 90)));
     });
     assert_eq!(chip.left_bottom(), anchor, "above its anchor");
     let near = |[r, g, b, a]: [u8; 4]| r.abs_diff(200) <= 2 && g.abs_diff(40) <= 2 && b.abs_diff(10) <= 2 && a == 255;

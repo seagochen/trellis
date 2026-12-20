@@ -135,7 +135,7 @@ use crate::look::{CANVAS_FIT_MARGIN, CANVAS_TEXT_MAX_SIZE, CANVAS_TEXT_MIN_SIZE,
 pub use bar::{
     ViewBar, ViewTool, ZOOM_FIT, ZOOM_IN, ZOOM_OUT, ZoomAsk, navigator, view_bar, view_bar_panel, zoom_buttons,
 };
-pub use label::label_chip;
+pub use label::paint_label_chip;
 
 /// What a press of a zoom button multiplies the zoom by (its inverse for zooming out).
 pub const ZOOM_STEP: f32 = 1.25;

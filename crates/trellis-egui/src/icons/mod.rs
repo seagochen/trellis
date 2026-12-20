@@ -349,15 +349,18 @@ impl From<Icon> for ImageSource<'static> {
 
 /// The folding mark of a tree row, a navigation group or a collapsing header, centred on
 /// `centre`: the chevron right (›) while `folded`, down (⌄) when open, [`ICON_SMALL`] square,
-/// in `ink`. Every folding control draws its mark here, so they all fold alike.
-pub fn paint_fold(painter: &Painter, centre: Pos2, folded: bool, ink: Ink) {
-    paint_fold_raw(painter, centre, folded, ink.resolve_ctx(painter.ctx()));
+/// in `ink`; where the mark goes. Every folding control draws its mark here, so they all fold
+/// alike.
+pub fn paint_fold(painter: &Painter, centre: Pos2, folded: bool, ink: Ink) -> Rect {
+    paint_fold_raw(painter, centre, folded, ink.resolve_ctx(painter.ctx()))
 }
 
 /// [`paint_fold`] in a colour a part of Trellis works out itself (a widget state's).
-fn paint_fold_raw(painter: &Painter, centre: Pos2, folded: bool, ink: Color32) {
+fn paint_fold_raw(painter: &Painter, centre: Pos2, folded: bool, ink: Color32) -> Rect {
     let mark = if folded { Icon::ChevronRight } else { Icon::ChevronDown };
-    paint_raw(painter, Rect::from_center_size(centre, Vec2::splat(ICON_SMALL)), mark, ink);
+    let rect = Rect::from_center_size(centre, Vec2::splat(ICON_SMALL));
+    paint_raw(painter, rect, mark, ink);
+    rect
 }
 
 /// The folding mark before a title ([`paint_fold`]), its left edge at `left`, centred on `y`.

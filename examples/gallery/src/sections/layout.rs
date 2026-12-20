@@ -245,7 +245,7 @@ fn overlays(ui: &mut Ui) {
                     Tone::Info,
                     Some(Icon::Tag.into()),
                 );
-                layout::overlay_bar(&painter, rect, "IMG_0042.jpg");
+                layout::paint_overlay_bar(&painter, rect, "IMG_0042.jpg");
             } else if at == 1 {
                 layout::overlay_badge(ui, rect, OverlayCorner::TopLeft, "Rejected", Tone::Danger);
                 let action = OverlayBarAction {
@@ -257,7 +257,7 @@ fn overlays(ui: &mut Ui) {
                 layout::overlay_action_bar(ui, rect, "Candidate 2 of 4", Some(action));
             } else {
                 layout::overlay_badge(ui, rect, OverlayCorner::TopRight, "Muted", Tone::Muted);
-                layout::overlay_caption_bar(
+                layout::paint_overlay_caption(
                     &painter,
                     rect,
                     "A cyclist waits at a crossing in the rain.",

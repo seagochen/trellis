@@ -519,7 +519,7 @@ impl DataHue {
     /// scheme installed does not declare it as data, or none is installed.
     pub fn colour(self, ui: &egui::Ui) -> ClassColour {
         let palette = Palette::of(ui);
-        ClassColour::from(custom(ui.ctx(), Theme::of(ui), self.0, Usage::Data).unwrap_or(palette.text_muted))
+        ClassColour::from_resolved(custom(ui.ctx(), Theme::of(ui), self.0, Usage::Data).unwrap_or(palette.text_muted))
     }
 }
 

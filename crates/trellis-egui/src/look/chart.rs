@@ -123,6 +123,17 @@ pub fn data_colour([r, g, b, a]: [u8; 4]) -> Color32 {
 /// So it is the type a colour from outside the look comes in as; the look decides how it is
 /// drawn (an outline's width, how translucent a fill is, how an ink is moved to read), and it
 /// reaches the painter through [`data_colour`].
+///
+/// It is made only from the data's numbers ([`ClassColour::rgb`], [`ClassColour::rgba`]), not
+/// from a colour egui already holds, so a colour the program made up cannot pass for data:
+///
+/// ```compile_fail,E0277
+/// let _ = trellis_egui::look::chart::ClassColour::from(egui::Color32::RED);
+/// ```
+///
+/// ```compile_fail,E0277
+/// let _ = trellis_egui::look::Ink::Data(egui::Color32::RED.into());
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct ClassColour([u8; 4]);
 
@@ -146,11 +157,9 @@ impl ClassColour {
     pub fn colour(self) -> Color32 {
         data_colour(self.0)
     }
-}
 
-impl From<Color32> for ClassColour {
-    /// A colour a program already holds as egui's.
-    fn from(colour: Color32) -> Self {
+    /// A colour the look itself resolved as data (a scheme's data colour): its numbers.
+    pub(crate) fn from_resolved(colour: Color32) -> Self {
         ClassColour(colour.to_srgba_unmultiplied())
     }
 }
@@ -512,6 +521,6 @@ pub(super) mod tests {
         let [r, g, b, a] = colour.colour().to_srgba_unmultiplied();
         assert!(r.abs_diff(200) <= 1 && (g, b, a) == (40, 10, 128), "premultiplied, within rounding");
         assert_eq!(ClassColour::rgb(200, 40, 10).colour().to_srgba_unmultiplied(), [200, 40, 10, 255]);
-        assert_eq!(ClassColour::from(ClassColour::rgb(1, 2, 3).colour()), ClassColour::rgb(1, 2, 3));
+        assert_eq!(ClassColour::from_resolved(ClassColour::rgb(1, 2, 3).colour()), ClassColour::rgb(1, 2, 3));
     }
 }

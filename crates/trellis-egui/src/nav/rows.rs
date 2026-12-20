@@ -11,7 +11,7 @@ use crate::look::{
     BODY_SIZE, FOLD_LEAD, ICON_SIZE, Ink, LABEL_SIZE, NAV_ROW_HEIGHT, Palette, RADIUS, ROW_HEIGHT, SEPARATOR_ROOM,
     SMALL_SIZE, SPACE_M, SPACE_S, SPACE_XS, SPACE_XXS, TAG_MARGIN, TITLE_BAR_HEIGHT, TREE_INDENT, Tone, focus_ring_for,
 };
-use crate::text::{elided_job, paint_elided, paint_name, paint_whole};
+use crate::text::{self, Shorten, elided_job};
 
 /// Where a tree row's arrow starts, past its level's indent.
 pub const TREE_TWISTIE_LEFT: f32 = SPACE_S;
@@ -85,22 +85,22 @@ pub fn nav_group(ui: &mut Ui, title: &str, rows: usize, folded: bool) -> Respons
 /// shortened to its first letters when it does not fit, `actions` (tool buttons, right to
 /// left) at the right.
 pub fn part_title(ui: &mut Ui, title: &str, actions: impl FnOnce(&mut Ui)) {
-    title_row(ui, title, actions, paint_name);
+    title_row(ui, title, actions, Shorten::Abbreviate);
 }
 
 /// [`part_title`] for a title people write (a session's name): as much of it as fits, ending
 /// in `…` when cut short.
 pub fn part_title_elided(ui: &mut Ui, title: &str, actions: impl FnOnce(&mut Ui)) {
-    title_row(ui, title, actions, paint_elided);
+    title_row(ui, title, actions, Shorten::Elide);
 }
 
-/// A part's title row, its text painted by `paint` in the room the actions leave.
-fn title_row(ui: &mut Ui, title: &str, actions: impl FnOnce(&mut Ui), paint: fn(&Ui, &str, Rect, f32, Ink) -> f32) {
+/// A part's title row, its text shortened as `shorten` says in the room the actions leave.
+fn title_row(ui: &mut Ui, title: &str, actions: impl FnOnce(&mut Ui), shorten: Shorten) {
     let (rect, response) = ui.allocate_exact_size(egui::vec2(ui.available_width(), TITLE_BAR_HEIGHT), Sense::hover());
     response.on_hover_text(title);
     let right = trailing_ui(ui, rect, SPACE_S, actions);
     let text = text_rect(rect, rect.left() + HEADER_TEXT_LEFT, right);
-    paint(ui, &title.to_uppercase(), text, LABEL_SIZE, Ink::Text);
+    text::paint(ui.painter(), text, &title.to_uppercase(), LABEL_SIZE, Ink::Text, shorten);
 }
 
 /// A nonnegative text region within a row, also when controls take all the room.
@@ -132,7 +132,7 @@ pub fn section_header(ui: &mut Ui, title: &str, hint: Option<&str>, folded: &mut
     let over = ui.rect_contains_pointer(rect);
     let right = if over { trailing_ui(ui, rect, SPACE_S, actions) } else { rect.right() - SPACE_S };
     let text = text_rect(rect, text_left, right);
-    paint_name(ui, &title.to_uppercase(), text, LABEL_SIZE, Ink::Text);
+    text::paint(ui.painter(), text, &title.to_uppercase(), LABEL_SIZE, Ink::Text, Shorten::Abbreviate);
     let response = match hint {
         Some(hint) if !hint.is_empty() => response.on_hover_text(hint),
         _ => response.on_hover_text(title),
@@ -190,15 +190,6 @@ pub fn tree_row_trailing_room(width: f32, depth: usize, name: f32) -> f32 {
     (width - SPACE_XS - SPACE_XS - lead - name).max(0.0)
 }
 
-/// How a tree row shortens a name that does not fit.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Shortening {
-    /// The first letters and `...` ([`crate::text::abbreviated`]); a detail the same way.
-    Abbreviate,
-    /// As much of the name as fits, then `…`; a detail that does not fit whole is left out.
-    Elide,
-}
-
 /// A tree row `depth` deep that holds only a spinner: what a folder shows under it while its
 /// listing is under way, where its first child's icon will be.
 pub fn tree_loading_row(ui: &mut Ui, depth: usize) {
@@ -211,14 +202,14 @@ pub fn tree_loading_row(ui: &mut Ui, depth: usize) {
 /// A tree row with a measured trailing area (`trailing` given whether the pointer is over the
 /// row). Controls are laid out before its name, so they never overlap it.
 pub fn tree_row_with_trailing(ui: &mut Ui, row: &TreeRow<'_>, trailing: impl FnOnce(&mut Ui, bool)) -> Response {
-    tree_row_shortened(ui, row, Shortening::Abbreviate, trailing)
+    tree_row_shortened(ui, row, Shorten::Abbreviate, trailing)
 }
 
 /// A [`tree_row_with_trailing`] whose name, when it does not fit, keeps as much of itself as
 /// fits and ends in `…`, and whose detail shows only when it fits whole: a branch's row, whose
 /// name matters more than its upstream status.
 pub fn tree_row_elided_with_trailing(ui: &mut Ui, row: &TreeRow<'_>, trailing: impl FnOnce(&mut Ui, bool)) -> Response {
-    tree_row_shortened(ui, row, Shortening::Elide, trailing)
+    tree_row_shortened(ui, row, Shorten::Elide, trailing)
 }
 
 /// The arrow and icon of a tree row in `rect`, its level's indent at `indent`.
@@ -239,7 +230,7 @@ fn paint_tree_lead(ui: &Ui, rect: Rect, indent: f32, row: &TreeRow<'_>) {
 fn tree_row_shortened(
     ui: &mut Ui,
     row: &TreeRow<'_>,
-    shortening: Shortening,
+    shortening: Shorten,
     trailing: impl FnOnce(&mut Ui, bool),
 ) -> Response {
     let (rect, response) = ui.allocate_exact_size(egui::vec2(ui.available_width(), ROW_HEIGHT), Sense::click());
@@ -253,19 +244,14 @@ fn tree_row_shortened(
     let toned = row.tone.filter(|_| !(row.selected && row.focused));
     let ink = toned.map_or(Ink::Text, Ink::Tone);
     let name_rect = text_rect(rect, indent + TREE_ROW_LEAD, right);
-    // As `paint_name` and `paint_elided` decide it.
+    // As `text::paint` decides it.
     let shortened = tree_name_width(ui, row.text) > name_rect.width();
-    let width = match shortening {
-        Shortening::Abbreviate => paint_name(ui, row.text, name_rect, BODY_SIZE, ink),
-        Shortening::Elide => paint_elided(ui, row.text, name_rect, BODY_SIZE, ink),
-    };
+    let name = text::paint(ui.painter(), name_rect, row.text, BODY_SIZE, ink, shortening);
     if let Some(detail) = row.detail.filter(|detail| !detail.is_empty()) {
-        let detail_rect = text_rect(rect, name_rect.left() + width + SPACE_S, right);
-        if shortening == Shortening::Abbreviate {
-            paint_name(ui, detail, detail_rect, SMALL_SIZE, Ink::Muted);
-        } else {
-            paint_whole(ui, detail, detail_rect, SMALL_SIZE, Ink::Muted);
-        }
+        let detail_rect = text_rect(rect, name_rect.left() + name.width() + SPACE_S, right);
+        // A detail is abbreviated as its name is; an elided name's detail shows only whole.
+        let detail_shorten = if shortening == Shorten::Elide { Shorten::WholeOrNothing } else { shortening };
+        text::paint(ui.painter(), detail_rect, detail, SMALL_SIZE, Ink::Muted, detail_shorten);
     }
     response
         .widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, row.selected, row.text));

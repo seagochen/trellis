@@ -29,8 +29,9 @@ use super::{Look, Palette, SCHEME_STEPS, Theme, Tone, least_contrast, opaque};
 /// ```
 ///
 /// ```compile_fail,E0308
-/// # fn draw(ui: &egui::Ui, rect: egui::Rect) {
-/// trellis_egui::text::paint_name(ui, "name", rect, 13.0, egui::Color32::RED);
+/// # fn draw(painter: &egui::Painter, rect: egui::Rect) {
+/// use trellis_egui::text::{self, Shorten};
+/// text::paint(painter, rect, "name", 13.0, egui::Color32::RED, Shorten::Abbreviate);
 /// # }
 /// ```
 ///
@@ -135,17 +136,18 @@ impl Ink {
         }
     }
 
-    /// Its colour as a chip's hue in the theme `ui` is drawn in: data as it is, the rest as
-    /// [`Ink::resolve`].
-    pub(crate) fn hue(self, ui: &Ui) -> Color32 {
+    /// Its colour as a hue in the theme `ui` is drawn in: data as it is, the rest as
+    /// [`Ink::resolve`]. For a mark that makes its own readable ink from it or is not text: a
+    /// chip's tint, an annotation's outline and fill.
+    pub fn hue(self, ui: &Ui) -> Color32 {
         match self {
             Ink::Data(colour) => colour.colour(),
             ink => ink.resolve(ui),
         }
     }
 
-    /// [`Ink::hue`] in the theme `ctx` is in: for a chip painted with only a painter.
-    pub(crate) fn hue_ctx(self, ctx: &egui::Context) -> Color32 {
+    /// [`Ink::hue`] in the theme `ctx` is in: for what is painted with only a painter.
+    pub fn hue_ctx(self, ctx: &egui::Context) -> Color32 {
         match self {
             Ink::Data(colour) => colour.colour(),
             ink => ink.resolve_ctx(ctx),

@@ -5,16 +5,16 @@
 
 use egui::{FontId, Painter, Pos2, Rect, Vec2};
 
-use crate::look::chart::ClassColour;
-use crate::look::{CANVAS_LABEL_PAD, RADIUS_SMALL, ink_on};
+use crate::look::{CANVAS_LABEL_PAD, Ink, RADIUS_SMALL, ink_on};
 
-/// `text` at `size` points on a chip of `colour` (the class's, as the program's data says
-/// it; made opaque so it reads over any picture), its bottom-left corner at `anchor` (screen), its ink black or white, whichever
-/// reads; where the chip is.
-pub fn label_chip(painter: &Painter, anchor: Pos2, text: String, size: f32, colour: ClassColour) -> Rect {
-    let fill = colour.colour().to_opaque();
+/// `text` at `size` points on a chip of `ink` as a hue ([`Ink::hue_ctx`]: a class's colour as
+/// the program's data says it, `Ink::Data`; made opaque so it reads over any picture), its
+/// bottom-left corner at `anchor` (screen), its text black or white, whichever reads; where
+/// the chip is.
+pub fn paint_label_chip(painter: &Painter, anchor: Pos2, text: &str, size: f32, ink: Ink) -> Rect {
+    let fill = ink.hue_ctx(painter.ctx()).to_opaque();
     let ink = ink_on(fill);
-    let galley = painter.layout_no_wrap(text, FontId::proportional(size), ink);
+    let galley = painter.layout_no_wrap(text.to_owned(), FontId::proportional(size), ink);
     let rect = Rect::from_min_size(
         anchor - Vec2::new(0.0, galley.size().y + 2.0 * CANVAS_LABEL_PAD.y),
         galley.size() + 2.0 * CANVAS_LABEL_PAD,

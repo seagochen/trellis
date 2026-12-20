@@ -204,7 +204,7 @@ fn lines(ui: &mut Ui, palette: &Palette) {
                     ui.allocate_exact_size(Vec2::new(tokens::SPACE_XXL * 3.0, tokens::CONTROL_HEIGHT), Sense::hover());
                 ui.painter().rect_filled(rect, tokens::RADIUS, palette.surface);
                 if name == "focus_width" {
-                    tokens::paint_focus_ring(ui.painter(), rect, palette);
+                    tokens::paint_focus_ring(ui.painter(), rect);
                 } else {
                     ui.painter().rect_stroke(
                         rect,

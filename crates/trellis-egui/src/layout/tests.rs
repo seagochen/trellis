@@ -164,17 +164,16 @@ fn an_icon_badge_makes_room_for_its_icon() {
 fn overlay_bar_and_caption_bar_paint_backdrop_at_the_foot() {
     let ctx = themed(false);
     let picture = Rect::from_min_size(Pos2::new(10.0, 10.0), Vec2::new(180.0, 135.0));
-    let (mut bar, mut empty, mut caption) = (None, Some(Rect::NOTHING), None);
+    let (mut bar, mut empty, mut empty_bar, mut caption) = (Rect::NOTHING, picture, picture, Rect::NOTHING);
     let output = frame_ctx(&ctx, Vec::new(), |ui| {
-        bar = overlay_bar(ui.painter(), picture, "cat · dog");
-        empty = overlay_caption_bar(ui.painter(), picture, "   ", 15.0);
-        caption = overlay_caption_bar(ui.painter(), picture, "A bright afternoon scene", 10.0);
+        bar = paint_overlay_bar(ui.painter(), picture, "cat · dog");
+        empty_bar = paint_overlay_bar(ui.painter(), picture, "");
+        empty = paint_overlay_caption(ui.painter(), picture, "   ", 15.0);
+        caption = paint_overlay_caption(ui.painter(), picture, "A bright afternoon scene", 10.0);
     });
-    let bar = bar.expect("bar painted");
     assert_eq!(bar.height(), OVERLAY_BAR_HEIGHT);
     assert_eq!(bar.max, picture.max);
-    assert!(empty.is_none());
-    let caption = caption.expect("caption painted");
+    assert_eq!((empty, empty_bar), (Rect::NOTHING, Rect::NOTHING), "nothing painted for no text");
     assert_eq!(caption.max, picture.max);
     assert!(caption.min.y >= picture.min.y);
     assert!(fills(&output.shapes).iter().any(|(rect, fill)| *rect == bar && *fill == OVERLAY_BACKDROP));
@@ -203,7 +202,7 @@ fn overlay_text_cut_short_ends_between_graphemes() {
         for width in (20..240).step_by(3) {
             let picture = Rect::from_min_size(Pos2::new(10.0, 10.0), Vec2::new(width as f32, 120.0));
             let output = frame_ctx(&ctx, Vec::new(), |ui| {
-                overlay_bar(ui.painter(), picture, text);
+                paint_overlay_bar(ui.painter(), picture, text);
                 overlay_badge(ui, picture, OverlayCorner::TopLeft, text, Tone::Info);
             });
             let galleys: Vec<_> = crate::testing::shapes(&output.shapes)
