@@ -9,7 +9,7 @@
 //! what it is follows, quieter, after a short stroke of its series' hue.
 
 use egui::{Color32, Pos2, Rect, RichText, Stroke, Ui, Vec2};
-use trellis_egui::look::chart::{CHART_GAP, CHART_GRID, CHART_HIT, CHART_KEY, CHART_LINE_WIDTH};
+use trellis_egui::look::chart::{CHART_GAP, CHART_GRID_WIDTH, CHART_HIT, CHART_KEY, CHART_LINE_WIDTH};
 use trellis_egui::look::{Palette, SPACE_XS};
 
 use crate::paint::{Inks, cell_rect, marker, slot_most, span_px};
@@ -134,7 +134,7 @@ pub(crate) fn paint_found(painter: &egui::Painter, scene: &Scene, transform: &Tr
             let plot = transform.plot;
             painter.line_segment(
                 [Pos2::new(at, plot.top()), Pos2::new(at, plot.bottom())],
-                Stroke::new(CHART_GRID, ink.text_muted),
+                Stroke::new(CHART_GRID_WIDTH, ink.text_muted),
             );
             for (tag, point) in points {
                 let pos = transform.pos(*point);

@@ -16,12 +16,12 @@ use super::Palette;
 pub const ANNOTATE_LINE_WIDTH: f32 = 2.0;
 /// A shape's outline width under high contrast.
 pub const ANNOTATE_LINE_WIDTH_HIGH: f32 = 3.0;
-/// What a selected or hovered shape's outline is wider by.
-pub const ANNOTATE_EMPHASIS: f32 = 1.0;
-/// The dark casing around a mark, each side.
-pub const ANNOTATE_CASING: f32 = 1.0;
-/// The casing under high contrast.
-pub const ANNOTATE_CASING_HIGH: f32 = 2.0;
+/// The width a selected or hovered shape's outline is wider by.
+pub const ANNOTATE_EMPHASIS_WIDTH: f32 = 1.0;
+/// The width of the dark casing around a mark, each side.
+pub const ANNOTATE_CASING_WIDTH: f32 = 1.0;
+/// The casing's width under high contrast.
+pub const ANNOTATE_CASING_WIDTH_HIGH: f32 = 2.0;
 /// A vertex dot's radius.
 pub const ANNOTATE_VERTEX: f32 = 3.5;
 /// The selected shape's vertex dot radius.
@@ -44,9 +44,9 @@ pub const ANNOTATE_DRAG_SLOP: f32 = 3.0;
 /// The least size each way of a box drawn by dragging: smaller is a slip.
 pub const ANNOTATE_MIN_BOX: f32 = 3.0;
 /// How opaque a shape's fill is.
-pub const ANNOTATE_FILL: f32 = 0.08;
+pub const ANNOTATE_FILL_OPACITY: f32 = 0.08;
 /// How opaque the selected or hovered shape's fill is.
-pub const ANNOTATE_FILL_STRONG: f32 = 0.18;
+pub const ANNOTATE_FILL_STRONG_OPACITY: f32 = 0.18;
 
 /// The colours and widths the marks of a theme take.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -67,10 +67,10 @@ impl AnnotateColours {
         if self.high_contrast { ANNOTATE_LINE_WIDTH_HIGH } else { ANNOTATE_LINE_WIDTH }
     }
 
-    /// A mark's casing width: [`ANNOTATE_CASING`], or [`ANNOTATE_CASING_HIGH`] under high
+    /// A mark's casing width: [`ANNOTATE_CASING_WIDTH`], or [`ANNOTATE_CASING_WIDTH_HIGH`] under high
     /// contrast.
     pub fn casing_width(&self) -> f32 {
-        if self.high_contrast { ANNOTATE_CASING_HIGH } else { ANNOTATE_CASING }
+        if self.high_contrast { ANNOTATE_CASING_WIDTH_HIGH } else { ANNOTATE_CASING_WIDTH }
     }
 }
 
@@ -93,7 +93,7 @@ mod tests {
         assert!(contrast_ratio(standard.mark, standard.casing) >= 7.0);
         assert_eq!(
             (standard.line(), standard.casing_width(), standard.high_contrast),
-            (ANNOTATE_LINE_WIDTH, ANNOTATE_CASING, false)
+            (ANNOTATE_LINE_WIDTH, ANNOTATE_CASING_WIDTH, false)
         );
         let high = HIGH_CONTRAST_DARK.annotate();
         assert!(high.high_contrast && high.line() > standard.line() && high.casing_width() > standard.casing_width());

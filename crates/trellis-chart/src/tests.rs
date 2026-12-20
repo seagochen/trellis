@@ -543,7 +543,8 @@ fn look_colours(theme: Theme) -> Vec<Color32> {
     let mut allowed = vec![colours.plot, colours.grid, colours.axis, colours.other, palette.text, Color32::TRANSPARENT];
     allowed.extend(colours.categorical);
     allowed.extend(colours.diverging);
-    let washed: Vec<Color32> = allowed.iter().map(|colour| colour.gamma_multiply(look::chart::CHART_WASH)).collect();
+    let washed: Vec<Color32> =
+        allowed.iter().map(|colour| colour.gamma_multiply(look::chart::CHART_WASH_OPACITY)).collect();
     allowed.extend(washed);
     allowed.extend(ramp_colours(&colours));
     allowed

@@ -15,7 +15,7 @@ pub const MARKDOWN_TABLE_MARGIN: Margin = Margin::same(6);
 /// The inner margin of a Markdown quote, room on the left for its bar.
 pub const MARKDOWN_QUOTE_MARGIN: Margin = Margin { left: 10, right: 4, top: 2, bottom: 2 };
 /// The width of a Markdown quote's bar.
-pub const MARKDOWN_QUOTE_BAR: f32 = 3.0;
+pub const MARKDOWN_QUOTE_BAR_WIDTH: f32 = 3.0;
 /// How much larger bold Markdown text is than the text around it.
 pub const MARKDOWN_STRONG_GROWTH: f32 = 0.5;
 /// How much smaller inline code is than the text around it (never below
@@ -43,9 +43,9 @@ pub const MARKDOWN_FLOW_DIAMOND_PAD: Vec2 = Vec2::new(28.0, 18.0);
 /// The room round a flowchart, past its nodes and bent links.
 pub const MARKDOWN_FLOW_EDGE: f32 = SPACE_XS;
 /// The width of a flowchart's links; under high contrast, as much bolder as a line is.
-pub const MARKDOWN_FLOW_LINE: f32 = 1.3;
-/// See [`MARKDOWN_FLOW_LINE`].
-pub const MARKDOWN_FLOW_LINE_HIGH: f32 = MARKDOWN_FLOW_LINE * LINE_WIDTH_HIGH / LINE_WIDTH;
+pub const MARKDOWN_FLOW_LINE_WIDTH: f32 = 1.3;
+/// See [`MARKDOWN_FLOW_LINE_WIDTH`].
+pub const MARKDOWN_FLOW_LINE_WIDTH_HIGH: f32 = MARKDOWN_FLOW_LINE_WIDTH * LINE_WIDTH_HIGH / LINE_WIDTH;
 /// A dotted flowchart link's dash, and the gap between dashes.
 pub const MARKDOWN_FLOW_DASH: f32 = 5.0;
 /// See [`MARKDOWN_FLOW_DASH`].

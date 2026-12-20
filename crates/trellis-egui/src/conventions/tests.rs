@@ -23,7 +23,7 @@ fn numbers_given_to_sizes_are_found_with_their_line() {
 #[test]
 fn widths_veils_tints_and_mixes_written_as_numbers_are_found() {
     let text = "Stroke::new(1.0, ink);\nStroke::new(palette.line_width(), ink);\npalette.veil(0x14);\n\
-                palette.veil(VEIL_HOVER);\nink.gamma_multiply(0.5);\nink.gamma_multiply(CHART_WASH);\n\
+                palette.veil(VEIL_HOVER);\nink.gamma_multiply(0.5);\nink.gamma_multiply(CHART_WASH_OPACITY);\n\
                 look::mix(a, b, 0.18);\nmix(a, b, MIX_HOVER);\nremix(a, 0.5);\nStroke::new(CHART_LINE_WIDTH * 2.0, ink);\n";
     assert_eq!(found(text), vec![("line-width", 1), ("alpha", 3), ("alpha", 5), ("mix", 7)]);
 }

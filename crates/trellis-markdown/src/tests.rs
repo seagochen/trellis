@@ -253,7 +253,7 @@ fn sizes_come_from_the_look() {
 #[test]
 fn flowchart_links_take_the_look_s_width_and_thicken_under_high_contrast() {
     use trellis_egui::look::LINE_WIDTH_HIGH;
-    use trellis_egui::look::markdown::{MARKDOWN_FLOW_LINE, MARKDOWN_FLOW_LINE_HIGH};
+    use trellis_egui::look::markdown::{MARKDOWN_FLOW_LINE_WIDTH, MARKDOWN_FLOW_LINE_WIDTH_HIGH};
     for theme in Theme::ALL {
         let palette = theme.palette();
         let output = frame_ctx(&in_theme(theme), Vec::new(), |ui| {
@@ -271,7 +271,8 @@ fn flowchart_links_take_the_look_s_width_and_thicken_under_high_contrast() {
             })
             .collect();
         assert!(!widths.is_empty(), "{theme:?}: links drawn");
-        let expected = if palette.is_high_contrast() { MARKDOWN_FLOW_LINE_HIGH } else { MARKDOWN_FLOW_LINE };
+        let expected =
+            if palette.is_high_contrast() { MARKDOWN_FLOW_LINE_WIDTH_HIGH } else { MARKDOWN_FLOW_LINE_WIDTH };
         assert!(widths.iter().all(|width| *width == expected), "{theme:?}: {widths:?}");
         if palette.is_high_contrast() {
             assert!(expected >= LINE_WIDTH_HIGH);

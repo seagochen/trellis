@@ -424,8 +424,48 @@ fn the_scales_are_ordered_and_on_the_grid() {
     const { assert!(ROW_HEIGHT < CONTROL_HEIGHT && CONTROL_HEIGHT < shell::TITLE_BAR_HEIGHT) };
 }
 
-/// Each `pub const` of the look's token files, as `(name, type, value)` written.
-fn declared_tokens() -> Vec<(String, String, String)> {
+/// A token as its file declares it.
+struct Token {
+    name: String,
+    /// Its type, as written.
+    kind: String,
+    /// Its value, as written.
+    value: String,
+    /// Its doc comment, lines joined by spaces.
+    doc: String,
+}
+
+/// Each `pub const` of a token file's `source`, with the doc comment above it.
+fn tokens_in(source: &str) -> Vec<Token> {
+    let mut found = Vec::new();
+    let mut doc: Vec<&str> = Vec::new();
+    for line in source.lines() {
+        if let Some(text) = line.strip_prefix("///") {
+            doc.push(text.trim());
+            continue;
+        }
+        let declared = line.strip_prefix("pub const ").and_then(|rest| {
+            let (name, rest) = rest.split_once(':')?;
+            let (kind, value) = rest.split_once('=')?;
+            Some((name, kind, value))
+        });
+        if let Some((name, kind, value)) = declared {
+            found.push(Token {
+                name: name.trim().to_string(),
+                kind: kind.trim().to_string(),
+                value: value.trim().trim_end_matches(';').to_string(),
+                doc: doc.join(" "),
+            });
+        }
+        if !line.starts_with("#[") {
+            doc.clear();
+        }
+    }
+    found
+}
+
+/// Each `pub const` of the look's token files.
+fn declared_tokens() -> Vec<Token> {
     let files = [
         include_str!("tokens.rs"),
         include_str!("chart.rs"),
@@ -433,43 +473,79 @@ fn declared_tokens() -> Vec<(String, String, String)> {
         include_str!("markdown.rs"),
         include_str!("shell.rs"),
     ];
-    files
-        .iter()
-        .flat_map(|source| source.lines())
-        .filter_map(|line| {
-            let (name, rest) = line.strip_prefix("pub const ")?.split_once(':')?;
-            let (kind, value) = rest.split_once('=')?;
-            Some((name.trim().to_string(), kind.trim().to_string(), value.trim().trim_end_matches(';').to_string()))
-        })
-        .collect()
+    files.iter().flat_map(|source| tokens_in(source)).collect()
 }
 
-/// A token's type follows its suffix, its variant (`_HIGH`, `_DARK`) aside: an `_ALPHA` is a
-/// `u8` of 255, an `_OPACITY` an `f32` from 0 to 1, a `MIX_*` an `f32` amount from 0 to 1.
+/// `f32` tokens whose doc speaks of a width or an opacity but whose name carries no `_WIDTH`
+/// or `_OPACITY`, each with why: they are sizes or shares, not a line's width or an opacity.
+const UNSUFFIXED: &[(&str, &str)] = &[
+    ("ACTIVITY_SIZE", "the side of a square button, which is also its bar's width: a size of the scale"),
+    ("FADE_HEIGHT", "the height of a fade's band, not how opaque it is"),
+    ("CHART_BOX_MAX", "a box's greatest size across, a mark's extent, not a line's width"),
+    ("CHART_COLOUR_BAR", "the colour bar's thickness, a heatmap's width and a range picker's height"),
+    ("CHART_KEY", "a legend key's length, a mark's extent, not a line's width"),
+    ("CHART_LABEL_SHARE", "a share of a chart's width"),
+    ("COMMAND_CENTRE_SHARE", "a share of the title bar's width"),
+];
+
+/// Whether a token's type follows its suffix, its variant (`_HIGH`, `_DARK`) aside: an
+/// `_ALPHA` and a `_STEPS` are a `u8`, an `_OPACITY` an `f32` from 0 to 1, a `MIX_*` an `f32`
+/// amount from 0 to 1, a `_WIDTH` an `f32`. And the other way: an `f32` whose doc speaks of
+/// how opaque something is (or how it fades) is an `_OPACITY` or a `MIX_*`, and one whose doc
+/// speaks of a width is a `_WIDTH`, unless `allowed` says why not.
+fn misnamed_tokens(tokens: &[Token], allowed: &[(&str, &str)]) -> Vec<String> {
+    let mut wrong = Vec::new();
+    for token in tokens {
+        let base = token.name.trim_end_matches("_HIGH").trim_end_matches("_DARK");
+        let float = token.kind == "f32";
+        let amount = token.value.parse::<f32>().ok().filter(|amount| (0.0..=1.0).contains(amount));
+        let keeps = if base.ends_with("_ALPHA") || base.ends_with("_STEPS") {
+            token.kind == "u8"
+        } else if base.ends_with("_OPACITY") || base.ends_with("_WIDTH") {
+            float
+        } else if base.starts_with("MIX_") {
+            float && amount.is_some()
+        } else {
+            true
+        };
+        let says = |words: &[&str]| float && words.iter().any(|word| token.doc.contains(word));
+        let opacity = says(&["opaque", "opacity", "fade"]) && !base.ends_with("_OPACITY") && !base.starts_with("MIX_");
+        let width = says(&["width", "wider"]) && !base.ends_with("_WIDTH");
+        let excused = allowed.iter().any(|(name, _)| *name == token.name);
+        if !keeps || ((opacity || width) && !excused) {
+            wrong.push(format!("{}: {} = {}", token.name, token.kind, token.value));
+        }
+    }
+    wrong
+}
+
+/// Every token's name and type agree ([`misnamed_tokens`]).
 #[test]
 fn a_token_s_type_follows_its_suffix() {
     let tokens = declared_tokens();
     assert!(tokens.len() > 150, "too few tokens read: {}", tokens.len());
-    let mut wrong = Vec::new();
-    for (name, kind, value) in &tokens {
-        let base = name.trim_end_matches("_HIGH").trim_end_matches("_DARK");
-        let amount = value.parse::<f32>().ok().filter(|amount| (0.0..=1.0).contains(amount));
-        let keeps = if base.ends_with("_ALPHA") {
-            kind == "u8"
-        } else if base.ends_with("_OPACITY") {
-            kind == "f32"
-        } else if base.starts_with("MIX_") {
-            kind == "f32" && amount.is_some()
-        } else {
-            true
-        };
-        if !keeps {
-            wrong.push(format!("{name}: {kind} = {value}"));
-        }
+    assert_eq!(misnamed_tokens(&tokens, UNSUFFIXED), Vec::<String>::new());
+    for (name, reason) in UNSUFFIXED {
+        assert!(tokens.iter().any(|token| token.name == *name) && !reason.is_empty(), "{name} is gone");
     }
-    assert_eq!(wrong, Vec::<String>::new());
-    assert!(
-        tokens.iter().any(|(name, ..)| name == "DISABLED_OPACITY")
-            && tokens.iter().any(|(name, ..)| name == "MIX_HOVER")
+    let named = |name: &str| tokens.iter().any(|token| token.name == name);
+    assert!(named("DISABLED_OPACITY") && named("MIX_HOVER") && named("CHART_COLOUR_BAR_STEPS"));
+}
+
+/// The suffix check finds a type that does not follow its suffix and a width or opacity
+/// without one, but not an excused one.
+#[test]
+fn the_token_check_catches_a_misnamed_token() {
+    let source = "/// How many steps.\npub const BAR_STEPS: usize = 8;\n\
+                  /// The width of a rule.\npub const RULE: f32 = 1.5;\n\
+                  /// How opaque a wash is.\npub const WASH: f32 = 0.1;\n\
+                  /// How opaque a fill is.\npub const FILL_OPACITY: f32 = 0.1;\n\
+                  /// The width of a box.\n#[doc(hidden)]\npub const BOX: f32 = 56.0;\n\
+                  pub const LINE_WIDTH: u8 = 1;\n";
+    let tokens = tokens_in(source);
+    assert_eq!(tokens.len(), 6);
+    assert_eq!(
+        misnamed_tokens(&tokens, &[("BOX", "a size")]),
+        ["BAR_STEPS: usize = 8", "RULE: f32 = 1.5", "WASH: f32 = 0.1", "LINE_WIDTH: u8 = 1"]
     );
 }

@@ -6,7 +6,9 @@ use egui::accesskit::Role;
 use egui::{Event, Modifiers, PointerButton, Pos2, Shape, Vec2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
-use trellis_egui::look::chart::{CHART_LINE_WIDTH, CHART_RANGE_EDGE_ACTIVE, CHART_RANGE_HANDLE, CHART_RANGE_HISTOGRAM};
+use trellis_egui::look::chart::{
+    CHART_LINE_WIDTH, CHART_RANGE_EDGE_ACTIVE_WIDTH, CHART_RANGE_HANDLE, CHART_RANGE_HISTOGRAM,
+};
 use trellis_egui::look::data_colour;
 use trellis_egui::look::{Look, Theme};
 use trellis_egui::testing;
@@ -220,7 +222,7 @@ fn hovering_lights_the_part_a_drag_takes() {
     assert!(shapes.iter().any(|shape| matches!(shape, Shape::Rect(rect) if rect.fill == palette.accent_soft)));
     let lit = shapes
         .iter()
-        .filter(|shape| matches!(shape, Shape::LineSegment { stroke, .. } if stroke.width == CHART_RANGE_EDGE_ACTIVE && stroke.color == palette.text))
+        .filter(|shape| matches!(shape, Shape::LineSegment { stroke, .. } if stroke.width == CHART_RANGE_EDGE_ACTIVE_WIDTH && stroke.color == palette.text))
         .count();
     assert_eq!(lit, 2);
     let pos = at(&harness, 600.0);

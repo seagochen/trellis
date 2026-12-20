@@ -10,8 +10,8 @@
 use egui::{Color32, Mesh, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2};
 use trellis_egui::canvas::View;
 use trellis_egui::look::annotate::{
-    ANNOTATE_EMPHASIS, ANNOTATE_FILL, ANNOTATE_FILL_STRONG, ANNOTATE_HANDLE, ANNOTATE_RING, ANNOTATE_RING_WIDTH,
-    ANNOTATE_VERTEX, ANNOTATE_VERTEX_PICKED, AnnotateColours,
+    ANNOTATE_EMPHASIS_WIDTH, ANNOTATE_FILL_OPACITY, ANNOTATE_FILL_STRONG_OPACITY, ANNOTATE_HANDLE, ANNOTATE_RING,
+    ANNOTATE_RING_WIDTH, ANNOTATE_VERTEX, ANNOTATE_VERTEX_PICKED, AnnotateColours,
 };
 use trellis_egui::look::{Ink, Palette};
 
@@ -133,7 +133,7 @@ pub fn paint_shape(painter: &Painter, view: &View, geometry: &Geometry, ink: Ink
     let marks = marks(painter);
     let colour = ink.hue_ctx(painter.ctx());
     let strong = emphasis != Emphasis::Plain;
-    let width = marks.line() + if strong { ANNOTATE_EMPHASIS } else { 0.0 };
+    let width = marks.line() + if strong { ANNOTATE_EMPHASIS_WIDTH } else { 0.0 };
     if let Geometry::Point(point) = geometry {
         let at = view.to_screen(*point);
         let painted = paint_vertex(painter, at, if strong { ANNOTATE_VERTEX_PICKED } else { ANNOTATE_VERTEX });
@@ -141,7 +141,11 @@ pub fn paint_shape(painter: &Painter, view: &View, geometry: &Geometry, ink: Ink
         return painted;
     }
     let points = on_screen(view, &geometry.points());
-    fill(painter, &points, colour.gamma_multiply(if strong { ANNOTATE_FILL_STRONG } else { ANNOTATE_FILL }));
+    fill(
+        painter,
+        &points,
+        colour.gamma_multiply(if strong { ANNOTATE_FILL_STRONG_OPACITY } else { ANNOTATE_FILL_OPACITY }),
+    );
     let painted = outline(painter, &marks, colour, width, |stroke| Shape::closed_line(points.clone(), stroke));
     if emphasis == Emphasis::Selected && geometry.has_vertices() {
         return painted.union(paint_vertices(painter, view, &geometry.points(), None));

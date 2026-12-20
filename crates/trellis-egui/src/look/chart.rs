@@ -46,10 +46,10 @@ use super::{Look, Material, Palette, RADIUS_SMALL, opaque};
 
 /// A chart's lines (series, regression fits, outlines): 2 points.
 pub const CHART_LINE_WIDTH: f32 = 2.0;
-/// The thinner rules of a chart: error bars, whiskers, a violin's inner box.
-pub const CHART_RULE: f32 = 1.5;
-/// Gridlines and axes: a solid hairline.
-pub const CHART_GRID: f32 = 1.0;
+/// The width of a chart's thinner rules: error bars, whiskers, a violin's inner box.
+pub const CHART_RULE_WIDTH: f32 = 1.5;
+/// The width of gridlines and axes: a solid hairline.
+pub const CHART_GRID_WIDTH: f32 = 1.0;
 /// The least diameter of a point's marker (r ≥ 4).
 pub const CHART_MARKER: f32 = 8.0;
 /// The greatest diameter a size mapping gives a marker.
@@ -65,7 +65,7 @@ pub const CHART_BOX_MAX: f32 = 56.0;
 /// The share of a category's band its bars, boxes or violins take together (seaborn's 0.8).
 pub const CHART_BAND_FILL: f32 = 0.8;
 /// The opacity a series hue takes as an area's wash (a confidence band, a box's body).
-pub const CHART_WASH: f32 = 0.10;
+pub const CHART_WASH_OPACITY: f32 = 0.10;
 /// The least size of a mark's hover target, larger than the mark.
 pub const CHART_HIT: f32 = 24.0;
 /// A chart's height unless asked otherwise: the plot and its axes' labels.
@@ -81,7 +81,7 @@ pub const CHART_COLOUR_BAR: f32 = 12.0;
 /// The width of a legend's or tooltip's key (a short stroke, a swatch).
 pub const CHART_KEY: f32 = 16.0;
 /// How many steps a heatmap's colour bar is drawn in.
-pub const CHART_COLOUR_BAR_STEPS: usize = 48;
+pub const CHART_COLOUR_BAR_STEPS: u8 = 48;
 /// The most of a chart's width a categorical y axis's labels take.
 pub const CHART_LABEL_SHARE: f32 = 0.25;
 /// How strong the veil ([`Palette::veil`]) over a legend entry under the pointer is, of 255.
@@ -100,11 +100,11 @@ pub const CHART_RANGE_GRAB: f32 = 8.0;
 pub const CHART_RANGE_HANDLE: [f32; 2] = [8.0, 10.0];
 /// The width of a range picker's edge while hovered, dragged or moved by keys (else
 /// [`CHART_LINE_WIDTH`]).
-pub const CHART_RANGE_EDGE_ACTIVE: f32 = 3.0;
-/// How far a range picker's histogram fades into its ground outside the range.
-pub const CHART_RANGE_FADE: f32 = 0.6;
+pub const CHART_RANGE_EDGE_ACTIVE_WIDTH: f32 = 3.0;
+/// How opaque a range picker's histogram stays outside the range, faded into its ground.
+pub const CHART_RANGE_FADE_OPACITY: f32 = 0.6;
 /// How many steps a range picker's colour bar is drawn in between its edges.
-pub const CHART_RANGE_BAR_STEPS: usize = 64;
+pub const CHART_RANGE_BAR_STEPS: u8 = 64;
 
 /// The colours a theme draws charts with.
 #[derive(Clone, Copy, Debug, PartialEq)]

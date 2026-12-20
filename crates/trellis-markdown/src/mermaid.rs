@@ -18,8 +18,8 @@ use std::sync::Arc;
 use egui::{FontId, Pos2, Rect, Sense, Stroke, Ui, Vec2};
 use trellis_egui::look::markdown::{
     MARKDOWN_FLOW_ARROW, MARKDOWN_FLOW_BEND, MARKDOWN_FLOW_BOX_PAD, MARKDOWN_FLOW_DASH, MARKDOWN_FLOW_DASH_GAP,
-    MARKDOWN_FLOW_DIAMOND_PAD, MARKDOWN_FLOW_EDGE, MARKDOWN_FLOW_LANE, MARKDOWN_FLOW_LAYER_GAP, MARKDOWN_FLOW_LINE,
-    MARKDOWN_FLOW_LINE_HIGH, MARKDOWN_FLOW_NODE_GAP,
+    MARKDOWN_FLOW_DIAMOND_PAD, MARKDOWN_FLOW_EDGE, MARKDOWN_FLOW_LANE, MARKDOWN_FLOW_LAYER_GAP,
+    MARKDOWN_FLOW_LINE_WIDTH, MARKDOWN_FLOW_LINE_WIDTH_HIGH, MARKDOWN_FLOW_NODE_GAP,
 };
 use trellis_egui::look::{LABEL_SIZE, Palette, RADIUS_SMALL, SMALL_SIZE, SPACE_XXS};
 
@@ -481,7 +481,8 @@ fn middle(points: &[Pos2]) -> Pos2 {
 
 /// One link painted along its `points` ([`route`]): its line, its arrowhead and its text.
 fn link_ui(ui: &Ui, painter: &egui::Painter, link: &Link, points: &[Pos2], palette: &Palette) {
-    let line = Stroke::new(palette.by_contrast(MARKDOWN_FLOW_LINE, MARKDOWN_FLOW_LINE_HIGH), palette.text_muted);
+    let line =
+        Stroke::new(palette.by_contrast(MARKDOWN_FLOW_LINE_WIDTH, MARKDOWN_FLOW_LINE_WIDTH_HIGH), palette.text_muted);
     if link.dotted {
         painter.add(egui::Shape::dashed_line(points, line, MARKDOWN_FLOW_DASH, MARKDOWN_FLOW_DASH_GAP));
     } else {
@@ -607,7 +608,10 @@ mod tests {
                 assert!(into.dot(centres[link.to] - end) > 0.0, "{source}: link {index} heads into its node");
                 for (other, way_other) in routes.iter().enumerate().skip(index + 1) {
                     let apart = nearest(way, way_other);
-                    assert!(apart > 2.0 * MARKDOWN_FLOW_LINE_HIGH, "{source}: links {index} and {other} {apart} apart");
+                    assert!(
+                        apart > 2.0 * MARKDOWN_FLOW_LINE_WIDTH_HIGH,
+                        "{source}: links {index} and {other} {apart} apart"
+                    );
                     let (tip, tip_other) = (end, way_other[way_other.len() - 1]);
                     assert!(tip.distance(tip_other) > MARKDOWN_FLOW_ARROW.x, "{source}: the arrowheads are told apart");
                 }

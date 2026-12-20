@@ -50,8 +50,9 @@ mod tests;
 
 use egui::{Align2, Event, FontId, Key, Modifiers, Painter, Pos2, Rect, Response, Sense, Ui, pos2, vec2};
 use trellis_egui::look::chart::{
-    CHART_BIN_MIN_WIDTH, CHART_COLOUR_BAR, CHART_GAP, CHART_LINE_WIDTH, CHART_RANGE_BAR_STEPS, CHART_RANGE_EDGE_ACTIVE,
-    CHART_RANGE_FADE, CHART_RANGE_GRAB, CHART_RANGE_HANDLE, CHART_RANGE_HISTOGRAM, CHART_RANGE_MIN_WIDTH,
+    CHART_BIN_MIN_WIDTH, CHART_COLOUR_BAR, CHART_GAP, CHART_LINE_WIDTH, CHART_RANGE_BAR_STEPS,
+    CHART_RANGE_EDGE_ACTIVE_WIDTH, CHART_RANGE_FADE_OPACITY, CHART_RANGE_GRAB, CHART_RANGE_HANDLE,
+    CHART_RANGE_HISTOGRAM, CHART_RANGE_MIN_WIDTH,
 };
 use trellis_egui::look::data_colour;
 use trellis_egui::look::{self, LABEL_SIZE, Palette, RADIUS_SMALL, SPACE_XS};
@@ -354,7 +355,7 @@ fn paint(
             palette.text_muted,
         );
     }
-    let fade = colours.plot.gamma_multiply(CHART_RANGE_FADE);
+    let fade = colours.plot.gamma_multiply(CHART_RANGE_FADE_OPACITY);
     painter.rect_filled(Rect::from_min_max(bars.min, pos2(left, bars.bottom())), 0, fade);
     painter.rect_filled(Rect::from_min_max(pos2(right, bars.top()), bars.max), 0, fade);
     if active == Some(Grab::Both) {
@@ -368,7 +369,7 @@ fn paint(
     for (x, grab) in [(left, Grab::Low), (right, Grab::High)] {
         let lit = active == Some(grab) || active == Some(Grab::Both);
         let (stroke, colour) =
-            if lit { (CHART_RANGE_EDGE_ACTIVE, palette.text) } else { (CHART_LINE_WIDTH, palette.accent_ink) };
+            if lit { (CHART_RANGE_EDGE_ACTIVE_WIDTH, palette.text) } else { (CHART_LINE_WIDTH, palette.accent_ink) };
         painter.line_segment([pos2(x, bars.top()), pos2(x, bars.bottom())], egui::Stroke::new(stroke, colour));
         let [w, h] = CHART_RANGE_HANDLE;
         painter.rect_filled(Rect::from_center_size(pos2(x, bars.top() + h / 2.0), vec2(w, h)), RADIUS_SMALL, colour);
@@ -386,8 +387,11 @@ fn paint_bar(painter: &Painter, bar: Rect, (left, right): (f32, f32), shading: &
     strip(bar.left(), left, shading.shade(f64::NEG_INFINITY, (0.0, 1.0)));
     strip(right, bar.right(), shading.shade(f64::INFINITY, (0.0, 1.0)));
     let between = Rect::from_x_y_ranges(left..=right, bar.y_range());
-    let colours: Vec<_> =
-        shading.colour_bar(CHART_RANGE_BAR_STEPS).into_iter().map(|[r, g, b]| data_colour([r, g, b, 255])).collect();
+    let colours: Vec<_> = shading
+        .colour_bar(usize::from(CHART_RANGE_BAR_STEPS))
+        .into_iter()
+        .map(|[r, g, b]| data_colour([r, g, b, 255]))
+        .collect();
     gradient(painter, between, egui::Direction::LeftToRight, &colours);
 }
 

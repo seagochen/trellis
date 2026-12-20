@@ -8,8 +8,8 @@ use egui::{Color32, Event, Key as EguiKey, Modifiers, PointerButton, Pos2, Rect,
 use egui_kittest::Harness;
 use trellis_egui::canvas::{Canvas, CanvasResponse, Pan, View};
 use trellis_egui::look::annotate::{
-    ANNOTATE_EMPHASIS, ANNOTATE_HANDLE, ANNOTATE_RING, ANNOTATE_RING_WIDTH, ANNOTATE_VERTEX, ANNOTATE_VERTEX_PICKED,
-    AnnotateColours,
+    ANNOTATE_EMPHASIS_WIDTH, ANNOTATE_HANDLE, ANNOTATE_RING, ANNOTATE_RING_WIDTH, ANNOTATE_VERTEX,
+    ANNOTATE_VERTEX_PICKED, AnnotateColours,
 };
 use trellis_egui::look::{Ink, Look, Theme};
 use trellis_egui::testing;
@@ -189,7 +189,7 @@ fn every_theme_draws_shapes_in_the_programs_colour_and_marks_from_the_look() {
         let shapes = testing::shapes(&output.shapes);
         let theme = theme.name();
         let widths = path_widths(&shapes, CLASS.colour());
-        assert!(widths.contains(&(marks.line() + ANNOTATE_EMPHASIS)), "{theme}: selected outline {widths:?}");
+        assert!(widths.contains(&(marks.line() + ANNOTATE_EMPHASIS_WIDTH)), "{theme}: selected outline {widths:?}");
         assert!(widths.contains(&marks.line()), "{theme}: plain outline {widths:?}");
         let casing = path_widths(&shapes, marks.casing);
         assert_eq!(

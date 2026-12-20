@@ -6,7 +6,7 @@ use pulldown_cmark::Alignment;
 use trellis_egui::controls;
 use trellis_egui::icons::Icon;
 use trellis_egui::look::markdown::{
-    MARKDOWN_BLOCK_GAP, MARKDOWN_CODE_MARGIN, MARKDOWN_CODE_SHRINK, MARKDOWN_QUOTE_BAR, MARKDOWN_QUOTE_MARGIN,
+    MARKDOWN_BLOCK_GAP, MARKDOWN_CODE_MARGIN, MARKDOWN_CODE_SHRINK, MARKDOWN_QUOTE_BAR_WIDTH, MARKDOWN_QUOTE_MARGIN,
     MARKDOWN_STRONG_GROWTH, MARKDOWN_TABLE_MARGIN,
 };
 use trellis_egui::look::{
@@ -225,8 +225,8 @@ fn code_block_ui(ui: &mut Ui, language: &str, code: &str, id: egui::Id, cx: &mut
 fn quote_ui(ui: &mut Ui, children: &[Block], cx: &mut Context<'_>) {
     let rect =
         Frame::new().inner_margin(MARKDOWN_QUOTE_MARGIN).show(ui, |ui| blocks_ui(ui, children, cx)).response.rect;
-    let bar = Stroke::new(MARKDOWN_QUOTE_BAR, Palette::of(ui).border_strong);
-    ui.painter().vline(rect.left() + MARKDOWN_QUOTE_BAR / 2.0 + 0.5, rect.y_range(), bar);
+    let bar = Stroke::new(MARKDOWN_QUOTE_BAR_WIDTH, Palette::of(ui).border_strong);
+    ui.painter().vline(rect.left() + MARKDOWN_QUOTE_BAR_WIDTH / 2.0 + 0.5, rect.y_range(), bar);
 }
 
 /// A list's marker for its item at `offset`: a task's box, a number or a bullet.
