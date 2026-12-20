@@ -958,7 +958,7 @@ pub const CANVAS_FIT_MARGIN: f32 = SPACE_XL;
 pub const NAVIGATOR_MAX_HEIGHT: f32 = 170.0;
 /// The room inside a label drawn on a canvas, across and down.
 pub const CANVAS_LABEL_PAD: Vec2 = Vec2::new(SPACE_XS, SPACE_XXS);
-/// The least size of text drawn at a canvas's zoom ([`crate::canvas::zoomed_font`]): a glyph
+/// The least size of text drawn at a canvas's zoom ([`crate::canvas::View::font`]): a glyph
 /// still drawn when the content is zoomed far out.
 pub const CANVAS_TEXT_MIN_SIZE: f32 = 4.0;
 /// The greatest size of text drawn at a canvas's zoom: a glyph still fits the font atlas when
@@ -1261,17 +1261,17 @@ fn widget_visuals(widgets: &mut egui::style::Widgets, palette: &Palette) {
 }
 
 /// The shadow under a window or dialog.
-pub fn window_shadow(dark: bool) -> Shadow {
+fn window_shadow(dark: bool) -> Shadow {
     Shadow { offset: [0, 12], blur: 32, spread: 0, color: Color32::from_black_alpha(if dark { 140 } else { 22 }) }
 }
 
 /// The shadow under a menu or popup.
-pub fn popup_shadow(dark: bool) -> Shadow {
+fn popup_shadow(dark: bool) -> Shadow {
     Shadow { offset: [0, 4], blur: 12, spread: 0, color: Color32::from_black_alpha(if dark { 140 } else { 22 }) }
 }
 
 /// The shadow under a card the pointer is over.
-pub fn card_shadow(dark: bool) -> Shadow {
+fn card_shadow(dark: bool) -> Shadow {
     Shadow { offset: [0, 4], blur: 16, spread: 0, color: Color32::from_black_alpha(if dark { 90 } else { 22 }) }
 }
 
@@ -1609,9 +1609,6 @@ mod tests {
                     palette.veil(0x14),
                     if dark { Color32::from_white_alpha(0x14) } else { Color32::from_black_alpha(0x14) }
                 );
-                assert_eq!(palette.window_shadow(), window_shadow(dark));
-                assert_eq!(palette.popup_shadow(), popup_shadow(dark));
-                assert_eq!(palette.card_shadow(), card_shadow(dark));
             }
         }
         assert_eq!(Look::STANDARD.palette(false), LIGHT);

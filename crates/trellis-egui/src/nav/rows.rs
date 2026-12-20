@@ -88,12 +88,6 @@ pub fn part_title(ui: &mut Ui, title: &str, actions: impl FnOnce(&mut Ui)) {
     title_row(ui, title, actions, Shorten::Abbreviate);
 }
 
-/// [`part_title`] for a title people write (a session's name): as much of it as fits, ending
-/// in `…` when cut short.
-pub fn part_title_elided(ui: &mut Ui, title: &str, actions: impl FnOnce(&mut Ui)) {
-    title_row(ui, title, actions, Shorten::Elide);
-}
-
 /// A part's title row, its text shortened as `shorten` says in the room the actions leave.
 fn title_row(ui: &mut Ui, title: &str, actions: impl FnOnce(&mut Ui), shorten: Shorten) {
     let (rect, response) = ui.allocate_exact_size(egui::vec2(ui.available_width(), TITLE_BAR_HEIGHT), Sense::hover());

@@ -28,6 +28,13 @@ pub const CRATES: &[&str] = &[
     "crates/trellis-winframe/src",
 ];
 
+/// The `file::function` key of an allow table: the file from its crate's `src`
+/// (`look.rs::window_shadow`).
+pub fn allow_key(function: &common::PublicFn) -> String {
+    let file = function.file.split("/src/").nth(1).unwrap_or(&function.file);
+    format!("{file}::{}", function.name)
+}
+
 #[test]
 fn the_reader_finds_the_public_functions() {
     let found = common::public_functions_under(CRATES);

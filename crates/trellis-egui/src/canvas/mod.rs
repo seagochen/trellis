@@ -16,8 +16,18 @@
 //! - [`bar`]: the zoom buttons ([`ViewBar::standard`] the icon set's, with the standard
 //!   shortcuts' keys), the bar under a canvas with the program's slots, the navigator;
 //! - [`label`]: a label drawn on the content, as a class's chip over a shape;
-//! - [`zoomed_font`]: text that grows and shrinks with the content (a diagram box's name), its
-//!   size the look's times the zoom.
+//! - [`View::font`]: text that grows and shrinks with the content (a diagram box's name), its
+//!   size the look's times the zoom, held where a glyph is still drawn and still fits the
+//!   font atlas. It is the one entry for such text:
+//!
+//! ```
+//! use egui::{Rect, pos2, vec2};
+//! use trellis_egui::canvas::View;
+//! use trellis_egui::look::BODY_SIZE;
+//!
+//! let view = View::fitted(Rect::from_min_size(pos2(0.0, 0.0), vec2(200.0, 200.0)), vec2(100.0, 100.0));
+//! assert_eq!(view.font(BODY_SIZE), egui::FontId::proportional(2.0 * BODY_SIZE));
+//! ```
 //!
 //! # Drawing a program's own content
 //!
@@ -174,11 +184,6 @@ pub fn zoomed_size(size: f32, zoom: f32) -> f32 {
     if zoomed.is_nan() { CANVAS_TEXT_MIN_SIZE } else { zoomed.clamp(CANVAS_TEXT_MIN_SIZE, CANVAS_TEXT_MAX_SIZE) }
 }
 
-/// The proportional font of [`zoomed_size`]: text of the look's `size` on content at `zoom`.
-pub fn zoomed_font(size: f32, zoom: f32) -> FontId {
-    FontId::proportional(zoomed_size(size, zoom))
-}
-
 /// The zoom at which content `size` across fits `room`, keeping its shape: the one rule of
 /// putting content into a rectangle ([`View::fitted`], [`Viewport::fit`]).
 fn fit_zoom(room: Vec2, size: Vec2) -> f32 {
@@ -329,12 +334,6 @@ impl Viewport {
         false
     }
 
-    /// The font of text of the look's `size` drawn on the content at this zoom
-    /// ([`zoomed_font`]).
-    pub fn font(&self, size: f32) -> FontId {
-        zoomed_font(size, self.zoom)
-    }
-
     /// The frame's transform for a view at `rect` of content `size` across.
     pub fn view(self, rect: Rect, size: Vec2) -> View {
         View { rect, zoom: self.zoom, origin: rect.min + self.pan, size }
@@ -407,10 +406,10 @@ impl View {
         Rect::from_two_pos(self.to_content(self.rect.min), self.to_content(self.rect.max))
     }
 
-    /// The font of text of the look's `size` drawn on the content at this frame's zoom
-    /// ([`zoomed_font`]).
+    /// The proportional font of text of the look's `size` drawn on the content at this
+    /// frame's zoom, its size [`zoomed_size`].
     pub fn font(&self, size: f32) -> FontId {
-        zoomed_font(size, self.zoom)
+        FontId::proportional(zoomed_size(size, self.zoom))
     }
 }
 

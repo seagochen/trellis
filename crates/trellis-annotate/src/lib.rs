@@ -3,8 +3,7 @@
 //!
 //! - [`geometry`]: polygons, quadrilaterals, boxes upright and turned, points; point in
 //!   polygon, the nearest point on an edge, vertices inserted, removed and moved, moving within
-//!   the content, a turned box's corners and eight handles, area, simplicity, a polygon filled
-//!   into pixels;
+//!   the content, a turned box's corners and eight handles, area and simplicity;
 //! - [`hit`]: what the pointer is on (a handle, a vertex, an edge, a shape), reaching as far
 //!   on the screen at every zoom;
 //! - [`tools`]: state machines that take pointer and key events and say what an edit made:

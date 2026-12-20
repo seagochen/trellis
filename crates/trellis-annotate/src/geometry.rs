@@ -1,16 +1,13 @@
 //! Plane geometry of the shapes drawn over a canvas, in content units (an image's pixels)
 //! unless a name says screen: the shapes ([`Geometry`]), boxes upright and turned with their
 //! eight handles, keeping shapes inside the content, point in polygon, the nearest point on
-//! an edge, area, simplicity, and a polygon filled into pixels.
+//! an edge, area and simplicity.
 //!
 //! Only egui's value types (`Pos2`, `Rect`, `Vec2`) and the canvas's rule of keeping a
 //! point on the content ([`point_within`]) are used here: nothing draws or reads input, so
 //! every rule can be tested on its own. A size or rect given by the program is taken as it
 //! comes (a negative or NaN size holds nothing, a rect out of order touches nothing): no
 //! number makes these panic.
-//!
-//! Pixels are row-major, one byte each; a pixel `(column, row)` covers
-//! `[column, column + 1) × [row, row + 1)` and its centre is at `+ 0.5`.
 
 use egui::{Pos2, Rect, Vec2};
 use trellis_egui::canvas::{content_size, point_within};
@@ -518,34 +515,6 @@ fn find_ear(points: &[Pos2], left: &[usize]) -> Option<usize> {
                 p != a && p != b && p != c && cross(a, b, p) >= 0.0 && cross(b, c, p) >= 0.0 && cross(c, a, p) >= 0.0
             })
     })
-}
-
-/// Paint the closed outline `points` into `data` (`width` × `height`, row-major): every
-/// pixel whose centre lies inside it (even-odd) gets `value`.
-pub fn fill_polygon(data: &mut [u8], width: usize, height: usize, points: &[Pos2], value: u8) {
-    let mut crossings: Vec<f32> = Vec::new();
-    for row in 0..height {
-        let y = row as f32 + 0.5;
-        crossings.clear();
-        for (index, a) in points.iter().enumerate() {
-            let b = points[(index + 1) % points.len()];
-            // Half-open in y, so a vertex on the row counts once.
-            if (a.y <= y) != (b.y <= y) {
-                // From the upper end whichever way the edge runs.
-                let (top, bottom) = if a.y <= b.y { (*a, b) } else { (b, *a) };
-                crossings.push(top.x + (y - top.y) / (bottom.y - top.y) * (bottom.x - top.x));
-            }
-        }
-        crossings.sort_by(f32::total_cmp);
-        for pair in crossings.as_chunks::<2>().0 {
-            // Pixels whose centre x + 0.5 lies in [left, right).
-            let first = ((pair[0] - 0.5).ceil().max(0.0) as usize).min(width);
-            let last = ((pair[1] - 0.5).ceil().max(0.0) as usize).min(width);
-            if let Some(line) = data.get_mut(row * width + first..row * width + last.max(first)) {
-                line.fill(value);
-            }
-        }
-    }
 }
 
 #[cfg(test)]

@@ -440,7 +440,7 @@ fn a_point_is_held_on_any_content_without_panicking() {
 }
 
 /// Text on the content grows and shrinks with the zoom from the look's size, held where a
-/// glyph is still drawn and still fits the atlas; the view and the viewport give the same font.
+/// glyph is still drawn and still fits the atlas; the view's font is that size.
 #[test]
 fn text_on_the_content_is_the_look_s_size_times_the_zoom_within_bounds() {
     use crate::look::{BODY_SIZE, CANVAS_TEXT_MAX_SIZE, CANVAS_TEXT_MIN_SIZE, SMALL_SIZE};
@@ -452,6 +452,5 @@ fn text_on_the_content_is_the_look_s_size_times_the_zoom_within_bounds() {
     let mut viewport = Viewport::new(IMAGE_ZOOMS);
     viewport.zoom_by(1.5, Vec2::ZERO);
     let view = viewport.view(Rect::from_min_size(Pos2::ZERO, Vec2::splat(100.0)), Vec2::splat(50.0));
-    assert_eq!(viewport.font(SMALL_SIZE), egui::FontId::proportional(1.5 * SMALL_SIZE));
-    assert_eq!(view.font(SMALL_SIZE), viewport.font(SMALL_SIZE));
+    assert_eq!(view.font(SMALL_SIZE), egui::FontId::proportional(1.5 * SMALL_SIZE));
 }

@@ -190,17 +190,6 @@ fn edges_snap_to_the_nearest_eighth_of_a_turn() {
 }
 
 #[test]
-fn a_polygon_fills_the_pixels_whose_centres_it_covers() {
-    let mut raster = vec![0u8; 12];
-    fill_polygon(&mut raster, 4, 3, &[pos2(1.0, 0.0), pos2(3.0, 0.0), pos2(3.0, 2.0), pos2(1.0, 2.0)], 7);
-    assert_eq!(raster, [0, 7, 7, 0, 0, 7, 7, 0, 0, 0, 0, 0]);
-    // Past the edges: clipped, never out of bounds.
-    let mut raster = vec![0u8; 12];
-    fill_polygon(&mut raster, 4, 3, &[pos2(-5.0, -5.0), pos2(9.0, -5.0), pos2(9.0, 9.0), pos2(-5.0, 9.0)], 1);
-    assert_eq!(raster, [1; 12]);
-}
-
-#[test]
 fn polygons_that_are_not_convex_are_filled_by_triangles() {
     let l = [pos2(0.0, 0.0), pos2(2.0, 0.0), pos2(2.0, 1.0), pos2(1.0, 1.0), pos2(1.0, 2.0), pos2(0.0, 2.0)];
     let triangles = triangulate(&l);

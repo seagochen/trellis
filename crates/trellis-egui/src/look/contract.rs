@@ -182,7 +182,7 @@ fn short(
 
 /// Body text on every ground and on a chosen row: [`TEXT_CONTRAST`] in every theme, glass
 /// over any desktop.
-pub fn text_breaches(palette: &Palette) -> Vec<Breach> {
+pub(crate) fn text_breaches(palette: &Palette) -> Vec<Breach> {
     let text = ("text", palette.text);
     let on = grounds(palette).into_iter().chain([("accent-soft", palette.accent_soft)]);
     short(Rule::Text, on.map(|ground| (text, ground)), TEXT_CONTRAST, least_contrast)
@@ -190,14 +190,14 @@ pub fn text_breaches(palette: &Palette) -> Vec<Breach> {
 
 /// Every ink on the grounds it sits on ([`inks_on_their_grounds`]): [`Palette::ink_floor`],
 /// glass over any desktop.
-pub fn ink_breaches(palette: &Palette) -> Vec<Breach> {
+pub(crate) fn ink_breaches(palette: &Palette) -> Vec<Breach> {
     short(Rule::Ink, inks_on_their_grounds(palette), palette.ink_floor(), least_contrast)
 }
 
 /// A control's edge (`border-strong`) at [`EDGE_CONTRAST`] against every ground, and a
 /// divider (`border`) at [`DIVIDER_CONTRAST`] ([`EDGE_CONTRAST`] under high contrast), glass
 /// over any desktop.
-pub fn edge_breaches(palette: &Palette) -> Vec<Breach> {
+pub(crate) fn edge_breaches(palette: &Palette) -> Vec<Breach> {
     let strong = grounds(palette).map(|ground| (("border-strong", palette.border_strong), ground));
     let divider = grounds(palette).map(|ground| (("border", palette.border), ground));
     let mut breaches = short(Rule::Edge, strong, EDGE_CONTRAST, least_contrast);
@@ -219,7 +219,7 @@ fn shaded(palette: &Palette, (name, fill): Named) -> [(String, Color32); 3] {
 /// Every solid fill and its text, at rest, hovered and pressed as buttons show them (the
 /// accent through its hover colour and [`press_from`], the others moved towards the shade):
 /// [`Palette::ink_floor`]; a log's text on its paper: [`TEXT_CONTRAST`].
-pub fn solid_breaches(palette: &Palette) -> Vec<Breach> {
+pub(crate) fn solid_breaches(palette: &Palette) -> Vec<Breach> {
     let accent = [
         ("accent".to_string(), palette.accent),
         ("accent-hover".to_string(), palette.accent_hover),
@@ -261,7 +261,7 @@ pub fn solid_breaches(palette: &Palette) -> Vec<Breach> {
 /// Under high contrast (none elsewhere): the accent and the focus ring at [`EDGE_CONTRAST`]
 /// against every ground (a focus ring, a chosen tab's bar), the ring's inner line (the page)
 /// on a primary button, the accent and text on a chosen row at [`TEXT_CONTRAST`].
-pub fn high_contrast_breaches(palette: &Palette) -> Vec<Breach> {
+pub(crate) fn high_contrast_breaches(palette: &Palette) -> Vec<Breach> {
     if !palette.is_high_contrast() {
         return Vec::new();
     }
@@ -284,7 +284,7 @@ pub fn high_contrast_breaches(palette: &Palette) -> Vec<Breach> {
 /// [`INK_CONTRAST`] on its ground as shown: every ink on its grounds and text on every ground,
 /// faded by [`Palette::faint`] where Trellis fades it, and by egui's disabled fade
 /// ([`Palette::disabled_alpha`]) in a disabled `Ui`.
-pub fn faint_breaches(palette: &Palette) -> Vec<Breach> {
+pub(crate) fn faint_breaches(palette: &Palette) -> Vec<Breach> {
     if !palette.is_high_contrast() {
         return Vec::new();
     }
@@ -303,7 +303,7 @@ pub fn faint_breaches(palette: &Palette) -> Vec<Breach> {
 /// A chart's marks on its plot ([`Palette::chart`]): each series' hue and the "Other" grey at
 /// [`EDGE_CONTRAST`] (the hues at [`INK_CONTRAST`] under high contrast), the axes at
 /// [`EDGE_CONTRAST`], the grid at [`DIVIDER_CONTRAST`]. The plot is opaque.
-pub fn chart_breaches(palette: &Palette) -> Vec<Breach> {
+pub(crate) fn chart_breaches(palette: &Palette) -> Vec<Breach> {
     let chart = palette.chart();
     let plot = ("plot", chart.plot);
     let hues = SERIES.into_iter().zip(chart.categorical);
@@ -321,14 +321,14 @@ const SERIES: [&str; ChartColours::SERIES] =
 
 /// The status text a canvas shows before its picture (in [`ink_on`] the canvas) at
 /// [`TEXT_CONTRAST`], over any desktop.
-pub fn canvas_breaches(palette: &Palette) -> Vec<Breach> {
+pub(crate) fn canvas_breaches(palette: &Palette) -> Vec<Breach> {
     let canvas = ("canvas", palette.canvas);
     short(Rule::Canvas, [(("text (status)", ink_on(palette.canvas)), canvas)], TEXT_CONTRAST, least_contrast)
 }
 
 /// A help icon hovered and at rest on every ground: [`EDGE_CONTRAST`] ([`TEXT_CONTRAST`] under
 /// high contrast), glass over any desktop.
-pub fn info_breaches(palette: &Palette) -> Vec<Breach> {
+pub(crate) fn info_breaches(palette: &Palette) -> Vec<Breach> {
     let inks = [("info-ink", palette.info_ink), ("info-ink (at rest)", palette.info_resting())];
     let pairs = inks.into_iter().flat_map(|ink| grounds(palette).map(|ground| (ink, ground)));
     short(Rule::Info, pairs, palette.by_contrast(EDGE_CONTRAST, TEXT_CONTRAST), least_contrast)
