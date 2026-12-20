@@ -4,10 +4,10 @@
 //! parameters and every `pub` field are checked for `Color32`; the look, which makes the
 //! colours, and the test helpers are where colours are allowed.
 
-use std::{
-    fs,
-    path::{Path, PathBuf},
-};
+mod common;
+
+use common::{Token, body, closing, head_end, parts, production, sources, tokens, without_attributes};
+use std::fs;
 
 /// The source folders read, from the workspace's root.
 const READ: &[&str] = &[
@@ -19,169 +19,9 @@ const READ: &[&str] = &[
 /// Where colours may be taken: the look (which makes them) and the test helpers.
 const ALLOWED: &[&str] = &["crates/trellis-egui/src/look", "crates/trellis-egui/src/testing.rs"];
 
-/// Every `.rs` file under `dir`, test files left out (`tests.rs`, a `tests` folder).
-fn sources(dir: &Path, found: &mut Vec<PathBuf>) {
-    let Ok(entries) = fs::read_dir(dir) else { return };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        let name = entry.file_name().to_string_lossy().into_owned();
-        if path.is_dir() && name != "tests" {
-            sources(&path, found);
-        } else if name.ends_with(".rs") && name != "tests.rs" {
-            found.push(path);
-        }
-    }
-}
-
-/// The text of `source` before its inline test module, if any.
-fn production(source: &str) -> &str {
-    source.split("#[cfg(test)]\nmod tests {").next().unwrap_or(source)
-}
-
-/// A token of Rust source: its text (a literal is `""`) and the line it starts on, from 1.
-#[derive(Clone, Copy)]
-struct Token<'a> {
-    text: &'a str,
-    line: usize,
-}
-
-/// Where the literal or comment starting at `at` ends (one past it), or `at` when none does.
-fn skipped_end(bytes: &[u8], at: usize) -> usize {
-    let char_literal = bytes.get(at + 2) == Some(&b'\'') || bytes.get(at + 1) == Some(&b'\\');
-    match (bytes[at], bytes.get(at + 1).copied()) {
-        (b'/', Some(b'/')) => bytes[at..].iter().position(|byte| *byte == b'\n').map_or(bytes.len(), |p| at + p),
-        (b'/', Some(b'*')) => {
-            bytes[at + 2..].windows(2).position(|window| window == b"*/").map_or(bytes.len(), |p| at + 2 + p + 2)
-        }
-        (b'"', _) => quoted_end(bytes, at + 1, b'"'),
-        (b'\'', _) if char_literal => quoted_end(bytes, at + 1, b'\''),
-        (b'r', Some(b'"' | b'#')) => raw_string_end(bytes, at),
-        _ => at,
-    }
-}
-
-/// One past the `quote` that closes a literal whose text starts at `from`.
-fn quoted_end(bytes: &[u8], from: usize, quote: u8) -> usize {
-    let mut at = from;
-    while at < bytes.len() {
-        match bytes[at] {
-            b'\\' => at += 2,
-            byte if byte == quote => return at + 1,
-            _ => at += 1,
-        }
-    }
-    bytes.len()
-}
-
-/// One past the raw string whose `r` is at `at` (`r#"…"#`); `at` itself when the `r` starts
-/// none (a raw identifier, `r#type`).
-fn raw_string_end(bytes: &[u8], at: usize) -> usize {
-    let hashes = bytes[at + 1..].iter().take_while(|byte| **byte == b'#').count();
-    let body = at + 1 + hashes + 1;
-    if bytes.get(body - 1) != Some(&b'"') {
-        return at;
-    }
-    let close: Vec<u8> = std::iter::once(b'"').chain(std::iter::repeat_n(b'#', hashes)).collect();
-    bytes[body..]
-        .windows(close.len())
-        .position(|window| *window == *close)
-        .map_or(bytes.len(), |p| body + p + close.len())
-}
-
-/// The tokens of `source`: identifiers, `->`, and single punctuation; comments are dropped and
-/// each string or character literal is one `""` token.
-fn tokens(source: &str) -> Vec<Token<'_>> {
-    let bytes = source.as_bytes();
-    let ident = |byte: &u8| byte.is_ascii_alphanumeric() || *byte == b'_' || !byte.is_ascii();
-    let (mut found, mut line, mut at) = (Vec::new(), 1, 0);
-    while at < bytes.len() {
-        let skipped = skipped_end(bytes, at);
-        let end = if skipped > at {
-            if !bytes[at..].starts_with(b"//") && !bytes[at..].starts_with(b"/*") {
-                found.push(Token { text: "\"\"", line });
-            }
-            skipped
-        } else if ident(&bytes[at]) {
-            at + bytes[at..].iter().take_while(|byte| ident(byte)).count()
-        } else if bytes[at..].starts_with(b"->") {
-            at + 2
-        } else {
-            at + 1
-        };
-        if skipped == at && !bytes[at].is_ascii_whitespace() {
-            found.push(Token { text: &source[at..end], line });
-        }
-        line += bytes[at..end].iter().filter(|byte| **byte == b'\n').count();
-        at = end;
-    }
-    found
-}
-
-/// The index one past the bracket that closes the one at `open` (`(`, `[`, `{` or `<`), every
-/// kind of bracket nested inside counted.
-fn closing(tokens: &[Token<'_>], open: usize) -> usize {
-    let mut depth = 0usize;
-    for (at, token) in tokens.iter().enumerate().skip(open) {
-        match token.text {
-            "(" | "[" | "{" | "<" => depth += 1,
-            ")" | "]" | "}" | ">" => depth = depth.saturating_sub(1),
-            _ => continue,
-        }
-        if depth == 0 {
-            return at + 1;
-        }
-    }
-    tokens.len()
-}
-
-/// Where the item's head (generics, parameters, return type, where clause) ends: at its body
-/// (`{`) or at its end (`;`), outside any bracket; also at a tuple struct's `(` when `tuple`.
-fn head_end(tokens: &[Token<'_>], from: usize, tuple: bool) -> usize {
-    let mut at = from;
-    while let Some(token) = tokens.get(at) {
-        match token.text {
-            "{" | ";" => return at,
-            "(" if tuple => return at,
-            "(" | "[" | "<" => at = closing(tokens, at),
-            _ => at += 1,
-        }
-    }
-    at
-}
-
 /// Whether a span of tokens names `Color32`.
 fn names_colour(tokens: &[Token<'_>]) -> bool {
     tokens.iter().any(|token| token.text == "Color32")
-}
-
-/// The parts between commas at the top of the brackets that open at `open` and close just
-/// before `close`.
-fn parts<'t, 'a>(tokens: &'t [Token<'a>], open: usize, close: usize) -> Vec<&'t [Token<'a>]> {
-    let end = close.saturating_sub(1).max(open + 1);
-    let mut found = Vec::new();
-    let (mut start, mut at) = (open + 1, open + 1);
-    while at < end {
-        match tokens[at].text {
-            "(" | "[" | "{" | "<" => at = closing(tokens, at),
-            "," => {
-                found.push(&tokens[start..at]);
-                at += 1;
-                start = at;
-            }
-            _ => at += 1,
-        }
-    }
-    found.push(&tokens[start.min(end)..end]);
-    found.into_iter().filter(|part| !part.is_empty()).collect()
-}
-
-/// A part without its leading attributes (`#[…]`).
-fn without_attributes<'t, 'a>(mut part: &'t [Token<'a>]) -> &'t [Token<'a>] {
-    while part.first().is_some_and(|token| token.text == "#") {
-        let end = part.iter().position(|token| token.text == "[").map_or(part.len(), |open| closing(part, open));
-        part = &part[end..];
-    }
-    part
 }
 
 /// The fields of a struct (named or tuple) that are public, `pub` alone, and take a colour;
@@ -236,13 +76,6 @@ fn colour_methods(tokens: &[Token<'_>], open: usize) -> Vec<usize> {
     found
 }
 
-/// The bracket that opens the body of the item whose keyword is at `at`: a `{`, or a tuple
-/// struct's `(` when `tuple`; none for an item without one (`pub struct Unit;`).
-fn body(tokens: &[Token<'_>], at: usize, tuple: bool) -> Option<usize> {
-    let open = head_end(tokens, at, tuple);
-    tokens.get(open).is_some_and(|token| token.text != ";").then_some(open)
-}
-
 /// The lines at which the item made public by the `pub` at `at` takes a colour.
 fn public_item(tokens: &[Token<'_>], at: usize) -> Vec<usize> {
     let line = tokens[at].line;
@@ -285,8 +118,7 @@ fn colour_parameters(source: &str) -> Vec<String> {
 
 #[test]
 fn no_public_drawing_function_or_field_takes_a_colour() {
-    // This crate is `crates/trellis`: the workspace is two folders up.
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let root = common::root();
     let mut files = Vec::new();
     for dir in READ {
         sources(&root.join(dir), &mut files);
