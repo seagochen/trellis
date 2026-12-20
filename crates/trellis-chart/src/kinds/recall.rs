@@ -55,7 +55,7 @@ impl Recall {
                         recall.bands.insert((*tag, x.to_bits()), (*low, *high));
                     }
                 }
-                Mark::ErrorBar { x, low, high } => {
+                Mark::ErrorBar { x, low, high, .. } => {
                     recall.errors.insert(x.to_bits(), (*low, *high));
                 }
                 Mark::Violin { centre, support, half, .. } => {

@@ -4,7 +4,9 @@
 //!   no data; otherwise the spec with the mapped columns' values hashed bit for bit, every
 //!   frame. The scene is computed again only when the key changes.
 //! - the pace of its costly statistics ([`Spec::is_costly`]: bootstrap intervals, densities):
-//!   a change of key computes everything when the last full computation is at least
+//!   a change of spec (another column, kind or option) always computes everything, as
+//!   nothing of another spec's scene may be recalled; a change of data alone computes
+//!   everything when the last full computation is at least
 //!   [`STATS_INTERVAL`] old (so data that changes now and then is always computed in full, as
 //!   before), and otherwise only what is cheap, the costly statistics recalled from the last
 //!   full scene ([`Recall`]; densities keep the last scene). Once the key has held for
@@ -39,6 +41,8 @@ pub const STATS_SETTLE: f64 = 0.2;
 #[derive(Clone)]
 pub(crate) struct Cached {
     pub key: u64,
+    /// The hash of the spec alone: a scene is recalled only for the same spec.
+    spec: u64,
     pub scene: Result<Arc<Scene>, ChartError>,
     /// The last scene computed in full, whose statistics are recalled.
     full: Option<Arc<Scene>>,
@@ -61,8 +65,8 @@ enum Step {
     Quick,
 }
 
-/// What to do at `now` for `key`, given what is kept.
-fn step(kept: Option<&Cached>, key: u64, now: f64, costly: bool) -> Step {
+/// What to do at `now` for `key` of the spec hashed `spec`, given what is kept.
+fn step(kept: Option<&Cached>, key: u64, spec: u64, now: f64, costly: bool) -> Step {
     let Some(kept) = kept else {
         return Step::Full;
     };
@@ -74,7 +78,8 @@ fn step(kept: Option<&Cached>, key: u64, now: f64, costly: bool) -> Step {
         let due = (STATS_SETTLE - (now - kept.changed_at)).min(STATS_INTERVAL - since_full);
         return if due <= 0.0 { Step::Full } else { Step::Keep(Some(due)) };
     }
-    if !costly || kept.full.is_none() || since_full >= STATS_INTERVAL { Step::Full } else { Step::Quick }
+    let recallable = costly && kept.spec == spec && kept.full.is_some();
+    if recallable && since_full < STATS_INTERVAL { Step::Quick } else { Step::Full }
 }
 
 /// The scene for `spec` over `frame` under `id`, by the program's `revision` when given.
@@ -92,7 +97,8 @@ pub(crate) fn scene_for(
     let id = id.with("scene");
     let now = ctx.input(|input| input.time);
     let kept = ctx.data(|data| data.get_temp::<Cached>(id));
-    let cached = match step(kept.as_ref(), key, now, spec.is_costly()) {
+    let spec_key = spec_key(spec);
+    let cached = match step(kept.as_ref(), key, spec_key, now, spec.is_costly()) {
         Step::Keep(due) => {
             if let Some(due) = due {
                 ctx.request_repaint_after(Duration::from_secs_f64(due));
@@ -101,7 +107,15 @@ pub(crate) fn scene_for(
         }
         Step::Full => {
             let scene = kinds::build(frame, spec).map(|scene| Arc::new(Scene { version: version(key, true), ..scene }));
-            Cached { key, full: scene.clone().ok(), scene, settled: true, full_at: now, changed_at: now }
+            Cached {
+                key,
+                spec: spec_key,
+                full: scene.clone().ok(),
+                scene,
+                settled: true,
+                full_at: now,
+                changed_at: now,
+            }
         }
         Step::Quick => {
             let Some(kept) = kept else {
@@ -133,6 +147,13 @@ fn quick(frame: &Frame, spec: &Spec, full: Option<&Arc<Scene>>, version: u64) ->
 fn version(key: u64, full: bool) -> u64 {
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     ("version", key, full).hash(&mut hasher);
+    hasher.finish()
+}
+
+/// The hash of `spec` alone.
+fn spec_key(spec: &Spec) -> u64 {
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    ("spec", spec).hash(&mut hasher);
     hasher.finish()
 }
 
@@ -184,22 +205,26 @@ pub(crate) mod tally {
 mod tests {
     use super::*;
 
+    /// The spec hash every kept scene in these tests is of.
+    const SPEC: u64 = 7;
+
     fn kept(key: u64, settled: bool, full_at: f64, changed_at: f64) -> Cached {
-        Cached { key, scene: Err(ChartError::NoData), full: None, settled, full_at, changed_at }
+        Cached { key, spec: SPEC, scene: Err(ChartError::NoData), full: None, settled, full_at, changed_at }
     }
 
     /// The first frame and a settled key need nothing more; a change computes in full unless
     /// the statistics are costly and were computed less than an interval ago.
     #[test]
     fn steps_follow_the_pace() {
-        assert_eq!(step(None, 1, 0.0, true), Step::Full);
+        assert_eq!(step(None, 1, SPEC, 0.0, true), Step::Full);
         let settled = kept(1, true, 0.0, 0.0);
-        assert_eq!(step(Some(&settled), 1, 9.0, true), Step::Keep(None));
-        assert_eq!(step(Some(&settled), 2, 0.1, false), Step::Full, "cheap charts always compute in full");
-        assert_eq!(step(Some(&settled), 2, 0.1, true), Step::Full, "no full scene to recall from");
+        assert_eq!(step(Some(&settled), 1, SPEC, 9.0, true), Step::Keep(None));
+        assert_eq!(step(Some(&settled), 2, SPEC, 0.1, false), Step::Full, "cheap charts always compute in full");
+        assert_eq!(step(Some(&settled), 2, SPEC, 0.1, true), Step::Full, "no full scene to recall from");
         let with_full = Cached { full: Some(Arc::new(empty_scene())), ..settled };
-        assert_eq!(step(Some(&with_full), 2, 0.1, true), Step::Quick);
-        assert_eq!(step(Some(&with_full), 2, STATS_INTERVAL, true), Step::Full, "an interval on, in full");
+        assert_eq!(step(Some(&with_full), 2, SPEC, 0.1, true), Step::Quick);
+        assert_eq!(step(Some(&with_full), 2, SPEC, STATS_INTERVAL, true), Step::Full, "an interval on, in full");
+        assert_eq!(step(Some(&with_full), 2, SPEC + 1, 0.1, true), Step::Full, "another spec recalls nothing");
     }
 
     /// A quick scene is finished once its key has held long enough, or an interval has passed
@@ -207,11 +232,11 @@ mod tests {
     #[test]
     fn quick_scenes_are_finished_when_due() {
         let quick = kept(1, false, 0.0, 0.1);
-        assert_eq!(step(Some(&quick), 1, 0.15, true), Step::Keep(Some(STATS_SETTLE - 0.05)));
-        assert_eq!(step(Some(&quick), 1, 0.1 + STATS_SETTLE, true), Step::Full);
+        assert_eq!(step(Some(&quick), 1, SPEC, 0.15, true), Step::Keep(Some(STATS_SETTLE - 0.05)));
+        assert_eq!(step(Some(&quick), 1, SPEC, 0.1 + STATS_SETTLE, true), Step::Full);
         let late = kept(1, false, 0.0, 0.45);
-        assert!(matches!(step(Some(&late), 1, 0.46, true), Step::Keep(Some(due)) if (due - 0.04).abs() < 1e-9));
-        assert_eq!(step(Some(&late), 1, STATS_INTERVAL, true), Step::Full);
+        assert!(matches!(step(Some(&late), 1, SPEC, 0.46, true), Step::Keep(Some(due)) if (due - 0.04).abs() < 1e-9));
+        assert_eq!(step(Some(&late), 1, SPEC, STATS_INTERVAL, true), Step::Full);
     }
 
     fn empty_scene() -> Scene {

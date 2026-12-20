@@ -277,3 +277,100 @@ fn heatmap_of_one_value_sits_at_the_scale_s_low_end() {
         .collect();
     assert_eq!(places, [0.0, 0.0]);
 }
+
+/// A live history a hundred times the followed span: points and fits follow the newest span
+/// of the data, as lines do, padded as their axes are; the padding does not grow with the
+/// history and push the window past the data.
+#[test]
+fn points_follow_the_newest_span_of_a_long_history() {
+    let t: Vec<f64> = (0..=10_000).map(f64::from).collect();
+    let v: Vec<f64> = t.iter().map(|t| (t / 3.0).sin()).collect();
+    let frame = Frame::default().with_numeric("t", t).and_then(|f| f.with_numeric("v", v)).expect("the test frame");
+    let window = |kind: Kind| {
+        let chart = Chart::new(kind, &frame).x("t").y("v").follow_x(100.0);
+        scene(chart).unwrap_or_else(|error| panic!("{error}")).follow.map(|(x, _)| x)
+    };
+    assert_eq!(window(Kind::Line), Some((9_900.0, 10_000.0)));
+    for kind in [Kind::Scatter, Kind::Reg] {
+        let (low, high) = window(kind).unwrap_or_else(|| panic!("{kind:?} follows"));
+        assert!((low - 9_897.0).abs() < 1e-9 && (high - 10_003.0).abs() < 1e-9, "{kind:?}: {low}..{high}");
+    }
+}
+
+/// A violin's density takes the chart's bandwidth adjustment, as a density curve does.
+#[test]
+fn violins_respond_to_the_bandwidth_adjustment() {
+    let frame = frame();
+    let shape = |adjust: f64| {
+        let found =
+            scene(spec::violin(&frame).x("cat").y("y").bw_adjust(adjust)).unwrap_or_else(|error| panic!("{error}"));
+        found.marks.into_iter().find_map(|mark| match mark {
+            Mark::Violin { support, half, .. } => Some((support, half)),
+            _ => None,
+        })
+    };
+    let (plain, wide) = (shape(1.0), shape(3.0));
+    assert!(plain.is_some() && wide.is_some());
+    assert_ne!(plain, wide, "a wider bandwidth, another shape");
+}
+
+/// A fit through two points has no band (no degrees of freedom left) but still draws its
+/// line; any fit with a band draws both.
+#[test]
+fn a_fit_through_two_points_still_draws_its_line() {
+    let count = |frame: &Frame| {
+        let found = scene(spec::reg(frame).x("x").y("y")).unwrap_or_else(|error| panic!("{error}"));
+        let paths = found.marks.iter().filter(|mark| matches!(mark, Mark::Path { .. })).count();
+        let bands = found.marks.iter().filter(|mark| matches!(mark, Mark::Area { .. })).count();
+        (paths, bands)
+    };
+    let two = Frame::default()
+        .with_numeric("x", vec![0.0, 1.0])
+        .and_then(|f| f.with_numeric("y", vec![1.0, 3.0]))
+        .expect("the test frame");
+    assert_eq!(count(&two), (1, 0));
+    assert_eq!(count(&frame()), (1, 1));
+}
+
+/// An option a chart reads is checked with its mappings: a band's coverage outside 0 to 100
+/// for a fit, a bandwidth adjustment that is not positive for densities and violins. Kinds
+/// that do not read an option ignore it.
+#[test]
+fn options_out_of_range_are_check_errors() {
+    let frame = frame();
+    let level = ChartError::Stat(StatError::InvalidParameter("level"));
+    for bad in [150.0, 0.0, 100.0, -5.0, f64::NAN, f64::INFINITY] {
+        assert_eq!(spec::reg(&frame).x("x").y("y").level(bad).check(), Err(level.clone()), "level {bad}");
+        assert_eq!(scene(spec::reg(&frame).x("x").y("y").level(bad)).err(), Some(level.clone()), "level {bad}");
+        assert_eq!(spec::scatter(&frame).x("x").y("y").level(bad).check(), Ok(()), "a scatter has no band");
+    }
+    let adjust = ChartError::Stat(StatError::InvalidParameter("bw_adjust"));
+    for bad in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+        assert_eq!(spec::kde(&frame).x("y").bw_adjust(bad).check(), Err(adjust.clone()), "bw_adjust {bad}");
+        assert_eq!(spec::violin(&frame).x("cat").y("y").bw_adjust(bad).check(), Err(adjust.clone()));
+        assert_eq!(spec::boxplot(&frame).x("cat").y("y").bw_adjust(bad).check(), Ok(()), "a box has no density");
+    }
+    assert_eq!(spec::reg(&frame).x("x").y("y").level(99.9).check(), Ok(()));
+}
+
+/// Error bars belong to their bar's series, so hiding a series hides them.
+#[test]
+fn error_bars_belong_to_their_series() {
+    let frame = frame();
+    let found = scene(spec::bar(&frame).x("cat").y("y").hue("group")).unwrap_or_else(|error| panic!("{error}"));
+    let bars: Vec<_> = found.marks.iter().filter(|mark| matches!(mark, Mark::Bar { .. })).collect();
+    let errors: Vec<_> = found
+        .marks
+        .iter()
+        .filter_map(|mark| match mark {
+            Mark::ErrorBar { tag, x, .. } => Some((*tag, *x)),
+            _ => None,
+        })
+        .collect();
+    assert!(!errors.is_empty());
+    for (tag, x) in errors {
+        let slot = |bar: &&&Mark| matches!(bar, Mark::Bar { span: crate::scene::Span::Slot { centre, .. }, .. } if *centre == x);
+        let bar = bars.iter().find(slot);
+        assert_eq!(bar.and_then(|bar| bar.tag()), Some(tag), "the error bar's series is its bar's");
+    }
+}

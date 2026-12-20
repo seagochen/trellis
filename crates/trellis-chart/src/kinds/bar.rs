@@ -81,7 +81,7 @@ fn slotted(
             let span = Span::Slot { centre, width };
             scene.marks.push(Mark::Bar { tag, span, base: 0.0, tip: shown.value });
             if let Some((low, high)) = shown.interval {
-                scene.marks.push(Mark::ErrorBar { x: centre, low, high });
+                scene.marks.push(Mark::ErrorBar { tag, x: centre, low, high });
             }
             let tip = Tip { title: levels[level].clone(), rows: tip_rows(&shown, tag, &hues, &scene.y_title, &extra) };
             hits.push(Hit { tag: Some(tag), area: HitArea::Span { span, low: shown.low(), high: shown.high() }, tip });

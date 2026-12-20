@@ -205,13 +205,13 @@ pub struct Options {
     pub complementary: bool,
     /// The error bar of a line's band and a bar's estimate.
     pub errorbar: ErrorBar,
-    /// A density's bandwidth as a multiple of Scott's.
+    /// A density curve's or a violin's bandwidth as a multiple of Scott's (positive).
     pub bw_adjust: f64,
     /// Whether a heatmap writes each cell's value in it (where it fits).
     pub annotate: bool,
     /// A heatmap's midpoint: its colours diverge from it, instead of running low to high.
     pub centre: Option<f64>,
-    /// A regression band's coverage, in percent.
+    /// A regression band's coverage, in percent (strictly between 0 and 100).
     pub level: f64,
     /// The colour map a heatmap takes instead of the look's ramps; `None`: the look's.
     pub colormap: Option<Colormap>,
@@ -275,6 +275,19 @@ impl Options {
     pub(crate) fn follow_span(&self) -> Option<f64> {
         self.follow_x.filter(|span| span.is_finite() && *span > 0.0)
     }
+
+    /// The options a chart of `kind` reads checked against their ranges: a fit's band coverage
+    /// strictly between 0 and 100, a density's or a violin's bandwidth adjustment finite and
+    /// positive. The one table of which kind reads which checked option.
+    pub(crate) fn check(&self, kind: Kind) -> Result<(), StatError> {
+        let level = self.level > 0.0 && self.level < 100.0;
+        let bw_adjust = self.bw_adjust.is_finite() && self.bw_adjust > 0.0;
+        match kind {
+            Kind::Reg if !level => Err(StatError::InvalidParameter("level")),
+            Kind::Kde | Kind::Violin if !bw_adjust => Err(StatError::InvalidParameter("bw_adjust")),
+            _ => Ok(()),
+        }
+    }
 }
 
 /// A chart's kind, the columns mapped to its channels and its options: all a chart's picture
@@ -304,7 +317,8 @@ impl Spec {
     }
 
     /// Every mapping checked against the kind and the frame: required ones given, refused ones
-    /// not, each column there and of the kind needed.
+    /// not, each column there and of the kind needed; then the options the kind reads
+    /// ([`Options::check`]).
     pub fn check(&self, frame: &Frame) -> Result<(), ChartError> {
         for mapping in Mapping::ALL {
             let column = self.column(mapping);
@@ -321,7 +335,7 @@ impl Spec {
                 }
             }
         }
-        Ok(())
+        Ok(self.options.check(self.kind)?)
     }
 }
 
@@ -465,7 +479,8 @@ impl<'a> Chart<'a> {
         self
     }
 
-    /// A density's bandwidth as a multiple of Scott's.
+    /// A density curve's or a violin's bandwidth as a multiple of Scott's (1 unless set;
+    /// positive, else the chart says why it is not drawn).
     pub fn bw_adjust(mut self, bw_adjust: f64) -> Chart<'a> {
         self.spec.options.bw_adjust = bw_adjust;
         self
@@ -484,7 +499,8 @@ impl<'a> Chart<'a> {
         self
     }
 
-    /// A regression band's coverage, in percent (95 unless set).
+    /// A regression band's coverage, in percent (95 unless set; strictly between 0 and 100,
+    /// else the chart says why it is not drawn).
     pub fn level(mut self, level: f64) -> Chart<'a> {
         self.spec.options.level = level;
         self
@@ -525,7 +541,8 @@ impl<'a> Chart<'a> {
         self
     }
 
-    /// Whether the chart can be drawn: its mappings checked against its kind and the frame.
+    /// Whether the chart can be drawn: its mappings checked against its kind and the frame,
+    /// and the options its kind reads against their ranges.
     pub fn check(&self) -> Result<(), ChartError> {
         self.spec.check(self.frame)
     }

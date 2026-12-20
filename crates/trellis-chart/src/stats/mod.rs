@@ -6,8 +6,12 @@
 //! Their rules and numbers follow numpy, scipy and seaborn (each module says which), written
 //! anew from those rules. Every function drops missing and non-finite values first (`NaN`,
 //! ±∞), as seaborn drops missing ones, and answers what it cannot compute with a
-//! [`StatError`], never a panic.
+//! [`StatError`], never a panic. Finite values give finite results, even near `±f64::MAX`:
+//! sums ([`mean`], [`variance`]) and steps ([`linspace`]) that would overflow are worked out
+//! on scaled values, and what is past the largest `f64` is held there or answered with `None`,
+//! as each function says.
 
+mod arithmetic;
 pub mod boxplot;
 pub mod ecdf;
 pub mod estimate;
@@ -19,6 +23,8 @@ pub mod violin;
 
 use std::fmt;
 
+pub use arithmetic::{linspace, mean, variance};
+pub(crate) use arithmetic::{part_of, root_mean_square, saturate, value_at};
 pub use special::student_t_quantile;
 
 /// Why a statistic could not be computed.
@@ -121,49 +127,6 @@ pub fn quantile(sorted: &[f64], q: f64) -> Option<f64> {
     Some(value_at((low, high), fraction))
 }
 
-/// The value `share` of the way from `low` to `high`, [`share_of`](trellis_colormap::share_of) the other way: on halves
-/// where the range's width overflows, so finite ends give a finite value for a share between
-/// 0 and 1. The one rule of interpolating on a range: a quantile between two ranks, a scale's
-/// value at a screen position.
-pub(crate) fn value_at((low, high): (f64, f64), share: f64) -> f64 {
-    // Where the width overflows, the halves of the ends, doubled back at the end (exactly).
-    let scale = if (high - low).is_finite() { 1.0 } else { 2.0 };
-    let (low, high) = (low / scale, high / scale);
-    let width = high - low;
-    // numpy's lerp: from the low end below the middle, from the high end above it.
-    scale * if share < 0.5 { low + width * share } else { high - width * (1.0 - share) }
-}
-
-/// The mean; `None` when empty.
-pub fn mean(values: &[f64]) -> Option<f64> {
-    (!values.is_empty()).then(|| values.iter().sum::<f64>() / values.len() as f64)
-}
-
-/// The variance with `ddof` degrees of freedom taken (0: of a population, 1: of a sample);
-/// `None` without more values than `ddof`.
-pub fn variance(values: &[f64], ddof: usize) -> Option<f64> {
-    let mean = mean(values)?;
-    let n = values.len().checked_sub(ddof).filter(|n| *n > 0)?;
-    Some(values.iter().map(|value| (value - mean).powi(2)).sum::<f64>() / n as f64)
-}
-
-/// `count` evenly spaced values from `start` to `stop`, both included (numpy's `linspace`:
-/// `start + i * step`, the last exactly `stop`).
-pub fn linspace(start: f64, stop: f64, count: usize) -> Vec<f64> {
-    match count {
-        0 => Vec::new(),
-        1 => vec![start],
-        _ => {
-            let step = (stop - start) / (count - 1) as f64;
-            let mut values: Vec<f64> = (0..count).map(|i| start + i as f64 * step).collect();
-            if let Some(last) = values.last_mut() {
-                *last = stop;
-            }
-            values
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -192,14 +155,7 @@ mod tests {
     }
 
     #[test]
-    fn moments_and_spacing() {
-        assert_eq!(mean(&[]), None);
-        assert_eq!(variance(&[1.0], 1), None);
-        assert_eq!(variance(&[1.0, 3.0], 1), Some(2.0));
-        assert_eq!(variance(&[1.0, 3.0], 0), Some(1.0));
-        assert_eq!(linspace(0.0, 1.0, 5), vec![0.0, 0.25, 0.5, 0.75, 1.0]);
-        assert_eq!(linspace(3.0, 9.0, 1), vec![3.0]);
-        assert!(linspace(0.0, 1.0, 0).is_empty());
+    fn finite_values_keep_their_order() {
         assert_eq!(finite(&[1.0, f64::NAN, f64::INFINITY, -2.0]), vec![1.0, -2.0]);
     }
 }

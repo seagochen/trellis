@@ -20,8 +20,10 @@
 //! - an empty range (`low == high`, one value or none) puts every finite value at its low end
 //!   (0), and the histogram of one repeated value has a single bin.
 //!
-//! Everything here is a pure function of numbers: no egui type in a signature, so a renderer
-//! that has no UI can use it as is.
+//! Everything here is a pure function of numbers, with no egui type in a signature; it lives in
+//! this crate, which depends on egui, so a program without a UI that resolves its ranges here
+//! takes egui in with it. The colours themselves (maps, under, over and invalid colours, where
+//! a value falls) are [`trellis_colormap`]'s, which has no dependency.
 
 use crate::stats::{extent, finite};
 use trellis_colormap::position;

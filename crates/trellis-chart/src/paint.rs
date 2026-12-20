@@ -206,7 +206,7 @@ impl Mark {
                     bar_marker(painter, rect, negative, shape, (colour, ink.colours.plot));
                 }
             }
-            Mark::ErrorBar { x, low, high } => {
+            Mark::ErrorBar { x, low, high, .. } => {
                 let (a, b) = (transform.pos([*x, *low]), transform.pos([*x, *high]));
                 painter.line_segment([a, b], Stroke::new(CHART_RULE, ink.text));
             }

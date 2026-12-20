@@ -6,7 +6,9 @@ use egui::accesskit::Role;
 use egui::{Event, Modifiers, PointerButton, Pos2, Shape, Vec2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
-use trellis_egui::look::chart::{CHART_LINE, CHART_RANGE_EDGE_ACTIVE, CHART_RANGE_HANDLE, CHART_RANGE_HISTOGRAM};
+use trellis_egui::look::chart::{
+    CHART_LINE, CHART_RANGE_EDGE_ACTIVE, CHART_RANGE_HANDLE, CHART_RANGE_HISTOGRAM, data_colour,
+};
 use trellis_egui::look::{Look, Theme};
 use trellis_egui::testing;
 
@@ -17,6 +19,8 @@ use crate::scale::ValueHistogram;
 struct Picked {
     range: (f64, f64),
     changed: bool,
+    /// Whether the picker's `Response::changed()` said so on any frame.
+    response_changed: bool,
     committed: bool,
     reset: bool,
     rect: egui::Rect,
@@ -34,6 +38,7 @@ fn harness(histogram: &ValueHistogram, look: Look, dark: bool, enabled: bool) ->
     let start = Picked {
         range: (200.0, 600.0),
         changed: false,
+        response_changed: false,
         committed: false,
         reset: false,
         rect: egui::Rect::NOTHING,
@@ -48,6 +53,7 @@ fn harness(histogram: &ValueHistogram, look: Look, dark: bool, enabled: bool) ->
             let out = RangePicker::new(histogram).reset_to((100.0, 900.0)).show(ui, "range", &mut range);
             picked.range = range;
             picked.changed |= out.changed;
+            picked.response_changed |= out.response.changed();
             picked.committed |= out.committed;
             picked.reset |= out.reset;
             picked.rect = out.response.rect;
@@ -142,6 +148,7 @@ fn dragging_an_edge_moves_that_end() {
     let picked = harness.state();
     assert!(close(picked.range, (300.0, 600.0), 3.0), "{:?}", picked.range);
     assert!(picked.changed && picked.committed && !picked.reset);
+    assert!(picked.response_changed, "the response says it changed too");
 }
 
 /// Dragging the band moves both ends with the width kept; pushed past the end, it stops there.
@@ -233,7 +240,43 @@ fn disabled_it_does_not_move() {
     drag(&mut harness, from, to);
     let picked = harness.state();
     assert_eq!(picked.range, (200.0, 600.0));
-    assert!(!picked.changed && !picked.committed);
+    assert!(!picked.changed && !picked.committed && !picked.response_changed);
+}
+
+/// The bar past the range's edges takes the picture's under and over colours when the shading
+/// has them, as the picture shows the values there; the map's ends when it has none.
+#[test]
+fn the_bar_past_the_edges_takes_the_under_and_over_colours() {
+    use trellis_colormap::{Colormap, Shading};
+    let histogram = ValueHistogram::of(&values());
+    let (under, over) = ([0, 0, 255, 255], [255, 0, 0, 255]);
+    let fills = |shading: Shading| {
+        let mut harness = Harness::builder().with_size(Vec2::new(420.0, 160.0)).build_ui_state(
+            |ui, range: &mut (f64, f64)| {
+                let _ = RangePicker::new(&histogram).shading(&shading).show(ui, "range", range);
+            },
+            (200.0, 600.0),
+        );
+        harness.run_steps(2);
+        testing::shapes(&harness.output().shapes)
+            .into_iter()
+            .filter_map(|shape| match shape {
+                Shape::Rect(rect) => Some(rect.fill),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    let marked = Shading::new(Colormap::Viridis).past(Some(under), Some(over));
+    let found = fills(marked);
+    for colour in [under, over] {
+        assert!(found.contains(&data_colour(colour)), "{colour:?} past an edge");
+    }
+    let plain = fills(Shading::new(Colormap::Viridis).reversed(true));
+    let ends = [Colormap::Viridis.sample(1.0), Colormap::Viridis.sample(0.0)];
+    for [r, g, b] in ends {
+        assert!(plain.contains(&data_colour([r, g, b, 255])), "the reversed map's ends past the edges");
+    }
+    assert!(!plain.contains(&data_colour(under)));
 }
 
 /// With no value it says so and changes nothing.

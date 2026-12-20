@@ -128,7 +128,7 @@ fn body(ui: &mut Ui, id: egui::Id, scene: &Scene, ink: &Inks, height: f32, name:
         resume(ui, id, transform.plot, ink, state);
     }
     if let Some(found) = found {
-        let tip = tip(scene, &found);
+        let tip = tip(scene, &found, &shown);
         egui::containers::Tooltip::for_widget(&response).at_pointer().show(|ui| tip_ui(ui, scene, ink, &tip));
     }
 }

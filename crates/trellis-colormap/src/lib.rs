@@ -2,7 +2,9 @@
 //! rasters) and heatmaps: a number placed 0..=1 on a range becomes a colour. Pure functions of
 //! numbers returning `[u8; 3]` (RGB) or `[u8; 4]` (RGBA, not premultiplied), with no
 //! dependency at all: a program without a user interface (an imaging library, a renderer, a
-//! command-line tool) colours its pictures exactly as a Trellis chart and its colour bar do.
+//! command-line tool) colours a value placed on a range with the same maps and the same rules
+//! as a Trellis chart and its colour bar do. Choosing the range itself (the values' least and
+//! greatest, or two percentiles of them) is the chart crate's `scale` module, not this crate's.
 //!
 //! [`Colormap`] names the maps; [`Shading`] adds what a picture needs around one: reversed or
 //! not, and the colours of values under the range, over it and invalid; [`place`] says where a
@@ -187,8 +189,11 @@ impl Shading {
         self
     }
 
-    /// The map's colour at `t` (0..=1), reversed if it is; opaque.
+    /// The map's colour at `t` (0..=1, kept there; `NaN` is 0, the range's low end), reversed
+    /// if it is; opaque.
     pub fn mapped(&self, t: f64) -> [u8; 4] {
+        // `NaN` is the low end before reversing, as `sample` takes it for an unreversed map.
+        let t = if t.is_nan() { 0.0 } else { t };
         let [r, g, b] = self.colormap.sample(if self.reverse { 1.0 - t } else { t });
         [r, g, b, 255]
     }
@@ -324,6 +329,19 @@ mod tests {
         assert_eq!(infinite.map(|value| shading.shade(value, range)), [over, under]);
         let plain = Shading::default();
         assert_eq!(infinite.map(|value| plain.shade(value, range)), [plain.mapped(1.0), plain.mapped(0.0)]);
+    }
+
+    /// `NaN` is the range's low end whether the map runs forwards or reversed, as any value
+    /// below the range is.
+    #[test]
+    fn mapped_nan_is_the_low_end_either_way() {
+        for map in Colormap::ALL {
+            for reverse in [false, true] {
+                let shading = Shading::new(map).reversed(reverse);
+                assert_eq!(shading.mapped(f64::NAN), shading.mapped(0.0), "{map:?} reversed {reverse}");
+                assert_eq!(shading.mapped(-3.0), shading.mapped(0.0), "{map:?} reversed {reverse}");
+            }
+        }
     }
 
     #[test]

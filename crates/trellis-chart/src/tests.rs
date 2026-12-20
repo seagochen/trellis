@@ -14,6 +14,7 @@ use crate::frame::Frame;
 use crate::spec::{self, Chart, Kind};
 use crate::view::{ChartState, Semantic};
 
+mod extremes;
 mod live;
 
 /// Six rows: x, y, a group of two (a, b).

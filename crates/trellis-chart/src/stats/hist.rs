@@ -15,7 +15,7 @@
 //! from its left edge up to, but not including, its right edge; the last also holds its right
 //! edge.
 
-use super::{StatError, quantile, sorted_finite};
+use super::{StatError, part_of, quantile, saturate, sorted_finite};
 
 /// The most bins a rule may ask for: past it, [`StatError::TooManyBins`].
 pub const MAX_BINS: usize = 10_000;
@@ -37,7 +37,8 @@ pub enum HistStat {
     /// How many values fell in the bin.
     #[default]
     Count,
-    /// The count over the total and the bin's width: the bars' area adds up to one.
+    /// The count over the total and the bin's width: the bars' area adds up to one (held at
+    /// the largest `f64` where bins narrower than a normal number's step make it larger).
     Density,
     /// The count over the total: the heights add up to one.
     Probability,
@@ -55,8 +56,16 @@ pub struct Histogram {
 }
 
 /// The bins' edges for the finite `values` within `range` (or between their least and greatest
-/// when `None`).
+/// when `None`). Bins narrower than the step between two numbers there (a few bins over a
+/// range only some ulps wide, near `f64::MAX`) are merged, so every bin has a width.
 pub fn bin_edges(values: &[f64], bins: Bins, range: Option<(f64, f64)>) -> Result<Vec<f64>, StatError> {
+    let mut edges = asked_edges(values, bins, range)?;
+    edges.dedup();
+    Ok(edges)
+}
+
+/// The edges `bins` asks for, as [`bin_edges`] gives them before merging empty-width bins.
+fn asked_edges(values: &[f64], bins: Bins, range: Option<(f64, f64)>) -> Result<Vec<f64>, StatError> {
     let (data, first, last) = within(values, range)?;
     match bins {
         Bins::Width(width) => width_edges(first, last, width),
@@ -96,7 +105,7 @@ pub fn histogram(
                 (HistStat::Count, _) => count,
                 (_, 0) => 0.0,
                 (HistStat::Probability, _) => count / total as f64,
-                (HistStat::Density, _) => count / total as f64 / (edge[1] - edge[0]),
+                (HistStat::Density, _) => saturate(count / total as f64 / (edge[1] - edge[0])),
             }
         })
         .collect();
@@ -140,9 +149,15 @@ fn within(values: &[f64], range: Option<(f64, f64)>) -> Result<(Vec<f64>, f64, f
     }
 }
 
-/// A range of one value widened by 0.5 each way (numpy's rule for equal bins).
+/// A range of one value widened by 0.5 each way (numpy's rule for equal bins); past 2^52,
+/// where half a unit is lost to rounding, by the value's own step instead, held within the
+/// finite numbers, so the bin is never empty.
 fn widened(first: f64, last: f64) -> (f64, f64) {
-    if first == last { (first - 0.5, last + 0.5) } else { (first, last) }
+    if first != last {
+        return (first, last);
+    }
+    let pad = 0.5f64.max(first.abs() * f64::EPSILON);
+    (saturate(first - pad), saturate(last + pad))
 }
 
 /// `count` equal bins from `first` to `last`.
@@ -163,7 +178,14 @@ fn width_edges(first: f64, last: f64, width: f64) -> Result<Vec<f64>, StatError>
     if first + count as f64 * width < last {
         count = bin_count(count as f64 + 1.0)?;
     }
-    Ok((0..=count).map(|i| first + i as f64 * width).collect())
+    // From the low end; where the high end would pass the largest `f64`, back from the high
+    // end instead, held within the finite numbers.
+    let edges = if (first + count as f64 * width).is_finite() {
+        (0..=count).map(|i| first + i as f64 * width).collect()
+    } else {
+        (0..=count).map(|i| saturate(last - (count - i) as f64 * width)).collect()
+    };
+    Ok(edges)
 }
 
 /// A bin count from its float, within [`MAX_BINS`].
@@ -180,9 +202,10 @@ fn bin_count(count: f64) -> Result<usize, StatError> {
 /// the square-root rule's width (`spread / √n`); `None` without values.
 pub fn auto_width(sorted: &[f64]) -> Option<f64> {
     let n = sorted.len() as f64;
-    let spread = sorted.last()? - sorted.first()?;
+    // Widths held within the finite numbers: values from near `-MAX` to near `MAX` overflow.
+    let spread = part_of((*sorted.first()?, *sorted.last()?), 1.0);
     let sturges = spread / (n.log2() + 1.0);
-    let iqr = quantile(sorted, 0.75)? - quantile(sorted, 0.25)?;
+    let iqr = part_of((quantile(sorted, 0.25)?, quantile(sorted, 0.75)?), 1.0);
     let freedman_diaconis = 2.0 * iqr * n.powf(-1.0 / 3.0);
     let square_root = spread / n.sqrt();
     Some(freedman_diaconis.max(square_root / 2.0).min(sturges))

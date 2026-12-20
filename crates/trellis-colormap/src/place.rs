@@ -50,12 +50,18 @@ pub fn position(value: f64, (low, high): (f64, f64)) -> f64 {
 
 /// How far `value` is from `low` towards `high`, in the range's widths: 0 at `low`, 1 at
 /// `high`. A range wider than the largest `f64` (whose width overflows, such as `-MAX` to
-/// `MAX`) is worked out on halves. The one rule of a value's place on a range, on a colour
+/// `MAX`), or a value as far from it, is worked out on halves, so finite numbers give a
+/// finite share (unless the share itself is past the largest `f64`, a value far off a range
+/// narrower than a subnormal step). The one rule of a value's place on a range, on a colour
 /// map or on a chart's screen; [`position`] adds the rules for invalid values, infinities and
 /// empty ranges.
 pub fn share_of(value: f64, (low, high): (f64, f64)) -> f64 {
-    let width = high - low;
-    if width.is_finite() { (value - low) / width } else { (value / 2.0 - low / 2.0) / (high / 2.0 - low / 2.0) }
+    let (width, from) = (high - low, value - low);
+    if width.is_finite() && from.is_finite() {
+        from / width
+    } else {
+        (value / 2.0 - low / 2.0) / (high / 2.0 - low / 2.0)
+    }
 }
 
 #[cfg(test)]
@@ -99,5 +105,13 @@ mod tests {
         assert_eq!(position(-f64::MAX, whole), 0.0);
         assert_eq!(place(f64::MAX / 2.0, whole), Place::At(0.75));
         assert_eq!(share_of(3.0, (1.0, 5.0)), 0.5);
+    }
+
+    /// A value as far from a range as the finite numbers go is worked out on halves too.
+    #[test]
+    fn a_value_far_past_a_range_has_a_finite_share() {
+        assert_eq!(share_of(f64::MAX, (-f64::MAX / 2.0, 0.0)), 3.0);
+        assert_eq!(share_of(-f64::MAX, (0.0, f64::MAX / 2.0)), -2.0);
+        assert_eq!(share_of(-f64::MAX, (f64::MAX / 2.0, f64::MAX)), -3.0);
     }
 }
