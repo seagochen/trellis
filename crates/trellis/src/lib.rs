@@ -17,12 +17,12 @@
 //!   renderer draws into (`egui::live::gpu`);
 //! - `markdown`: Markdown drawn in the look;
 //! - `files`: the system's file dialogs, without blocking the window;
-//! - `colormap`: the colour maps of charts and numeric images (grayscale, viridis, inferno,
-//!   turbo, jet, ironbow, hot) as pure functions of numbers, without egui: a program with no
-//!   user interface colours its pictures exactly as a chart does;
+//! - `colormap`: the display ranges and colour maps of charts and numeric images (grayscale,
+//!   viridis, inferno, turbo, jet, ironbow, hot) as pure functions of numbers, without egui:
+//!   a program with no user interface ranges and colours its pictures exactly as a chart does;
 //! - `chart`: statistical charts drawn in the look: columnar data, their statistics, axis
-//!   ticks, eleven kinds of chart, live data in a rolling frame, display ranges and the range
-//!   picker over a histogram and a colour bar; turns `colormap` on;
+//!   ticks, eleven kinds of chart, live data in a rolling frame, and the range picker over a
+//!   histogram and a colour bar; turns `colormap` on;
 //! - `annotate`: shapes drawn and edited over a canvas: polygons, boxes upright and turned,
 //!   points, their hit tests and handles, the tools that place and edit them. A program's own
 //!   pixel editing builds on `egui::canvas` and `egui::texture`, whose documents show how.

@@ -6,7 +6,6 @@
 
 use std::fmt::Debug;
 
-use crate::scale::{Range, ValueHistogram};
 use crate::stats::ecdf::{EcdfStat, ecdf};
 use crate::stats::estimate::{ErrorBar, bootstrap_means, mean_estimate};
 use crate::stats::hist::{Bins, HistStat, auto_width, bin_edges, count_into, histogram};
@@ -16,6 +15,7 @@ use crate::stats::violin::{area_scaled, violins};
 use crate::stats::{boxplot, finite, linspace, mean, quantile, sorted_finite, student_t_quantile, variance};
 use crate::ticks::{TickFormat, nice_ticks};
 use crate::view::Scale;
+use trellis_colormap::{Range, ValueHistogram};
 
 const MAX: f64 = f64::MAX;
 
@@ -193,7 +193,7 @@ fn display_ranges_and_their_histograms_stay_finite() {
             assert_finite(&format!("histogram of {set:?}"), &histogram);
             assert_eq!(histogram.total(), finite(&set).len() as u64, "{set:?}");
         }
-        assert_finite("histogram", &ValueHistogram::of(&set));
+        assert_finite("histogram", &ValueHistogram::new(&set));
     }
 }
 

@@ -1,14 +1,15 @@
-//! The colour maps of Trellis charts, for numeric images (depth maps, thermal frames, float
-//! rasters) and heatmaps: a number placed 0..=1 on a range becomes a colour. Pure functions of
-//! numbers returning `[u8; 3]` (RGB) or `[u8; 4]` (RGBA, not premultiplied), with no
-//! dependency at all: a program without a user interface (an imaging library, a renderer, a
-//! command-line tool) colours a value placed on a range with the same maps and the same rules
-//! as a Trellis chart and its colour bar do. Choosing the range itself (the values' least and
-//! greatest, or two percentiles of them) is the chart crate's `scale` module, not this crate's.
+//! Colour maps and display ranges of Trellis charts, for numeric images (depth maps, thermal
+//! frames, float rasters) and heatmaps: the values set a range, and a number placed 0..=1 on
+//! it becomes a colour. Pure functions of numbers returning `[u8; 3]` (RGB) or `[u8; 4]`
+//! (RGBA, not premultiplied), with no dependency at all: a program without a user interface
+//! (an imaging library, a renderer, a command-line tool) chooses a range and colours a value
+//! on it with the same rules and the same maps as a Trellis chart and its colour bar do.
 //!
-//! [`Colormap`] names the maps; [`Shading`] adds what a picture needs around one: reversed or
-//! not, and the colours of values under the range, over it and invalid; [`place`] says where a
-//! value falls on a range.
+//! [`Range`] chooses the range from the values (their least and greatest, two percentiles of
+//! them, or two numbers given) and [`ValueHistogram`] counts them, to see where they lie
+//! before choosing; [`place`] says where a value falls on a range; [`Colormap`] names the
+//! maps; [`Shading`] adds what a picture needs around one: reversed or not, and the colours of
+//! values under the range, over it and invalid.
 //!
 //! # Which map
 //!
@@ -49,9 +50,11 @@
 //! crate's `THIRD_PARTY_NOTICES.md`.
 
 mod place;
+mod range;
 mod tables;
 
 pub use place::{Place, place, position, share_of};
+pub use range::{DEFAULT_PERCENTILE, HISTOGRAM_BINS, Range, ValueHistogram};
 
 /// The colour maps there are.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -160,6 +163,14 @@ impl Default for Shading {
     /// Grayscale, forwards, the map's ends past the range, [`INVALID_COLOUR`] for `NaN`.
     fn default() -> Shading {
         Shading::new(Colormap::Grayscale)
+    }
+}
+
+impl From<Colormap> for Shading {
+    /// [`Shading::new`]: the map forwards, its ends past the range, [`INVALID_COLOUR`] for
+    /// `NaN`.
+    fn from(colormap: Colormap) -> Shading {
+        Shading::new(colormap)
     }
 }
 
@@ -341,6 +352,14 @@ mod tests {
                 assert_eq!(shading.mapped(f64::NAN), shading.mapped(0.0), "{map:?} reversed {reverse}");
                 assert_eq!(shading.mapped(-3.0), shading.mapped(0.0), "{map:?} reversed {reverse}");
             }
+        }
+    }
+
+    /// A map alone is its shading forwards, with the default colours past the range.
+    #[test]
+    fn a_map_is_its_forward_shading() {
+        for map in Colormap::ALL {
+            assert_eq!(Shading::from(map), Shading::new(map));
         }
     }
 

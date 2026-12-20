@@ -203,15 +203,9 @@ fn heatmap_takes_a_colour_map() {
     let map = |chart: Chart<'_>| scene(chart).ok().and_then(|found| found.scale).and_then(|scale| scale.map);
     assert_eq!(map(base().colormap(Colormap::Viridis)), Some(Shading::new(Colormap::Viridis)));
     let reversed = Shading::new(Colormap::Inferno).reversed(true);
-    assert_eq!(map(base().colormap(Colormap::Inferno).reverse_colormap(true)), Some(reversed));
-    assert_eq!(map(base().reverse_colormap(true).colormap(Colormap::Inferno)), Some(reversed), "either order");
-    assert_eq!(map(base().reverse_colormap(false)), None);
-    assert_eq!(map(base().reverse_colormap(true)), Some(Shading::default().reversed(true)));
-    let options = crate::spec::Options {
-        colormap: Some(Colormap::Inferno),
-        reverse_colormap: true,
-        ..crate::spec::Options::default()
-    };
+    assert_eq!(map(base().colormap(reversed)), Some(reversed));
+    assert_eq!(map(base()), None, "the look's ramps unless a map is given");
+    let options = crate::spec::Options { colormap: Some(reversed), ..crate::spec::Options::default() };
     assert_eq!(map(base().options(options)), Some(reversed), "every option is in Options too");
 }
 

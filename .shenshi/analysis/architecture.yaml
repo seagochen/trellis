@@ -35,7 +35,7 @@ components:
   label: trellis-colormap
   paths:
   - crates/trellis-colormap
-  summary: L0 基础（无任何依赖、不依赖 egui）：图表与无界面程序共用的色图（grayscale、viridis、inferno、turbo、jet、ironbow、hot 的 256 色表，按 matplotlib 方式取样、反转、色条）、Shading（范围下/上/无效值的颜色，按数值写 RGBA 像素）与数值落在显示范围上的位置（place、position、share_of，图表的屏幕位置也用 share_of）。
+  summary: L0 基础（无任何依赖、不依赖 egui）：图表与无界面程序共用的色图（grayscale、viridis、inferno、turbo、jet、ironbow、hot 的 256 色表，按 matplotlib 方式取样、反转、色条）、Shading（范围下/上/无效值的颜色，按数值写 RGBA 像素）、显示范围（Range 的自动、百分位与手动范围，ValueHistogram 的定箱直方图）与数值落在显示范围上的位置（place、position、share_of，图表的屏幕位置也用 share_of）。
 - id: chart
   label: trellis-chart
   paths:
@@ -105,7 +105,7 @@ relations:
   label: Windows 标题栏；Look::with_system 合并系统外观设置（SystemLook）
 - from: chart
   to: colormap
-  label: 热力图与 RangePicker 的色图、Shading；scale 与坐标映射用 place、position、share_of
+  label: 热力图与 RangePicker 的色图、Shading，RangePicker 的 ValueHistogram；坐标映射用 place、position、share_of
 - from: chart
   to: egui
   label: look 的图表配色（ChartColours）、点形、线型与 CHART_* 尺寸；data::table 表格视图、按钮、callout 与 trellis-chart-* 词

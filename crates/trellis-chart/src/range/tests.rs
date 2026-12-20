@@ -13,7 +13,7 @@ use trellis_egui::look::{Look, Theme};
 use trellis_egui::testing;
 
 use super::RangePicker;
-use crate::scale::ValueHistogram;
+use trellis_colormap::ValueHistogram;
 
 /// What the harness keeps: the range, what the picker said last, and whether it is enabled.
 struct Picked {
@@ -109,7 +109,7 @@ fn close(found: (f64, f64), wanted: (f64, f64), within: f64) -> bool {
 /// edges are the accent, the look's width, with tabs of the look's size.
 #[test]
 fn every_theme_draws_the_histogram_edges_and_bar() {
-    let histogram = ValueHistogram::of(&values());
+    let histogram = ValueHistogram::new(&values());
     for theme in Theme::ALL {
         let Theme { look, dark } = theme;
         let harness = harness(&histogram, look, dark, true);
@@ -141,7 +141,7 @@ fn every_theme_draws_the_histogram_edges_and_bar() {
 /// Dragging the low edge moves the low end only, committed when let go.
 #[test]
 fn dragging_an_edge_moves_that_end() {
-    let histogram = ValueHistogram::of(&values());
+    let histogram = ValueHistogram::new(&values());
     let mut harness = harness(&histogram, Look::STANDARD, false, true);
     let (from, to) = (at(&harness, 200.0), at(&harness, 300.0));
     drag(&mut harness, from, to);
@@ -154,7 +154,7 @@ fn dragging_an_edge_moves_that_end() {
 /// Dragging the band moves both ends with the width kept; pushed past the end, it stops there.
 #[test]
 fn dragging_the_band_moves_both_and_stays_inside() {
-    let histogram = ValueHistogram::of(&values());
+    let histogram = ValueHistogram::new(&values());
     let mut harness = harness(&histogram, Look::GLASS, true, true);
     let (from, to) = (at(&harness, 400.0), at(&harness, 500.0));
     drag(&mut harness, from, to);
@@ -172,7 +172,7 @@ fn dragging_the_band_moves_both_and_stays_inside() {
 /// A double click resets the range to the one given.
 #[test]
 fn a_double_click_resets() {
-    let histogram = ValueHistogram::of(&values());
+    let histogram = ValueHistogram::new(&values());
     let mut harness = harness(&histogram, Look::HIGH_CONTRAST, false, true);
     let pos = at(&harness, 400.0);
     for pressed in [true, false, true, false] {
@@ -188,7 +188,7 @@ fn a_double_click_resets() {
 /// Ctrl takes larger steps, Home resets; Tab is not kept.
 #[test]
 fn keys_move_widen_and_reset() {
-    let histogram = ValueHistogram::of(&values());
+    let histogram = ValueHistogram::new(&values());
     let mut harness = harness(&histogram, Look::STANDARD, true, true);
     harness.get_by_label("Display range").focus();
     harness.run_steps(1);
@@ -211,7 +211,7 @@ fn keys_move_widen_and_reset() {
 /// Hovering the band lights it (the accent's soft fill) and both edges.
 #[test]
 fn hovering_lights_the_part_a_drag_takes() {
-    let histogram = ValueHistogram::of(&values());
+    let histogram = ValueHistogram::new(&values());
     let mut harness = harness(&histogram, Look::STANDARD, false, true);
     let palette = Look::STANDARD.palette(false);
     let pos = at(&harness, 400.0);
@@ -234,7 +234,7 @@ fn hovering_lights_the_part_a_drag_takes() {
 /// Disabled, a drag changes nothing.
 #[test]
 fn disabled_it_does_not_move() {
-    let histogram = ValueHistogram::of(&values());
+    let histogram = ValueHistogram::new(&values());
     let mut harness = harness(&histogram, Look::STANDARD, false, false);
     let (from, to) = (at(&harness, 400.0), at(&harness, 500.0));
     drag(&mut harness, from, to);
@@ -248,12 +248,12 @@ fn disabled_it_does_not_move() {
 #[test]
 fn the_bar_past_the_edges_takes_the_under_and_over_colours() {
     use trellis_colormap::{Colormap, Shading};
-    let histogram = ValueHistogram::of(&values());
+    let histogram = ValueHistogram::new(&values());
     let (under, over) = ([0, 0, 255, 255], [255, 0, 0, 255]);
     let fills = |shading: Shading| {
         let mut harness = Harness::builder().with_size(Vec2::new(420.0, 160.0)).build_ui_state(
             |ui, range: &mut (f64, f64)| {
-                let _ = RangePicker::new(&histogram).shading(&shading).show(ui, "range", range);
+                let _ = RangePicker::new(&histogram).shading(shading).show(ui, "range", range);
             },
             (200.0, 600.0),
         );
@@ -282,7 +282,7 @@ fn the_bar_past_the_edges_takes_the_under_and_over_colours() {
 /// With no value it says so and changes nothing.
 #[test]
 fn no_values_are_said() {
-    let histogram = ValueHistogram::of(&[f64::NAN]);
+    let histogram = ValueHistogram::new(&[f64::NAN]);
     let harness = harness(&histogram, Look::STANDARD, false, true);
     assert_eq!(harness.state().range, (200.0, 600.0));
     let found = testing::shapes(&harness.output().shapes).iter().any(|shape| match shape {
@@ -295,7 +295,7 @@ fn no_values_are_said() {
 /// One value still has an axis around it and a range that can be moved.
 #[test]
 fn one_value_still_has_a_range() {
-    let histogram = ValueHistogram::of(&[7.0, 7.0, 7.0]);
+    let histogram = ValueHistogram::new(&[7.0, 7.0, 7.0]);
     let mut harness = harness(&histogram, Look::STANDARD, false, true);
     harness.state_mut().range = (7.0, 7.0);
     harness.get_by_label("Display range").focus();
@@ -309,7 +309,7 @@ fn one_value_still_has_a_range() {
 /// to use it.
 #[test]
 fn it_is_a_named_slider() {
-    let histogram = ValueHistogram::of(&values());
+    let histogram = ValueHistogram::new(&values());
     let harness = harness(&histogram, Look::STANDARD, false, true);
     let node = harness.get_by_label("Display range");
     assert_eq!(node.accesskit_node().role(), Role::Slider);
@@ -322,7 +322,7 @@ fn it_is_a_named_slider() {
 /// contrast).
 #[test]
 fn a_focused_picker_has_one_ring_in_every_theme() {
-    let histogram = ValueHistogram::of(&values());
+    let histogram = ValueHistogram::new(&values());
     for theme in Theme::ALL {
         let mut harness = harness(&histogram, theme.look, theme.dark, true);
         harness.get_by_label("Display range").focus();
@@ -358,7 +358,7 @@ fn between_buttons(histogram: &ValueHistogram, start: (f64, f64)) -> Harness<'_,
 /// neither the focus nor the range.
 #[test]
 fn the_arrows_stay_with_the_picker() {
-    let histogram = ValueHistogram::of(&values());
+    let histogram = ValueHistogram::new(&values());
     let mut harness = between_buttons(&histogram, (200.0, 600.0));
     for key in [egui::Key::ArrowDown, egui::Key::ArrowUp, egui::Key::ArrowDown] {
         press(&mut harness, key, Modifiers::NONE);
@@ -387,7 +387,7 @@ fn a_span_past_the_largest_f64_keeps_a_finite_range() {
         (egui::Key::ArrowLeft, Modifiers::SHIFT | Modifiers::COMMAND),
     ];
     for values in huge {
-        let histogram = ValueHistogram::of(&values);
+        let histogram = ValueHistogram::new(&values);
         let (least, most) = (histogram.min, histogram.max);
         for start in [(least, most), (0.0, 1.0), (f64::NAN, f64::INFINITY)] {
             let mut harness = between_buttons(&histogram, start);
@@ -432,7 +432,7 @@ fn a_span_past_the_largest_f64_keeps_a_finite_range() {
 /// and that frame alone says it changed.
 #[test]
 fn a_range_not_finite_is_no_change_until_moved() {
-    let histogram = ValueHistogram::of(&values());
+    let histogram = ValueHistogram::new(&values());
     for given in [(f64::NAN, 851_541.0), (f64::NAN, f64::NAN), (f64::NEG_INFINITY, f64::INFINITY), (5.0, f64::NAN)] {
         let mut harness =
             Harness::builder().with_size(Vec2::new(420.0, 240.0)).with_step_dt(1.0 / 60.0).build_ui_state(

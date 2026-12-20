@@ -1,14 +1,14 @@
 //! Display ranges, for showing numeric images (depth maps, thermal frames, float rasters) and
-//! heatmaps through a colour map ([`trellis_colormap`]):
+//! heatmaps through a colour map:
 //!
 //! - [`Range`]: the values mapped onto the colour map's 0..=1, the valid values' least and
 //!   greatest ([`Range::Auto`]), two percentiles of them ([`Range::Percentile`]) or two given
 //!   numbers ([`Range::Manual`]), resolved over the values by [`Range::resolve`]; where a value
 //!   then falls on the resolved range (invalid, under, over, or a position 0..=1) is
-//!   [`trellis_colormap::place`];
+//!   [`place`](crate::place);
 //! - [`ValueHistogram`]: how many valid values fall in each of a fixed number of equal bins from
 //!   their least to their greatest, to see where the information is before setting a range
-//!   (the [`crate::RangePicker`] draws one).
+//!   (the chart crate's range picker draws one).
 //!
 //! The rules, the same everywhere they are used:
 //!
@@ -19,20 +19,14 @@
 //!   infinities of an empty fold;
 //! - an empty range (`low == high`, one value or none) puts every finite value at its low end
 //!   (0), and the histogram of one repeated value has a single bin.
-//!
-//! Everything here is a pure function of numbers, with no egui type in a signature; it lives in
-//! this crate, which depends on egui, so a program without a UI that resolves its ranges here
-//! takes egui in with it. The colours themselves (maps, under, over and invalid colours, where
-//! a value falls) are [`trellis_colormap`]'s, which has no dependency.
 
-use crate::stats::{extent, finite};
-use trellis_colormap::position;
+use crate::position;
 
 /// The percentiles a [`Range::Percentile`] takes when none are given: 2 and 98, so a few
 /// outliers do not stretch the range.
 pub const DEFAULT_PERCENTILE: (f64, f64) = (2.0, 98.0);
 
-/// The bins of a histogram made with [`ValueHistogram::of`].
+/// The bins of a histogram made with [`ValueHistogram::new`].
 pub const HISTOGRAM_BINS: usize = 128;
 
 /// The values mapped onto a colour map's 0..=1.
@@ -93,7 +87,7 @@ fn resolve_finite(range: &Range, finite: &[f64]) -> (f64, f64) {
 /// How many finite values fall in each of a number of equal bins from their least to their
 /// greatest (one bin when those are equal, none when there is no finite value): a picture's
 /// values at a glance, for setting its range. A chart's histogram, seaborn's binned statistic,
-/// is [`crate::stats::hist::Histogram`].
+/// is the chart crate's `stats::hist::Histogram`.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ValueHistogram {
     /// The least finite value (0 when there is none).
@@ -106,7 +100,7 @@ pub struct ValueHistogram {
 
 impl ValueHistogram {
     /// The histogram of `values` in [`HISTOGRAM_BINS`] bins.
-    pub fn of(values: &[f64]) -> ValueHistogram {
+    pub fn new(values: &[f64]) -> ValueHistogram {
         ValueHistogram::with_bins(values, HISTOGRAM_BINS)
     }
 
@@ -137,6 +131,18 @@ impl ValueHistogram {
     pub fn total(&self) -> u64 {
         self.counts.iter().sum()
     }
+}
+
+/// The finite values, in their order.
+fn finite(values: &[f64]) -> Vec<f64> {
+    values.iter().copied().filter(|value| value.is_finite()).collect()
+}
+
+/// The least and greatest of finite `values`; `None` when there are none.
+fn extent(finite: &[f64]) -> Option<(f64, f64)> {
+    let mut values = finite.iter().copied();
+    let first = values.next()?;
+    Some(values.fold((first, first), |(low, high), value| (low.min(value), high.max(value))))
 }
 
 #[cfg(test)]
@@ -176,7 +182,7 @@ mod tests {
         {
             assert_eq!(Range::Auto.resolve(nothing), (0.0, 0.0), "{nothing:?}");
             assert_eq!(Range::default_percentile().resolve(nothing), (0.0, 0.0), "{nothing:?}");
-            assert_eq!(ValueHistogram::of(nothing), ValueHistogram { min: 0.0, max: 0.0, counts: Vec::new() });
+            assert_eq!(ValueHistogram::new(nothing), ValueHistogram { min: 0.0, max: 0.0, counts: Vec::new() });
         }
     }
 
@@ -189,16 +195,16 @@ mod tests {
 
     #[test]
     fn the_histogram_counts_finite_values_between_their_ends() {
-        let histogram = ValueHistogram::of(&VALUES);
+        let histogram = ValueHistogram::new(&VALUES);
         assert_eq!((histogram.min, histogram.max, histogram.counts.len()), (0.0, 1000.0, HISTOGRAM_BINS));
         assert_eq!(histogram.total(), 3);
         assert_eq!(
             (histogram.counts[0], histogram.counts[HISTOGRAM_BINS / 2], histogram.counts[HISTOGRAM_BINS - 1]),
             (1, 1, 1)
         );
-        assert_eq!(ValueHistogram::of(&[7.0, 7.0]).counts, [2]);
-        assert!(ValueHistogram::of(&[]).is_empty());
-        let infinite = ValueHistogram::of(&[0.0, 1.0, f64::INFINITY, f64::NEG_INFINITY, f64::NAN]);
+        assert_eq!(ValueHistogram::new(&[7.0, 7.0]).counts, [2]);
+        assert!(ValueHistogram::new(&[]).is_empty());
+        let infinite = ValueHistogram::new(&[0.0, 1.0, f64::INFINITY, f64::NEG_INFINITY, f64::NAN]);
         assert_eq!((infinite.min, infinite.max, infinite.total()), (0.0, 1.0, 2));
         let four = ValueHistogram::with_bins(&[0.0, 0.24, 0.25, 0.5, 0.99, 1.0], 4);
         assert_eq!(four.counts, [2, 1, 1, 2]);

@@ -11,7 +11,7 @@ use crate::stats::StatError;
 use crate::stats::ecdf::EcdfStat;
 use crate::stats::estimate::ErrorBar;
 use crate::stats::hist::{Bins, HistStat};
-use trellis_colormap::{Colormap, Shading};
+use trellis_colormap::Shading;
 
 /// The kinds of chart.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -213,11 +213,9 @@ pub struct Options {
     pub centre: Option<f64>,
     /// A regression band's coverage, in percent (strictly between 0 and 100).
     pub level: f64,
-    /// The colour map a heatmap takes instead of the look's ramps; `None`: the look's.
-    pub colormap: Option<Colormap>,
-    /// Whether a heatmap's colour map runs from its high end to its low end (grayscale when no
-    /// map is chosen).
-    pub reverse_colormap: bool,
+    /// How a heatmap shades its cells instead of the look's ramps (a map, forwards or
+    /// reversed); `None`: the look's.
+    pub colormap: Option<Shading>,
     /// The span of x a following chart shows, the newest data's; `None`: not following (nor
     /// when the span is not finite and positive).
     pub follow_x: Option<f64>,
@@ -236,7 +234,6 @@ impl Default for Options {
             centre: None,
             level: 95.0,
             colormap: None,
-            reverse_colormap: false,
             follow_x: None,
         }
     }
@@ -256,21 +253,11 @@ impl Hash for Options {
             ErrorBar::Sd { scale } => (2u8, scale.to_bits()).hash(state),
         }
         (self.bw_adjust.to_bits(), self.centre.map(f64::to_bits), self.level.to_bits()).hash(state);
-        (self.colormap, self.reverse_colormap, self.follow_x.map(f64::to_bits)).hash(state);
+        (self.colormap, self.follow_x.map(f64::to_bits)).hash(state);
     }
 }
 
 impl Options {
-    /// How a heatmap shades its cells: the chosen map, reversed or not (grayscale reversed when
-    /// only reversed); `None`: the look's ramps.
-    pub(crate) fn shading(&self) -> Option<Shading> {
-        match (self.colormap, self.reverse_colormap) {
-            (Some(colormap), reverse) => Some(Shading::new(colormap).reversed(reverse)),
-            (None, true) => Some(Shading::default().reversed(true)),
-            (None, false) => None,
-        }
-    }
-
     /// The span of x a following chart shows, when it follows.
     pub(crate) fn follow_span(&self) -> Option<f64> {
         self.follow_x.filter(|span| span.is_finite() && *span > 0.0)
@@ -507,20 +494,14 @@ impl<'a> Chart<'a> {
     }
 
     /// Colour a heatmap's cells and colour bar with `colormap` instead of the look's sequential
-    /// (or, with [`centre`](Chart::centre), diverging) ramp. The look's ramps follow the theme
-    /// and suit ordered data; take a map for numeric images or to match another view of the
-    /// same values (see [`trellis_colormap`] on which map suits what: rainbows such as turbo
-    /// and jet are not for ordinary charts). Other kinds ignore it.
-    pub fn colormap(mut self, colormap: Colormap) -> Chart<'a> {
-        self.spec.options.colormap = Some(colormap);
-        self
-    }
-
-    /// Run the heatmap's colour map ([`colormap`](Chart::colormap), grayscale when none was
-    /// chosen) from its high end to its low end; `false` leaves the look's ramp when no map
-    /// was chosen.
-    pub fn reverse_colormap(mut self, reverse_colormap: bool) -> Chart<'a> {
-        self.spec.options.reverse_colormap = reverse_colormap;
+    /// (or, with [`centre`](Chart::centre), diverging) ramp: a
+    /// [`Colormap`](trellis_colormap::Colormap) forwards, or a [`Shading`] such as
+    /// `Shading::new(map).reversed(true)` to run it from its high end to its low end. The look's ramps follow the theme and suit ordered data; take a map for
+    /// numeric images or to match another view of the same values (see [`trellis_colormap`]
+    /// on which map suits what: rainbows such as turbo and jet are not for ordinary charts).
+    /// Other kinds ignore it.
+    pub fn colormap(mut self, colormap: impl Into<Shading>) -> Chart<'a> {
+        self.spec.options.colormap = Some(colormap.into());
         self
     }
 

@@ -33,12 +33,11 @@
 //!
 //! ```no_run
 //! # fn draw(ui: &mut egui::Ui, values: &[f64], range: &mut (f64, f64)) {
-//! use trellis_chart::scale::{ValueHistogram, Range};
 //! use trellis_chart::RangePicker;
-//! use trellis_colormap::Colormap;
-//! let histogram = ValueHistogram::of(values);
+//! use trellis_colormap::{Colormap, Range, ValueHistogram};
+//! let histogram = ValueHistogram::new(values);
 //! let reset = Range::default_percentile().resolve(values);
-//! let picked = RangePicker::new(&histogram).colormap(Colormap::Viridis).reset_to(reset).show(ui, "depth", range);
+//! let picked = RangePicker::new(&histogram).shading(Colormap::Viridis).reset_to(reset).show(ui, "depth", range);
 //! if picked.committed {
 //!     // Shade the picture again over `range`.
 //! }
@@ -58,11 +57,10 @@ use trellis_egui::look::{self, LABEL_SIZE, Palette, RADIUS_SMALL, SPACE_XS};
 
 use self::drag::{Grab, Held, axis_of, dragged, finite_within, grab_at, widened};
 use crate::paint::gradient;
-use crate::scale::ValueHistogram;
 use crate::stats::{part_of, value_at};
 use crate::view::Scale;
 use crate::words::{number, word, word_with};
-use trellis_colormap::{Colormap, Shading};
+use trellis_colormap::{Shading, ValueHistogram};
 
 /// A key's step, of the axis' span; with Ctrl (Cmd) the larger one.
 const KEY_STEP: f64 = 0.01;
@@ -102,28 +100,17 @@ impl<'a> RangePicker<'a> {
         RangePicker { histogram, shading: Shading::default(), reset: None, label: None }
     }
 
-    /// The colour map its bar shows.
-    pub fn colormap(mut self, colormap: Colormap) -> RangePicker<'a> {
-        self.shading.colormap = colormap;
-        self
-    }
-
-    /// The bar's map run from its high end to its low end.
-    pub fn reverse_colormap(mut self, reverse_colormap: bool) -> RangePicker<'a> {
-        self.shading.reverse = reverse_colormap;
-        self
-    }
-
     /// The picture's `shading`: its map and direction along the bar, and its under and over
     /// colours past the bar's ends, as the picture shows the values there (its invalid colour
-    /// has no place on the bar).
-    pub fn shading(mut self, shading: &Shading) -> RangePicker<'a> {
-        self.shading = *shading;
+    /// has no place on the bar). A [`Colormap`](trellis_colormap::Colormap) alone is that map
+    /// forwards; a reversed one is `Shading::new(map).reversed(true)`.
+    pub fn shading(mut self, shading: impl Into<Shading>) -> RangePicker<'a> {
+        self.shading = shading.into();
         self
     }
 
     /// The range a double click or Home sets (by default the histogram's whole span), such as
-    /// [`Range::default_percentile`](crate::scale::Range::default_percentile) resolved over the
+    /// [`Range::default_percentile`](trellis_colormap::Range::default_percentile) resolved over the
     /// values, which outliers do not stretch.
     pub fn reset_to(mut self, range: (f64, f64)) -> RangePicker<'a> {
         self.reset = Some(range);

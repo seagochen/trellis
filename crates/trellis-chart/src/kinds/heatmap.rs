@@ -30,7 +30,7 @@ pub(crate) fn build(frame: &Frame, spec: &Spec) -> Result<Scene, ChartError> {
         .enumerate()
         .flat_map(|(y, row)| row.iter().enumerate().filter_map(move |(x, cell)| Some((x, y, mean(cell)?, cell.len()))))
         .collect();
-    let scale = colour_scale(&means, spec.options.centre, spec.options.shading()).ok_or(ChartError::NoData)?;
+    let scale = colour_scale(&means, spec.options.centre, spec.options.colormap).ok_or(ChartError::NoData)?;
     let value_title = spec.column(Mapping::Value).unwrap_or_default().to_owned();
     let mut scene = empty(spec, &Levels::single(0), Key::Swatch);
     scene.table.titles =

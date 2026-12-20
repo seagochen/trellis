@@ -2,9 +2,8 @@
 //! through a chosen map over a range set with the range picker, and a heatmap in viridis.
 
 use egui::{TextureOptions, Ui, Vec2};
-use trellis::chart::scale::{Range, ValueHistogram};
 use trellis::chart::{self, RangePicker};
-use trellis::colormap::{Colormap, Shading};
+use trellis::colormap::{Colormap, Range, Shading, ValueHistogram};
 use trellis::egui::controls;
 use trellis::egui::look::chart::{CHART_COLOUR_BAR, data_colour};
 use trellis::egui::look::{Palette, SPACE_L, SPACE_S, SPACE_XS};
@@ -41,7 +40,7 @@ impl Numeric {
         let values = depth(random);
         let reset = Range::default_percentile().resolve(&values);
         Self {
-            histogram: ValueHistogram::of(&values),
+            histogram: ValueHistogram::new(&values),
             values,
             range: reset,
             reset,
@@ -52,9 +51,14 @@ impl Numeric {
         }
     }
 
+    /// How the picture and the picker's bar are shaded: the map chosen, reversed or not.
+    fn shading(&self) -> Shading {
+        Shading::new(self.colormap).reversed(self.reverse)
+    }
+
     /// The picture, shaded again when the map or the range changed.
     fn picture(&mut self, ui: &Ui) -> Option<egui::TextureId> {
-        let shading = Shading::new(self.colormap).reversed(self.reverse);
+        let shading = self.shading();
         if self.shaded != Some((shading, self.range)) {
             let mut rgba = Vec::with_capacity(self.values.len() * 4);
             shading.shade_into(&self.values, self.range, &mut rgba);
@@ -146,8 +150,7 @@ fn picker(ui: &mut Ui, numeric: &mut Numeric) {
     });
     ui.add_space(SPACE_S);
     RangePicker::new(&numeric.histogram)
-        .colormap(numeric.colormap)
-        .reverse_colormap(numeric.reverse)
+        .shading(numeric.shading())
         .reset_to(numeric.reset)
         .label("Depth range")
         .show(ui, "gallery-depth-range", &mut numeric.range);

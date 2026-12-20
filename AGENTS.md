@@ -14,7 +14,7 @@
   - Programs that build their own pixel editing (masks, brushes) also build on canvas and texture. The module docs of canvas and texture are the guide for such programs.
 - **markdown** builds on egui.
 - **colormap** has no dependencies at all.
-  - It holds the colour-map tables that charts and programs without a UI share (turbo, viridis, inferno, jet, hot). It also places a value within a range (place, position, share_of).
+  - It holds the colour-map tables that charts and programs without a UI share (turbo, viridis, inferno, jet, hot). It also holds the display ranges (Range, ValueHistogram) and places a value within a range (place, position, share_of).
   - Its functions are pure functions of numbers, and it must not bring in egui.
   - The sources and licences of the colour-map data are written in the crate docs.
   - The full licence texts and the notes on changes are in THIRD_PARTY_NOTICES.md. There are two identical copies, one in the repository root and one in the crate directory, and a test checks that they match. The third-party data section of the README is kept in sync.

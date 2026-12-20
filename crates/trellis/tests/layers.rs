@@ -101,7 +101,8 @@ fn allowed(name: &str) -> Option<&'static [&'static str]> {
         }
         "trellis-markdown" => &["egui", "pulldown-cmark", "trellis-egui"],
         "trellis-files" => &["egui", "rfd"],
-        // Pure functions of numbers: no dependency at all, so a program without egui can use it.
+        // Pure functions of numbers (colour maps and display ranges): no dependency at all, so a
+        // program without egui can use it.
         "trellis-colormap" => &[],
         // Statistics, ticks and drawing of its own: no numeric or plotting crates.
         "trellis-chart" => &["egui", "trellis-colormap", "trellis-egui"],
@@ -334,4 +335,57 @@ fn library_crates_re_export_from_other_crates_only_what_is_listed() {
             }
         }
     }
+}
+
+/// The display ranges, pure functions of numbers, a crate with egui must not declare: they are
+/// trellis-colormap's, so a program without a user interface needs no egui to range a picture.
+const DISPLAY_RANGES: &[&str] = &["pub mod scale", "pub enum Range", "pub struct ValueHistogram"];
+
+/// Each of [`DISPLAY_RANGES`] declared in `sources`, `(path, text)`, as `path: declaration`.
+fn display_ranges_declared(sources: &[(String, String)]) -> Vec<String> {
+    let mut found = Vec::new();
+    for (path, text) in sources {
+        for line in text.lines().map(str::trim) {
+            let declared = DISPLAY_RANGES.iter().find(|item| {
+                line.strip_prefix(**item).is_some_and(|rest| rest.starts_with([' ', ';', '{', '<']) || rest.is_empty())
+            });
+            if let Some(item) = declared {
+                found.push(format!("{path}: {item}"));
+            }
+        }
+    }
+    found
+}
+
+/// `(path, text)` of each Rust file of a crate folder under `crates/`, or why one could not be
+/// read.
+fn crate_sources(folder: &str) -> std::io::Result<Vec<(String, String)>> {
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join(folder).join("src");
+    rust_files(&src)?
+        .into_iter()
+        .map(|file| {
+            let text = fs::read_to_string(&file)?;
+            Ok((file.strip_prefix(&src).unwrap_or(&file).to_string_lossy().replace('\\', "/"), text))
+        })
+        .collect()
+}
+
+#[test]
+fn display_ranges_are_the_colormap_crate_s() {
+    assert_eq!(
+        display_ranges_declared(&crate_sources("trellis-chart").expect("chart's sources are readable")),
+        Vec::<String>::new()
+    );
+    let colormap =
+        display_ranges_declared(&crate_sources("trellis-colormap").expect("colormap's sources are readable"));
+    assert_eq!(colormap.len(), 2, "colormap declares Range and ValueHistogram: {colormap:?}");
+}
+
+#[test]
+fn the_display_range_check_finds_one_in_chart() {
+    let file = |text: &str| vec![("lib.rs".to_string(), text.to_string())];
+    assert_eq!(display_ranges_declared(&file("pub mod scale;\n")), ["lib.rs: pub mod scale"]);
+    assert_eq!(display_ranges_declared(&file("    pub enum Range {\n")), ["lib.rs: pub enum Range"]);
+    assert_eq!(display_ranges_declared(&file("pub struct ValueHistogram {\n")), ["lib.rs: pub struct ValueHistogram"]);
+    assert!(display_ranges_declared(&file("pub enum RangeKind {\nmod scale;\npub struct Scale;\n")).is_empty());
 }
