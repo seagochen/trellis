@@ -304,7 +304,8 @@ fn the_workbench_places_its_parts_at_the_look_s_sizes() {
         assert!(panel.top() > editor.bottom(), "the editing area leaves the panel's edge to drag");
         assert!(editor.left() >= parts[&Part::Side].right() && editor.right() <= parts[&Part::Auxiliary].left());
         assert!(panel.height() <= PANEL_HEIGHT && panel.height() > PANEL_HEIGHT - 20.0, "{panel:?}");
-        assert_eq!(bench.id(Part::Side), egui::Id::new("bench-side"));
+        assert_eq!(bench.id(Part::Side), egui::Id::new("bench").with(Part::Side));
+        assert_ne!(bench.id(Part::Side), bench.id(Part::Auxiliary));
 
         let alone = workbench_frame(&ctx, size, &Workbench::new("alone"));
         assert_eq!(alone.keys().copied().collect::<Vec<_>>(), [Part::Editor]);

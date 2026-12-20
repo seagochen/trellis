@@ -68,7 +68,7 @@ pub enum PanelShape {
 /// The workbench's parts shown this frame and how; built each frame and [`Workbench::show`]n.
 #[derive(Clone, Debug)]
 pub struct Workbench {
-    id: String,
+    id: Id,
     status: Option<StatusTone>,
     activity: bool,
     side: Option<SideWidth>,
@@ -79,7 +79,7 @@ pub struct Workbench {
 impl Workbench {
     /// A workbench of the editing area alone; each part's panel is kept under an id made from
     /// `id` ([`Self::id`]).
-    pub fn new(id: impl Into<String>) -> Self {
+    pub fn new(id: impl Into<Id>) -> Self {
         Self { id: id.into(), status: None, activity: false, side: None, auxiliary: false, panel: None }
     }
 
@@ -115,24 +115,10 @@ impl Workbench {
         self
     }
 
-    /// The id `part`'s egui panel is kept under (the open panel's; the folded one adds
-    /// `-folded`, the maximized one `-maximized`): `{id}-status`, `{id}-activity`, `{id}-side`,
-    /// `{id}-auxiliary`, `{id}-panel`, `{id}-editor`.
+    /// The id `part`'s egui panel is kept under: the workbench's id `.with(part)` (the open
+    /// panel's; the folded one adds `.with("folded")`, the maximized one `.with("maximized")`).
     pub fn id(&self, part: Part) -> Id {
-        Id::new(self.name(part))
-    }
-
-    /// See [`Self::id`].
-    fn name(&self, part: Part) -> String {
-        let suffix = match part {
-            Part::Status => "status",
-            Part::Activity => "activity",
-            Part::Side => "side",
-            Part::Auxiliary => "auxiliary",
-            Part::Panel => "panel",
-            Part::Editor => "editor",
-        };
-        format!("{}-{suffix}", self.id)
+        self.id.with(part)
     }
 
     /// Draw the parts shown in what `ui` has left, in this order: the status bar, the activity
@@ -244,18 +230,18 @@ impl Workbench {
     )]
     fn panel_ui(&self, ui: &mut Ui, shape: PanelShape, palette: &Palette, part: &mut impl FnMut(&mut Ui, Part)) {
         let frame = Frame::new().fill(palette.surface).inner_margin(PANEL_MARGIN);
-        let name = self.name(Part::Panel);
+        let id = self.id(Part::Panel);
         let tallest = ui.available_height() - TAB_HEIGHT;
         match shape {
             PanelShape::Folded => {
-                egui::Panel::bottom(Id::new(format!("{name}-folded")))
+                egui::Panel::bottom(id.with("folded"))
                     .resizable(false)
                     .exact_size(TAB_HEIGHT)
                     .frame(frame)
                     .show(ui, |ui| part(ui, Part::Panel));
             }
             PanelShape::Maximized => {
-                egui::Panel::bottom(Id::new(format!("{name}-maximized")))
+                egui::Panel::bottom(id.with("maximized"))
                     .resizable(false)
                     .exact_size(tallest.max(TAB_HEIGHT))
                     .frame(frame)
@@ -264,14 +250,11 @@ impl Workbench {
             PanelShape::Open => {
                 // Never below the default: a size clamped in a window's first frames would be kept.
                 let most = tallest.max(PANEL_HEIGHT);
-                Splitter::new(Id::new(name), Side::Bottom, PANEL_HEIGHT, PANEL_MIN_HEIGHT..=most).frame(frame).show(
-                    ui,
-                    |ui| {
-                        // Filled, it keeps the height it was dragged to.
-                        ui.set_min_height(ui.available_height());
-                        part(ui, Part::Panel);
-                    },
-                );
+                Splitter::new(id, Side::Bottom, PANEL_HEIGHT, PANEL_MIN_HEIGHT..=most).frame(frame).show(ui, |ui| {
+                    // Filled, it keeps the height it was dragged to.
+                    ui.set_min_height(ui.available_height());
+                    part(ui, Part::Panel);
+                });
             }
         }
     }

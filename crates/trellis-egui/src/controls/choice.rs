@@ -54,12 +54,12 @@ pub fn toggle(ui: &mut Ui, value: &mut bool, label: &str) -> Response {
 /// chevron, opening the list of them; whether the choice changed.
 pub fn choice_menu(
     ui: &mut Ui,
-    id: impl std::hash::Hash + std::fmt::Debug,
+    id_salt: impl egui::AsIdSalt,
     selected: &mut String,
     placeholder: &str,
     choices: &[(String, String)],
 ) -> bool {
-    ui.push_id(id, |ui| {
+    ui.push_id(id_salt, |ui| {
         let label = choices.iter().find(|(value, _)| value == selected).map_or(placeholder, |(_, name)| name.as_str());
         let button = ui.add_enabled_ui(!choices.is_empty(), |ui| chevron_button(ui, label)).inner;
         selection_popup(ui, &button, selected, choices)
@@ -90,12 +90,12 @@ fn chevron_button(ui: &mut Ui, label: &str) -> Response {
 /// metadata under a message composer; whether the choice changed.
 pub fn text_choice_menu(
     ui: &mut Ui,
-    id: impl std::hash::Hash + std::fmt::Debug,
+    id_salt: impl egui::AsIdSalt,
     selected: &mut String,
     label: &str,
     choices: &[(String, String)],
 ) -> bool {
-    ui.push_id(id, |ui| {
+    ui.push_id(id_salt, |ui| {
         let current = choices.iter().find(|(value, _)| value == selected).map_or(label, |(_, name)| name.as_str());
         let response = text_menu_button(ui, current, label, !choices.is_empty());
         selection_popup(ui, &response, selected, choices)
@@ -164,7 +164,7 @@ pub struct Suggestion<'a> {
 /// and kept in view, `detail` (the selected one's) under it. The entry clicked.
 pub fn suggestions(
     ui: &mut Ui,
-    id: egui::Id,
+    id: impl Into<egui::Id>,
     anchor: Rect,
     items: Vec<Suggestion<'_>>,
     selected: usize,
@@ -177,7 +177,7 @@ pub fn suggestions(
         anchor.left().min(ui.max_rect().right() - width),
         anchor.bottom().min(ui.max_rect().bottom() - room),
     );
-    egui::Area::new(id).order(egui::Order::Foreground).fixed_pos(position).show(ui.ctx(), |ui| {
+    egui::Area::new(id.into()).order(egui::Order::Foreground).fixed_pos(position).show(ui.ctx(), |ui| {
         egui::Frame::popup(ui.style()).show(ui, |ui| {
             ui.set_width(width);
             let tint = Ink::Muted;

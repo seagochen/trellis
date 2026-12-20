@@ -20,8 +20,8 @@ pub fn frame(ctx: &Context) -> egui::Frame {
 }
 
 /// A modal with the same frame as the host's windows.
-pub fn modal(ctx: &Context, id: Id) -> Modal {
-    Modal::new(id).frame(frame(ctx))
+pub fn modal(ctx: &Context, id: impl Into<Id>) -> Modal {
+    Modal::new(id.into()).frame(frame(ctx))
 }
 
 /// The title row: `title`, wrapped when too long rather than losing its end (a host key's
@@ -227,9 +227,9 @@ impl DialogUi<'_> {
 
 impl Dialog {
     /// A medium form titled `title`, closed by Esc and its close button.
-    pub fn new(id: Id, title: impl Into<RichText>) -> Self {
+    pub fn new(id: impl Into<Id>, title: impl Into<RichText>) -> Self {
         Self {
-            id,
+            id: id.into(),
             title: Some(title.into()),
             width: DialogWidth::Medium,
             kind: DialogKind::Form,
@@ -240,8 +240,15 @@ impl Dialog {
 
     /// A wide form without a title row, which keeps its own header and keyboard rules (a
     /// wizard).
-    pub fn custom(id: Id) -> Self {
-        Self { id, title: None, width: DialogWidth::Wide, kind: DialogKind::Form, keyboard: false, frame: None }
+    pub fn custom(id: impl Into<Id>) -> Self {
+        Self {
+            id: id.into(),
+            title: None,
+            width: DialogWidth::Wide,
+            kind: DialogKind::Form,
+            keyboard: false,
+            frame: None,
+        }
     }
 
     /// With `width`.

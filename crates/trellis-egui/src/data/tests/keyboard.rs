@@ -27,8 +27,8 @@ fn two_tables(
     frame_ctx(ctx, events, |ui| {
         ui.columns(2, |columns| {
             origins = (columns[0].max_rect().min, columns[1].max_rect().min);
-            table_ui(&mut columns[0], "left", models.0, states.0, None);
-            table_ui(&mut columns[1], "right", models.1, states.1, None);
+            table(&mut columns[0], "left", models.0, states.0, None);
+            table(&mut columns[1], "right", models.1, states.1, None);
         });
     });
     origins
@@ -68,7 +68,7 @@ fn a_table_behind_a_modal_answers_no_key() {
     assert_eq!(state.selected, Some((1, 0)), "holding focus, it follows the arrows");
     let behind = |events: Vec<Event>, state: &mut TableState| {
         frame_ctx(&ctx, events, |ui| {
-            table_ui(ui, "table", &model, state, None);
+            table(ui, "table", &model, state, None);
             Dialog::new(Id::new("over"), "Over").show(ui.ctx(), |dialog| dialog.body(|ui| ui.label("x")));
         });
     };
@@ -93,7 +93,7 @@ fn escape_in_an_edit_inside_a_dialog_drops_the_edit_and_keeps_the_dialog() {
                 dialog.body(|ui| {
                     ui.set_min_size(egui::vec2(400.0, 200.0));
                     *origin = ui.max_rect().min;
-                    table_ui(ui, "table", &model, state, None)
+                    table(ui, "table", &model, state, None)
                 })
             });
             cancelled = shown.cancelled;

@@ -90,11 +90,18 @@ pub fn narrow<R>(ui: &mut Ui, width: f32, contents: impl FnOnce(&mut Ui) -> R) -
 /// A card that folds away under its title, closed at first (a preferences group, a run's
 /// parameters): the folding mark ([`crate::icons::paint_fold_before`]) then the title, and
 /// `summary` in muted text beside it saying what is folded away; the whole title row folds and
-/// unfolds it. `id` keeps whether it is open.
-pub fn collapsible_card(ui: &mut Ui, id: &str, title: &str, summary: &str, content: impl FnOnce(&mut Ui)) {
+/// unfolds it. `id_salt`, salted with `ui`'s id, keeps whether it is open: cards with the same
+/// salt under different parents fold apart.
+pub fn collapsible_card(
+    ui: &mut Ui,
+    id_salt: impl egui::AsIdSalt,
+    title: &str,
+    summary: &str,
+    content: impl FnOnce(&mut Ui),
+) {
     let palette = Palette::of(ui);
-    let mut state =
-        egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), egui::Id::new(id), false);
+    let id = ui.make_persistent_id(id_salt);
+    let mut state = egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, false);
     card(ui, |ui| {
         let (rect, header) = ui.allocate_exact_size(egui::vec2(ui.available_width(), NAV_ROW_HEIGHT), Sense::click());
         let open = state.is_open();

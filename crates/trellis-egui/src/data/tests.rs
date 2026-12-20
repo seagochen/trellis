@@ -170,8 +170,8 @@ fn two_tables_in_one_ui_have_ids_of_their_own() {
         let mut said = Vec::new();
         for _ in 0..3 {
             let output = frame_ctx(&ctx, Vec::new(), |ui| {
-                table_ui(ui, salts[0], &first, &mut first_state, None);
-                table_ui(ui, salts[1], &second, &mut second_state, None);
+                table(ui, salts[0], &first, &mut first_state, None);
+                table(ui, salts[1], &second, &mut second_state, None);
             });
             said = texts(&output.shapes).into_iter().filter(|text| text.contains("ID")).collect();
         }
@@ -201,7 +201,7 @@ fn table_frame(
     events: Vec<Event>,
 ) -> (Vec<TableAction>, egui::FullOutput) {
     let mut actions = Vec::new();
-    let output = frame_ctx(ctx, events, |ui| actions = table_ui(ui, "table", model, state, None));
+    let output = frame_ctx(ctx, events, |ui| actions = table(ui, "table", model, state, None));
     (actions, output)
 }
 

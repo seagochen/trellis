@@ -47,7 +47,12 @@ impl ConfirmSpec {
 /// Enter goes ahead when it can. `Some(true)` once confirmed, `Some(false)` once cancelled
 /// (Cancel, Esc or the close button), `None` while open. It is a [`DialogKind::Form`]: a click
 /// beside it keeps it open with whatever was typed.
-pub fn confirm(ctx: &Context, id: Id, spec: ConfirmSpec, body: impl FnOnce(&mut Ui) -> bool) -> Option<bool> {
+pub fn confirm(
+    ctx: &Context,
+    id: impl Into<Id>,
+    spec: ConfirmSpec,
+    body: impl FnOnce(&mut Ui) -> bool,
+) -> Option<bool> {
     let mut answer = None;
     let ConfirmSpec { title, confirm_label, variant, width } = spec;
     let dialog = Dialog::new(id, title).width(width).kind(DialogKind::Form).show(ctx, |dialog| {

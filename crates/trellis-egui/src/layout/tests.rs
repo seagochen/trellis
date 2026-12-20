@@ -413,6 +413,34 @@ fn foldable_and_choice_cards_answer_clicks() {
     }
 }
 
+/// Two foldable cards with the same salt under different parents keep their own state:
+/// opening the first leaves the second closed.
+#[test]
+fn foldable_cards_with_one_salt_under_two_parents_fold_apart() {
+    let ctx = themed(false);
+    let draw = |ui: &mut egui::Ui, shown: &mut [bool; 2], tops: &mut [Pos2; 2]| {
+        *shown = [false; 2];
+        for (at, parent) in ["first", "second"].into_iter().enumerate() {
+            ui.push_id(parent, |ui| {
+                tops[at] = ui.cursor().min;
+                collapsible_card(ui, "card", "Advanced", "", |ui| {
+                    shown[at] = true;
+                    ui.label("inside");
+                });
+            });
+        }
+    };
+    let (mut shown, mut tops) = ([false; 2], [Pos2::ZERO; 2]);
+    frame_ctx(&ctx, Vec::new(), |ui| draw(ui, &mut shown, &mut tops));
+    assert_eq!(shown, [false, false], "both closed at first");
+    let header = tops[0] + vec2(40.0, f32::from(crate::look::CARD_MARGIN.top) + crate::look::NAV_ROW_HEIGHT / 2.0);
+    for event in click(header) {
+        frame_ctx(&ctx, vec![event], |ui| draw(ui, &mut shown, &mut tops));
+    }
+    frame_ctx(&ctx, Vec::new(), |ui| draw(ui, &mut shown, &mut tops));
+    assert_eq!(shown, [true, false], "only the clicked card opens");
+}
+
 /// A copy block's button puts its text on the clipboard.
 #[test]
 fn a_copy_block_copies_its_text() {

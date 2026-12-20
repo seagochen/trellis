@@ -301,9 +301,9 @@ pub fn one_line(text: &str) -> String {
 /// the edit, Escape drops it); click a column's title to sort by it, again to sort the other
 /// way, a third time to stop. A key column's title shows `key_icon` (the program's). `id_salt`
 /// tells the table from others in the same `ui` (its scrolling, cells and edit).
-pub fn table_ui(
+pub fn table(
     ui: &mut Ui,
-    id_salt: impl std::hash::Hash + std::fmt::Debug,
+    id_salt: impl egui::AsIdSalt,
     model: &dyn TableModel,
     state: &mut TableState,
     key_icon: Option<ImageSource<'_>>,

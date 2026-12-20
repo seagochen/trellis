@@ -37,7 +37,6 @@ mod render;
 #[cfg(test)]
 mod tests;
 
-use std::hash::Hash;
 use std::sync::Arc;
 
 use egui::text::LayoutJob;
@@ -112,8 +111,8 @@ impl<'s> Markdown<'s> {
 
     /// Keys this document's scroll areas, tables and diagrams apart from another's in the same
     /// place (a transcript's messages).
-    pub fn id_salt(mut self, salt: impl Hash + std::fmt::Debug) -> Self {
-        self.salt = egui::Id::new(("trellis-markdown", salt));
+    pub fn id_salt(mut self, id_salt: impl egui::AsIdSalt) -> Self {
+        self.salt = egui::Id::new(("trellis-markdown", id_salt));
         self
     }
 

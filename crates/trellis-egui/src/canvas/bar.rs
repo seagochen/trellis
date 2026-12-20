@@ -154,7 +154,7 @@ pub fn view_bar(
 )]
 pub fn view_bar_panel(
     ui: &mut Ui,
-    id: &'static str,
+    id: impl Into<egui::Id>,
     canvas: &mut Canvas,
     bar: &ViewBar<'_>,
     leading: impl FnOnce(&mut Ui),

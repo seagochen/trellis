@@ -17,9 +17,9 @@ pub const RECENT_SHOWN: usize = 5;
 /// The page: a column at most [`WELCOME_MAX_WIDTH`] wide, centred, scrolled when taller than
 /// the page, starting `top_share` of the page's height down (at least [`SPACE_XL`], at most
 /// [`WELCOME_TOP_MAX`]); `contents` draws it.
-pub fn page(ui: &mut Ui, id: &str, top_share: f32, contents: impl FnOnce(&mut Ui)) {
+pub fn page(ui: &mut Ui, id_salt: impl egui::AsIdSalt, top_share: f32, contents: impl FnOnce(&mut Ui)) {
     let top = (ui.available_height() * top_share).clamp(SPACE_XL, WELCOME_TOP_MAX);
-    egui::ScrollArea::vertical().id_salt(id).auto_shrink([false, false]).show(ui, |ui| {
+    egui::ScrollArea::vertical().id_salt(id_salt).auto_shrink([false, false]).show(ui, |ui| {
         let width = ui.available_width().min(WELCOME_MAX_WIDTH);
         let side = ((ui.available_width() - width) / 2.0).max(SPACE_XL);
         ui.horizontal(|ui| {
