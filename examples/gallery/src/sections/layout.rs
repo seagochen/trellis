@@ -50,10 +50,11 @@ const PAGES: usize = 5;
 /// Draw the page.
 pub fn show(ui: &mut Ui, state: &mut State) {
     group(ui, "Page headings", |ui| {
-        layout::page_header(ui, "Street scenes", Some("12 480 images · 4 classes"));
-        layout::page_header_with(ui, "Runs", Some("page_header_with: actions at the right"), |ui| {
+        layout::page_header(ui, "Street scenes", Some("12 480 images · 4 classes"), |_| {});
+        layout::page_header(ui, "Runs", Some("page_header: actions at the right"), |ui| {
             controls::primary_button(ui, "New run");
         });
+        ui.add_space(tokens::SPACE_S);
     });
     group(ui, "Cards", |ui| cards(ui, state));
     group(ui, "Form", |ui| form(ui, state));

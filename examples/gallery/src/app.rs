@@ -163,7 +163,7 @@ impl Gallery {
                 let width = ui.available_width();
                 let text = format!("Trellis gallery · {}", self.section.name());
                 if shell::command_centre(ui, Icon::Search, &text, width).clicked() {
-                    self.quick = Some(QuickPick::with(""));
+                    self.quick = Some(QuickPick::with_text(""));
                 }
             }
             Slot::Trailing => {
@@ -240,7 +240,7 @@ impl Gallery {
     /// The page shown, under its heading.
     fn page(&mut self, ui: &mut Ui) {
         layout::inset(tokens::WINDOW_MARGIN).show(ui, |ui| {
-            layout::page_header(ui, self.section.name(), Some(self.section.about()));
+            layout::page_header(ui, self.section.name(), Some(self.section.about()), |_| {});
             ui.add_space(tokens::SPACE_L);
             self.pages.show(ui, self.section);
         });

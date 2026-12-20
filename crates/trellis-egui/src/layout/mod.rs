@@ -25,12 +25,12 @@ mod tests;
 
 pub use form::{form_indent, form_row};
 pub use grid::{card_grid, grid_columns};
-pub use heading::{card_title, page_header, page_header_with};
+pub use heading::{card_title, page_header};
 pub use kanban::{Column, Dropped, kanban, kanban_card, progress_track};
 pub use overlay::{
     OverlayBarAction, OverlayCorner, overlay_action_bar, overlay_badge, paint_overlay_bar, paint_overlay_caption,
 };
-pub use page::{Body, PageSpec, page, page_with};
+pub use page::{Body, Page};
 pub(crate) use popup::popup_scroll;
 pub use splitter::{Side, Splitter, drag_edge};
 pub use surface::{

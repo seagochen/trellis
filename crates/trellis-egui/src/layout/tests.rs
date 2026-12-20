@@ -36,17 +36,13 @@ fn draw(ctx: &Context, name: &str, fill: bool) -> Layout {
         layout.available = ui.available_rect_before_wrap();
         let id_salt = Id::new(name);
         layout.scroll = ui.id().with(egui::IdSalt::new(id_salt)).with(egui::IdSalt::new("page-body"));
-        let spec = PageSpec {
-            id_salt,
-            title: Some("Title"),
-            subtitle: Some("Subtitle"),
-            body: if fill { Body::Fill } else { Body::Scroll { max_width: Some(320.0) } },
-        };
-        page(
+        let page = Page::new(name).title("Title").subtitle("Subtitle");
+        let body = if fill { Body::Fill } else { Body::Scroll { max_width: Some(320.0) } };
+        page.body(body).show(
             ui,
-            spec,
-            |ui| layout.heading = ui.min_rect(),
-            |ui| {
+            &mut (),
+            |ui, ()| layout.heading = ui.min_rect(),
+            |ui, ()| {
                 layout.body = ui.available_rect_before_wrap();
                 layout.content_top = ui.cursor().top();
                 if fill {
@@ -98,15 +94,34 @@ fn a_heading_s_actions_sit_at_its_right() {
         let ctx = crate::testing::in_theme(theme);
         let mut action = Rect::NOTHING;
         frame_ctx(&ctx, Vec::new(), |ui| {
-            action = page_header_with(ui, "Overview", Some("What the project holds"), |ui| {
+            action = page_header(ui, "Overview", Some("What the project holds"), |ui| {
                 crate::controls::secondary_button(ui, "New").rect
             })
             .inner;
-            page_header(ui, "Plain", None);
+            page_header(ui, "Plain", None, |_| {});
             card_title(ui, "Card");
         });
         assert!(action.right() > crate::testing::screen().width() - 40.0, "{action:?}");
     }
+}
+
+/// A heading's row is as tall as the taller of its title and its actions: the title's own
+/// height without actions, a button's with one, the button at the row's top.
+#[test]
+fn a_heading_s_row_is_as_tall_as_its_tallest_part() {
+    let ctx = themed(false);
+    let (mut rows, mut button, mut gap) = ([0.0; 2], Rect::NOTHING, 0.0);
+    frame_ctx(&ctx, Vec::new(), |ui| {
+        gap = ui.spacing().item_spacing.y;
+        let top = ui.cursor().top();
+        page_header(ui, "Plain", None, |_| {});
+        let middle = ui.cursor().top();
+        button = page_header(ui, "Runs", None, |ui| crate::controls::secondary_button(ui, "New").rect).inner;
+        rows = [middle - top - gap, ui.cursor().top() - middle - gap];
+        assert_eq!(button.top(), middle, "the button at the row's top");
+    });
+    assert!(rows[0] > 0.0 && rows[0] < crate::look::CONTROL_HEIGHT, "{rows:?}");
+    assert_eq!(rows[1], button.height(), "{rows:?}");
 }
 
 #[test]
