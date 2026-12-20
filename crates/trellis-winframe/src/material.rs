@@ -19,6 +19,20 @@
 //! Then the look's glass grounds are drawn over the material (trellis-egui's `Look`, whose
 //! `with_system` falls back to solid when no material was got). Mica and vibrancy follow the
 //! window's active state as the system's own windows do.
+//!
+//! Mica's kind (light or dark) is the one it was given in, not the program's theme: when the
+//! theme turns light or dark, give the material again in the new kind. eframe's `Frame` is
+//! the window's handle in `App::ui`:
+//!
+//! ```text
+//! fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+//!     let dark = ui.ctx().theme() == egui::Theme::Dark;
+//!     if self.material && self.material_dark != dark {
+//!         self.material_dark = dark;
+//!         let _ = trellis_winframe::apply_system_backdrop(frame, dark);
+//!     }
+//! }
+//! ```
 
 use std::fmt;
 
