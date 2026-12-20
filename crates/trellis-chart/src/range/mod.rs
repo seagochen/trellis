@@ -37,7 +37,7 @@
 //! use trellis_colormap::{Colormap, Range, ValueHistogram};
 //! let histogram = ValueHistogram::new(values);
 //! let reset = Range::default_percentile().resolve(values);
-//! let picked = RangePicker::new(&histogram).shading(Colormap::Viridis).reset_to(reset).show(ui, "depth", range);
+//! let picked = RangePicker::new(&histogram).colormap(Colormap::Viridis).reset_to(reset).show(ui, "depth", range);
 //! if picked.committed {
 //!     // Shade the picture again over `range`.
 //! }
@@ -100,11 +100,11 @@ impl<'a> RangePicker<'a> {
         RangePicker { histogram, shading: Shading::default(), reset: None, label: None }
     }
 
-    /// The picture's `shading`: its map and direction along the bar, and its under and over
+    /// The picture's colour map, as a `shading`: its map and direction along the bar, and its under and over
     /// colours past the bar's ends, as the picture shows the values there (its invalid colour
     /// has no place on the bar). A [`Colormap`](trellis_colormap::Colormap) alone is that map
     /// forwards; a reversed one is `Shading::new(map).reversed(true)`.
-    pub fn shading(mut self, shading: impl Into<Shading>) -> RangePicker<'a> {
+    pub fn colormap(mut self, shading: impl Into<Shading>) -> RangePicker<'a> {
         self.shading = shading.into();
         self
     }

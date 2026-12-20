@@ -150,7 +150,7 @@ fn picker(ui: &mut Ui, numeric: &mut Numeric) {
     });
     ui.add_space(SPACE_S);
     RangePicker::new(&numeric.histogram)
-        .shading(numeric.shading())
+        .colormap(numeric.shading())
         .reset_to(numeric.reset)
         .label("Depth range")
         .show(ui, "gallery-depth-range", &mut numeric.range);

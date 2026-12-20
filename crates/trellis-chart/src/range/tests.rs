@@ -253,7 +253,7 @@ fn the_bar_past_the_edges_takes_the_under_and_over_colours() {
     let fills = |shading: Shading| {
         let mut harness = Harness::builder().with_size(Vec2::new(420.0, 160.0)).build_ui_state(
             |ui, range: &mut (f64, f64)| {
-                let _ = RangePicker::new(&histogram).shading(shading).show(ui, "range", range);
+                let _ = RangePicker::new(&histogram).colormap(shading).show(ui, "range", range);
             },
             (200.0, 600.0),
         );
