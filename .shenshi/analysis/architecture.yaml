@@ -31,11 +31,16 @@ components:
   paths:
   - crates/trellis-files
   summary: L1 界面：系统文件对话框（rfd 异步对话框，macOS 上为窗口的 sheet，避开 runModal），答复按调用方的 egui Id 在之后的帧取走。
+- id: colormap
+  label: trellis-colormap
+  paths:
+  - crates/trellis-colormap
+  summary: L0 基础（无任何依赖、不依赖 egui）：图表与无界面程序共用的色图（grayscale、viridis、inferno、turbo、jet、ironbow、hot 的 256 色表，按 matplotlib 方式取样、反转、色条）、Shading（范围下/上/无效值的颜色，按数值写 RGBA 像素）与数值落在显示范围上的位置（place、position、share_of，图表的屏幕位置也用 share_of）。
 - id: chart
   label: trellis-chart
   paths:
   - crates/trellis-chart
-  summary: L2 界面内容：统计图表。列式数据 Frame（数值列 NaN 缺失、分类列保序）；统计纯函数（numpy auto 分箱、Scott 带宽高斯 KDE、ECDF、均值与固定种子 bootstrap 置信区间/sd、Tukey 箱线、小提琴、最小二乘与 t 置信带，自带 t 分位数，bootstrap 用 trellis-egui 的 random::SplitMix64，无数值库依赖）；nice numbers 刻度、数字格式、分类轴；十一种图（scatter、line、hist、kde、ecdf、bar、count、box、violin、heatmap、reg）的构建器、hue/size/style 语义（超过 8 类归并为 Other）、egui Painter 自绘、悬停提示、滚轮缩放与拖动平移、图例开关、复用 data::table 的表格视图与 AccessKit 摘要；状态存 egui memory。图表配色、点形、线型与尺寸只取 look（trellis-egui 的 look::chart），文字取 trellis-egui 的词表。
+  summary: L2 界面内容：统计图表（色图取自 trellis-colormap）。列式数据 Frame（数值列 NaN 缺失、分类列保序）；统计纯函数（numpy auto 分箱、Scott 带宽高斯 KDE、ECDF、均值与固定种子 bootstrap 置信区间/sd、Tukey 箱线、小提琴、最小二乘与 t 置信带，自带 t 分位数，bootstrap 用 trellis-egui 的 random::SplitMix64，无数值库依赖）；nice numbers 刻度、数字格式、分类轴；十一种图（scatter、line、hist、kde、ecdf、bar、count、box、violin、heatmap、reg）的构建器、hue/size/style 语义（超过 8 类归并为 Other）、egui Painter 自绘、悬停提示、滚轮缩放与拖动平移、图例开关、复用 data::table 的表格视图与 AccessKit 摘要；状态存 egui memory。图表配色、点形、线型与尺寸只取 look（trellis-egui 的 look::chart），文字取 trellis-egui 的词表。
 - id: annotate
   label: trellis-annotate
   paths:
@@ -65,6 +70,9 @@ relations:
 - from: gallery
   to: chart
   label: 经入口 trellis::chart 调用（re-export，调用解析到下层 crate；画廊不直接依赖它）
+- from: gallery
+  to: colormap
+  label: 经入口 trellis::colormap 调用（re-export，调用解析到下层 crate；画廊不直接依赖它）
 - from: gallery
   to: annotate
   label: 经入口 trellis::annotate 调用（re-export，调用解析到下层 crate；画廊不直接依赖它）
@@ -96,6 +104,9 @@ relations:
   to: winframe
   label: Windows 标题栏；Look::with_system 合并系统外观设置（SystemLook）
 - from: chart
+  to: colormap
+  label: 热力图与 RangePicker 的色图、Shading；scale 与坐标映射用 place、position、share_of
+- from: chart
   to: egui
   label: look 的图表配色（ChartColours）、点形、线型与 CHART_* 尺寸；data::table 表格视图、按钮、callout 与 trellis-chart-* 词
 - from: annotate
@@ -109,54 +120,61 @@ relations:
   label: re-export 为 trellis::markdown
   evidence:
   - file: crates/trellis/src/lib.rs
-    line: 43
+    line: 48
     quote: pub use trellis_markdown as markdown;
 - from: entry
   to: files
   label: re-export 为 trellis::files
   evidence:
   - file: crates/trellis/src/lib.rs
-    line: 37
+    line: 42
     quote: pub use trellis_files as files;
 - from: entry
   to: i18n
   label: re-export 为 trellis::i18n
   evidence:
   - file: crates/trellis/src/lib.rs
-    line: 41
+    line: 46
     quote: pub use trellis_i18n as i18n;
 - from: entry
   to: fonts
   label: re-export 为 trellis::fonts
   evidence:
   - file: crates/trellis/src/lib.rs
-    line: 39
+    line: 44
     quote: pub use trellis_fonts as fonts;
 - from: entry
   to: winframe
   label: re-export 为 trellis::winframe
   evidence:
   - file: crates/trellis/src/lib.rs
-    line: 45
+    line: 50
     quote: pub use trellis_winframe as winframe;
 - from: entry
   to: egui
   label: re-export 为 trellis::egui
   evidence:
   - file: crates/trellis/src/lib.rs
-    line: 35
+    line: 40
     quote: pub use trellis_egui as egui;
 - from: entry
   to: chart
   label: re-export 为 trellis::chart
   evidence:
   - file: crates/trellis/src/lib.rs
-    line: 33
+    line: 36
     quote: pub use trellis_chart as chart;
+- from: entry
+  to: colormap
+  label: re-export 为 trellis::colormap（feature colormap，chart 连带开启）
+  evidence:
+  - file: crates/trellis/src/lib.rs
+    line: 38
+    quote: pub use trellis_colormap as colormap;
 - from: entry
   to: annotate
   label: re-export 为 trellis::annotate
   evidence:
   - file: crates/trellis/src/lib.rs
-    line: 31
+    line: 34
     quote: pub use trellis_annotate as annotate;

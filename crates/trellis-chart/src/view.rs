@@ -6,8 +6,9 @@ use egui::{Pos2, Rect};
 use trellis_egui::data::TableState;
 
 use crate::scene::{Axis, Scene};
-use crate::stats::{share_of, value_at};
+use crate::stats::value_at;
 use crate::ticks::{Ticks, ends, nice_ticks, ticks_within};
+use trellis_colormap::share_of;
 
 /// A range of an axis in the data's units, low to high.
 pub(crate) type Range = (f64, f64);

@@ -1,6 +1,6 @@
 //! The colour maps' tables, 256 colours each (index = floor(t * 256), as matplotlib reads them).
 //! Generated with matplotlib 3.11.2 from its data for viridis, inferno, turbo, jet and hot (see the
-//! parent module for their sources and licences); grayscale is the identity ramp, ironbow its
+//! crate documentation for their sources and licences); grayscale is the identity ramp, ironbow its
 //! stops interpolated linearly. Do not edit by hand.
 
 /// The grayscale map's 256 colours, low to high.

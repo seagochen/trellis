@@ -6,12 +6,12 @@
 use std::fmt;
 use std::hash::{Hash, Hasher};
 
-use crate::colormap::{Colormap, Shading};
 use crate::frame::{ColumnKind, Frame, FrameError};
 use crate::stats::StatError;
 use crate::stats::ecdf::EcdfStat;
 use crate::stats::estimate::ErrorBar;
 use crate::stats::hist::{Bins, HistStat};
+use trellis_colormap::{Colormap, Shading};
 
 /// The kinds of chart.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -493,7 +493,7 @@ impl<'a> Chart<'a> {
     /// Colour a heatmap's cells and colour bar with `colormap` instead of the look's sequential
     /// (or, with [`centre`](Chart::centre), diverging) ramp. The look's ramps follow the theme
     /// and suit ordered data; take a map for numeric images or to match another view of the
-    /// same values (see [`crate::colormap`] on which map suits what: rainbows such as turbo
+    /// same values (see [`trellis_colormap`] on which map suits what: rainbows such as turbo
     /// and jet are not for ordinary charts). Other kinds ignore it.
     pub fn colormap(mut self, colormap: Colormap) -> Chart<'a> {
         self.spec.options.colormap = Some(colormap);

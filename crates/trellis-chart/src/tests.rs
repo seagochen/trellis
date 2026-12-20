@@ -384,7 +384,7 @@ fn the_plot_is_named_and_described() {
 /// map's high end, through the look's one door for data colours.
 #[test]
 fn a_heatmap_paints_its_colour_map() {
-    use crate::colormap::Colormap;
+    use trellis_colormap::Colormap;
     let frame = Frame::default()
         .with_categorical("c", ["a", "b"])
         .and_then(|f| f.with_categorical("r", ["r", "r"]))

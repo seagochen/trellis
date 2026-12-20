@@ -297,7 +297,7 @@ pub(crate) struct ColourScale {
     pub low: f64,
     pub high: f64,
     pub diverging: bool,
-    pub map: Option<crate::colormap::Shading>,
+    pub map: Option<trellis_colormap::Shading>,
 }
 
 /// How a legend entry keys its series, mirroring the mark.

@@ -3235,6 +3235,7 @@ dependencies = [
  "serde_json",
  "trellis-annotate",
  "trellis-chart",
+ "trellis-colormap",
  "trellis-egui",
  "trellis-files",
  "trellis-fonts",
@@ -3258,8 +3259,13 @@ version = "0.1.0"
 dependencies = [
  "egui",
  "egui_kittest",
+ "trellis-colormap",
  "trellis-egui",
 ]
+
+[[package]]
+name = "trellis-colormap"
+version = "0.1.0"
 
 [[package]]
 name = "trellis-egui"

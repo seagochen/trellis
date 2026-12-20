@@ -1,0 +1,11 @@
+[package]
+name = "trellis-colormap"
+description = "The colour maps of Trellis charts as pure functions of numbers, for programs with or without a user interface: grayscale, viridis, inferno, turbo, jet, ironbow and hot, sampled, reversed, as colour bars, with under, over and invalid colours"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true

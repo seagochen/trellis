@@ -1,11 +1,12 @@
-//! Colour maps for numeric images (depth maps, thermal frames, float rasters) and heatmaps: a
-//! number placed 0..=1 on a range becomes a colour. Pure functions of numbers returning
-//! `[u8; 3]` (RGB) or `[u8; 4]` (RGBA, not premultiplied): no egui type in a signature, so a
-//! renderer without a UI can use them as is.
+//! The colour maps of Trellis charts, for numeric images (depth maps, thermal frames, float
+//! rasters) and heatmaps: a number placed 0..=1 on a range becomes a colour. Pure functions of
+//! numbers returning `[u8; 3]` (RGB) or `[u8; 4]` (RGBA, not premultiplied), with no
+//! dependency at all: a program without a user interface (an imaging library, a renderer, a
+//! command-line tool) colours its pictures exactly as a Trellis chart and its colour bar do.
 //!
 //! [`Colormap`] names the maps; [`Shading`] adds what a picture needs around one: reversed or
-//! not, and the colours of values under the range, over it and invalid ([`crate::scale`] says
-//! where a value falls).
+//! not, and the colours of values under the range, over it and invalid; [`place`] says where a
+//! value falls on a range.
 //!
 //! # Which map
 //!
@@ -23,8 +24,8 @@
 //!   through violet and red to white; black through red and yellow to white), for readers
 //!   used to them.
 //!
-//! A chart's own sequential and diverging ramps stay the look's (`ChartColours`): a heatmap
-//! takes one of these maps only when asked ([`crate::Chart::colormap`]).
+//! A chart's own sequential and diverging ramps stay the look's (the egui module's
+//! `ChartColours`): a chart's heatmap takes one of these maps only when asked.
 //!
 //! # Sources
 //!
@@ -40,9 +41,10 @@
 //! - grayscale: the identity ramp; ironbow: seven stops (black, blue-violet, violet, red,
 //!   orange, yellow, white) interpolated linearly.
 
+mod place;
 mod tables;
 
-use crate::scale::{Place, place};
+pub use place::{Place, place, position, share_of};
 
 /// The colour maps there are.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -186,7 +188,7 @@ impl Shading {
         [r, g, b, 255]
     }
 
-    /// The colour of `value` shown over `range` ([`crate::scale::place`]): invalid, under,
+    /// The colour of `value` shown over `range` ([`place`]): invalid, under,
     /// over, or the map's colour at its position.
     pub fn shade(&self, value: f64, range: (f64, f64)) -> [u8; 4] {
         match place(value, range) {
@@ -215,7 +217,6 @@ impl Shading {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::scale::Range;
 
     /// The colours at 0, 0.5 and 1 straight from matplotlib 3.11's own call
     /// (`round(cmap(t)[:3] * 255)`, the map resampled to 256 entries where it is segment data).
@@ -271,7 +272,7 @@ mod tests {
     fn shading_reverses_and_colours_what_lies_past_the_range() {
         let grey = Shading::default();
         assert_eq!(grey.reversed(true).colour_bar(3), [[255, 255, 255], [128, 128, 128], [0, 0, 0]]);
-        let range = Range::Manual(250.0, 750.0).resolve(&[]);
+        let range = (250.0, 750.0);
         let shaded = |shading: Shading| [0.0, 500.0, 1000.0].map(|value| shading.shade(value, range));
         let ends = shaded(grey);
         assert_eq!((ends[0], ends[2]), ([0, 0, 0, 255], [255, 255, 255, 255]));
@@ -290,14 +291,15 @@ mod tests {
         let (over, under) = ([255, 0, 0, 255], [0, 0, 255, 255]);
         let shading = Shading::default().past(Some(under), Some(over));
         let values = [5.0, f64::INFINITY, f64::NEG_INFINITY, 5.0];
-        let range = Range::Auto.resolve(&values);
+        // The range of the finite values: the one repeated value.
+        let range = (5.0, 5.0);
         let mut rgba = Vec::new();
         shading.shade_into(&values, range, &mut rgba);
         let low = shading.mapped(0.0);
         assert_eq!(rgba, [low, over, under, low].concat());
         let infinite = [f64::INFINITY, f64::NEG_INFINITY];
-        let range = Range::Auto.resolve(&infinite);
-        assert_eq!(range, (0.0, 0.0));
+        // No finite value: the empty range at 0.
+        let range = (0.0, 0.0);
         assert_eq!(infinite.map(|value| shading.shade(value, range)), [over, under]);
         let plain = Shading::default();
         assert_eq!(infinite.map(|value| plain.shade(value, range)), [plain.mapped(1.0), plain.mapped(0.0)]);

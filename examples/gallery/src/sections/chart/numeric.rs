@@ -3,7 +3,8 @@
 
 use egui::{TextureOptions, Ui, Vec2};
 use trellis::chart::scale::{Range, ValueHistogram};
-use trellis::chart::{self, Colormap, RangePicker, Shading};
+use trellis::chart::{self, RangePicker};
+use trellis::colormap::{Colormap, Shading};
 use trellis::egui::controls;
 use trellis::egui::look::chart::{CHART_COLOUR_BAR, data_colour};
 use trellis::egui::look::{Palette, SPACE_L, SPACE_S, SPACE_XS};

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/trellis", "crates/trellis-i18n", "crates/trellis-fonts", "crates/trellis-winframe", "crates/trellis-egui", "crates/trellis-markdown", "crates/trellis-files", "crates/trellis-chart", "crates/trellis-annotate", "examples/gallery"]
+members = ["crates/trellis", "crates/trellis-i18n", "crates/trellis-fonts", "crates/trellis-winframe", "crates/trellis-egui", "crates/trellis-markdown", "crates/trellis-files", "crates/trellis-colormap", "crates/trellis-chart", "crates/trellis-annotate", "examples/gallery"]
 
 [workspace.package]
 version = "0.1.0"
@@ -19,6 +19,7 @@ trellis-winframe = { path = "crates/trellis-winframe" }
 trellis-egui = { path = "crates/trellis-egui" }
 trellis-markdown = { path = "crates/trellis-markdown" }
 trellis-files = { path = "crates/trellis-files" }
+trellis-colormap = { path = "crates/trellis-colormap" }
 trellis-chart = { path = "crates/trellis-chart" }
 trellis-annotate = { path = "crates/trellis-annotate" }
 pulldown-cmark = { version = "0.13", default-features = false }

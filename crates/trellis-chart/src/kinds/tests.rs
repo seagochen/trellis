@@ -2,11 +2,11 @@
 //! chart that cannot be drawn.
 
 use super::build;
-use crate::colormap::{Colormap, Shading};
 use crate::frame::{ColumnKind, Frame, FrameError};
 use crate::scene::{Axis, Hover, Mark};
 use crate::spec::{self, Chart, ChartError, Kind, Mapping};
 use crate::stats::StatError;
+use trellis_colormap::{Colormap, Shading};
 
 /// Twelve rows: x and y numbers, a category of three levels, a group of two.
 fn frame() -> Frame {
@@ -261,7 +261,7 @@ fn recalled_statistics_match_by_place() {
 }
 
 /// A heatmap whose cells all hold one value places them where the colour scale puts any value
-/// of an empty range ([`crate::scale::position`]): at its low end.
+/// of an empty range ([`trellis_colormap::position`]): at its low end.
 #[test]
 fn heatmap_of_one_value_sits_at_the_scale_s_low_end() {
     let frame = Frame::default()

@@ -13,8 +13,9 @@ use crate::frame::{Column, Frame};
 use crate::scene::{Entry, SizeKey, Tag};
 use crate::spec::{ChartError, Mapping, Spec};
 use crate::stats::extent;
-use crate::stats::{share_of, value_at};
+use crate::stats::value_at;
 use crate::words::{number, word};
+use trellis_colormap::share_of;
 
 /// The most entries a categorical semantic shows: seven levels and "Other", or eight levels.
 pub(crate) const MAX_LEVELS: usize = 8;

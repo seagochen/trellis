@@ -12,6 +12,7 @@ workspace = true
 
 [dependencies]
 egui.workspace = true
+trellis-colormap.workspace = true
 trellis-egui.workspace = true
 
 [dev-dependencies]

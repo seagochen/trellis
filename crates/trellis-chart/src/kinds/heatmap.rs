@@ -3,14 +3,14 @@
 //! a colour map when the chart names one.
 
 use super::{categories, empty, numbers};
-use crate::colormap::Shading;
 use crate::frame::Frame;
-use crate::scale::position;
 use crate::scene::{Axis, ColourScale, Hit, HitArea, Hover, Key, Mark, Scene, Tip, TipRow};
 use crate::semantic::Levels;
 use crate::spec::{ChartError, Mapping, Spec};
 use crate::stats::{extent, mean};
 use crate::words::{number, pair_words, word};
+use trellis_colormap::Shading;
+use trellis_colormap::position;
 
 /// The heatmap of `spec` over `frame`.
 pub(crate) fn build(frame: &Frame, spec: &Spec) -> Result<Scene, ChartError> {

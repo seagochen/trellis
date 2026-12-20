@@ -121,16 +121,7 @@ pub fn quantile(sorted: &[f64], q: f64) -> Option<f64> {
     Some(value_at((low, high), fraction))
 }
 
-/// How far `value` is from `low` towards `high`, in the range's widths: 0 at `low`, 1 at
-/// `high`. A range wider than the largest `f64` (whose width overflows, such as `-MAX` to
-/// `MAX`) is worked out on halves. The one rule of a value's place on a range, on a colour
-/// map or on the screen.
-pub(crate) fn share_of(value: f64, (low, high): (f64, f64)) -> f64 {
-    let width = high - low;
-    if width.is_finite() { (value - low) / width } else { (value / 2.0 - low / 2.0) / (high / 2.0 - low / 2.0) }
-}
-
-/// The value `share` of the way from `low` to `high`, [`share_of`] the other way: on halves
+/// The value `share` of the way from `low` to `high`, [`share_of`](trellis_colormap::share_of) the other way: on halves
 /// where the range's width overflows, so finite ends give a finite value for a share between
 /// 0 and 1. The one rule of interpolating on a range: a quantile between two ranks, a scale's
 /// value at a screen position.

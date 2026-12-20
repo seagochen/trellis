@@ -57,8 +57,10 @@ fn allowed(name: &str) -> Option<&'static [&'static str]> {
         }
         "trellis-markdown" => &["egui", "pulldown-cmark", "trellis-egui"],
         "trellis-files" => &["egui", "rfd"],
+        // Pure functions of numbers: no dependency at all, so a program without egui can use it.
+        "trellis-colormap" => &[],
         // Statistics, ticks and drawing of its own: no numeric or plotting crates.
-        "trellis-chart" => &["egui", "trellis-egui"],
+        "trellis-chart" => &["egui", "trellis-colormap", "trellis-egui"],
         // Geometry and tools of its own over the canvas: no geometry or imaging crates.
         "trellis-annotate" => &["egui", "trellis-egui"],
         // A program, not a library: the gallery and its PNGs, never depended on.
@@ -71,7 +73,7 @@ fn allowed(name: &str) -> Option<&'static [&'static str]> {
 /// The modules the entry crate re-exports, each behind its feature.
 const MODULES: &[&str] = &[
     "trellis-i18n", "trellis-fonts", "trellis-winframe", "trellis-egui", "trellis-markdown", "trellis-files",
-    "trellis-chart", "trellis-annotate",
+    "trellis-colormap", "trellis-chart", "trellis-annotate",
 ];
 
 /// The dependencies only a crate's tests have, beyond its production ones.
@@ -88,7 +90,7 @@ const TEST_ONLY: &[(&str, &str)] = &[
 #[test]
 fn components_follow_the_dependency_table() {
     let packages = packages().expect("cargo metadata describes the workspace");
-    assert_eq!(packages.len(), 10);
+    assert_eq!(packages.len(), 11);
     for pkg in packages {
         let name = name(&pkg);
         let allowed = allowed(name).unwrap_or_else(|| panic!("unexpected crate {name}"));
@@ -110,7 +112,7 @@ fn features(name: &str) -> &'static [&'static str] {
             // For a program's test binaries (a dev-dependency): trellis-i18n's `test-isolation`.
             "i18n-test-isolation", "fonts", "winframe", "egui",
             // For a program's test binaries (a dev-dependency): trellis-egui's `testing`.
-            "egui-testing", "live-wgpu", "markdown", "files", "chart", "annotate",
+            "egui-testing", "live-wgpu", "markdown", "files", "colormap", "chart", "annotate",
         ],
         // Each test thread's language its own.
         "trellis-i18n" => &["test-isolation"],
@@ -142,7 +144,9 @@ fn the_entry_crate_turns_each_module_on_by_its_namesake_feature() {
     assert_eq!(features["live-wgpu"], serde_json::json!(["egui", "trellis-egui/wgpu"]));
     assert_eq!(features["i18n-test-isolation"], serde_json::json!(["i18n", "trellis-i18n/test-isolation"]));
     assert_eq!(features["egui-testing"], serde_json::json!(["egui", "trellis-egui/testing"]));
-    for module in MODULES {
+    // A chart's colour maps are the colormap module's.
+    assert_eq!(features["chart"], serde_json::json!(["dep:trellis-chart", "colormap"]));
+    for module in MODULES.iter().filter(|module| **module != "trellis-chart") {
         let feature = module.strip_prefix("trellis-").expect("every module is named trellis-*");
         assert_eq!(features[feature], serde_json::json!([format!("dep:{module}")]));
     }

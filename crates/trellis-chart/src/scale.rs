@@ -1,11 +1,11 @@
-//! Where numbers fall on a display range, for showing numeric images (depth maps, thermal
-//! frames, float rasters) and heatmaps through a colour map ([`crate::colormap`]):
+//! Display ranges, for showing numeric images (depth maps, thermal frames, float rasters) and
+//! heatmaps through a colour map ([`trellis_colormap`]):
 //!
 //! - [`Range`]: the values mapped onto the colour map's 0..=1, the valid values' least and
 //!   greatest ([`Range::Auto`]), two percentiles of them ([`Range::Percentile`]) or two given
-//!   numbers ([`Range::Manual`]), resolved over the values by [`Range::resolve`];
-//! - [`place`]: where a value falls on a resolved range: invalid (`NaN`), under, over, or a
-//!   position 0..=1;
+//!   numbers ([`Range::Manual`]), resolved over the values by [`Range::resolve`]; where a value
+//!   then falls on the resolved range (invalid, under, over, or a position 0..=1) is
+//!   [`trellis_colormap::place`];
 //! - [`ValueHistogram`]: how many valid values fall in each of a fixed number of equal bins from
 //!   their least to their greatest, to see where the information is before setting a range
 //!   (the [`crate::RangePicker`] draws one).
@@ -23,7 +23,8 @@
 //! Everything here is a pure function of numbers: no egui type in a signature, so a renderer
 //! that has no UI can use it as is.
 
-use crate::stats::{extent, finite, share_of};
+use crate::stats::{extent, finite};
+use trellis_colormap::position;
 
 /// The percentiles a [`Range::Percentile`] takes when none are given: 2 and 98, so a few
 /// outliers do not stretch the range.
@@ -85,48 +86,6 @@ fn resolve_finite(range: &Range, finite: &[f64]) -> (f64, f64) {
             (at(low), at(high))
         }
     }
-}
-
-/// Where a value falls on a resolved range.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Place {
-    /// `NaN`: no value at all.
-    Invalid,
-    /// Below the range's low end (`-∞` always).
-    Under,
-    /// Above the range's high end (`+∞` always).
-    Over,
-    /// On the range: 0 at its low end, 1 at its high end.
-    At(f64),
-}
-
-/// Where `value` falls on `range`: invalid when `NaN`, under or over past its ends (an
-/// infinity always is, an empty range included), else its position 0..=1 (0 for any finite
-/// value on an empty or unbounded range).
-pub fn place(value: f64, range: (f64, f64)) -> Place {
-    let t = position(value, range);
-    if t.is_nan() {
-        Place::Invalid
-    } else if t < 0.0 {
-        Place::Under
-    } else if t > 1.0 {
-        Place::Over
-    } else {
-        Place::At(t)
-    }
-}
-
-/// Where `value` lies on `(low, high)`: 0 at `low`, 1 at `high`, below 0 or above 1 outside it;
-/// an infinity lies past any range (it is returned as is), `NaN` stays `NaN`, and any finite
-/// value on an empty or unbounded range is at 0.
-pub fn position(value: f64, (low, high): (f64, f64)) -> f64 {
-    if value.is_infinite() || value.is_nan() {
-        return value;
-    }
-    if !low.is_finite() || !high.is_finite() || high <= low {
-        return 0.0;
-    }
-    share_of(value, (low, high))
 }
 
 /// How many finite values fall in each of a number of equal bins from their least to their
@@ -219,33 +178,11 @@ mod tests {
         }
     }
 
-    /// One repeated value has an empty range; its infinities are still past it.
+    /// One repeated value has an empty range, whatever infinities lie past it.
     #[test]
-    fn an_empty_range_puts_finite_values_at_its_low_end() {
+    fn one_repeated_value_has_an_empty_range() {
         let constant = [5.0, f64::INFINITY, f64::NEG_INFINITY, 5.0];
         assert_eq!(Range::Auto.resolve(&constant), (5.0, 5.0));
-        assert_eq!(place(5.0, (5.0, 5.0)), Place::At(0.0));
-        assert_eq!(place(3.0, (1.0, 1.0)), Place::At(0.0));
-        assert_eq!(place(f64::INFINITY, (1.0, 1.0)), Place::Over);
-        assert_eq!(place(f64::NEG_INFINITY, (1.0, 1.0)), Place::Under);
-        assert_eq!(place(f64::INFINITY, (0.0, 0.0)), Place::Over);
-        assert_eq!(
-            (position(f64::INFINITY, (1.0, 1.0)), position(f64::NEG_INFINITY, (1.0, 1.0))),
-            (f64::INFINITY, f64::NEG_INFINITY)
-        );
-        assert_eq!(position(1.0, (0.0, f64::INFINITY)), 0.0, "an unbounded range");
-    }
-
-    #[test]
-    fn values_fall_under_on_or_over_a_range() {
-        let range = (250.0, 750.0);
-        assert_eq!(place(0.0, range), Place::Under);
-        assert_eq!(place(500.0, range), Place::At(0.5));
-        assert_eq!(place(1000.0, range), Place::Over);
-        assert_eq!(place(250.0, range), Place::At(0.0));
-        assert_eq!(place(750.0, range), Place::At(1.0));
-        assert_eq!(place(f64::NAN, range), Place::Invalid);
-        assert_eq!(place(f64::NAN, (0.0, 0.0)), Place::Invalid);
     }
 
     #[test]
@@ -266,15 +203,10 @@ mod tests {
         assert_eq!(ValueHistogram::with_bins(&VALUES, 0).counts, [3], "at least one bin");
     }
 
-    /// A range as wide as the finite numbers, whose width overflows `f64`, still places its
-    /// values and bins them evenly.
+    /// Values as wide apart as the finite numbers, whose width overflows `f64`, are still
+    /// binned evenly.
     #[test]
-    fn a_range_wider_than_the_largest_f64_places_its_values() {
-        let whole = (-f64::MAX, f64::MAX);
-        assert_eq!(position(0.0, whole), 0.5);
-        assert_eq!(position(f64::MAX, whole), 1.0);
-        assert_eq!(position(-f64::MAX, whole), 0.0);
-        assert_eq!(place(f64::MAX / 2.0, whole), Place::At(0.75));
+    fn a_range_wider_than_the_largest_f64_bins_its_values() {
         let histogram = ValueHistogram::with_bins(&[-f64::MAX, -1.0, 0.0, 1.0, f64::MAX], 4);
         assert_eq!(histogram.counts, [1, 0, 3, 1], "binned by place, not all in the first bin");
     }

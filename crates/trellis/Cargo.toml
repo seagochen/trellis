@@ -22,7 +22,9 @@ egui = ["dep:trellis-egui"]
 egui-testing = ["egui", "trellis-egui/testing"]
 markdown = ["dep:trellis-markdown"]
 files = ["dep:trellis-files"]
-chart = ["dep:trellis-chart"]
+# A chart's colour maps are the colormap module's: a chart turns it on.
+colormap = ["dep:trellis-colormap"]
+chart = ["dep:trellis-chart", "colormap"]
 annotate = ["dep:trellis-annotate"]
 # The live view's GPU source (`trellis::egui::live::gpu`): egui's module with its `wgpu` feature.
 live-wgpu = ["egui", "trellis-egui/wgpu"]
@@ -34,6 +36,7 @@ trellis-winframe = { workspace = true, optional = true }
 trellis-egui = { workspace = true, optional = true }
 trellis-markdown = { workspace = true, optional = true }
 trellis-files = { workspace = true, optional = true }
+trellis-colormap = { workspace = true, optional = true }
 trellis-chart = { workspace = true, optional = true }
 trellis-annotate = { workspace = true, optional = true }
 
