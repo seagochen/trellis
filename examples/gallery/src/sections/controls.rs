@@ -60,11 +60,10 @@ impl State {
 const SUGGESTIONS: [(Icon, &str); 4] =
     [(Icon::Refresh, "refresh"), (Icon::Redo, "redo"), (Icon::Remote, "remote"), (Icon::Replace, "replace")];
 
-/// The choices of the choice menus, as (value, label).
-fn choices() -> Vec<(String, String)> {
+/// The choices of the combo boxes, as (value, label).
+fn choices() -> [(String, &'static str); 3] {
     [("detect", "Detection"), ("segment", "Segmentation"), ("caption", "Captioning")]
-        .map(|(value, label)| (value.to_string(), label.to_string()))
-        .to_vec()
+        .map(|(value, label)| (value.to_string(), label))
 }
 
 /// Draw the page.
@@ -250,7 +249,7 @@ fn painted_chips(ui: &mut Ui) {
     });
 }
 
-/// The toggle, sliders, choice menus and a caption opening a slider.
+/// The toggle, sliders, combo boxes (plain, compact, empty) and a caption opening a slider.
 fn choosing(ui: &mut Ui, state: &mut State) {
     ui.horizontal_wrapped(|ui| {
         controls::toggle(ui, &mut state.on, "Show hidden files");
@@ -261,14 +260,20 @@ fn choosing(ui: &mut Ui, state: &mut State) {
     });
     ui.add_space(tokens::SPACE_S);
     ui.horizontal_wrapped(|ui| {
-        let choices = choices();
-        controls::choice_menu(ui, "gallery-choice", &mut state.model, "Pick a task", &choices);
-        controls::text_choice_menu(ui, "gallery-text-choice", &mut state.mode, "Task", &choices);
+        controls::combo_box("gallery-choice").placeholder("Pick a task").choose(ui, &mut state.model, choices());
+        controls::combo_box("gallery-text-choice").placeholder("Task").compact().choose(ui, &mut state.mode, choices());
         // The same caption opening the program's own menu: here a slider.
         let detail = controls::text_menu_button(ui, &format!("Detail {}", state.detail), "Detail");
         nav::menu_popup(&detail).show(|ui| controls::slider(ui, Slider::new(&mut state.detail, 1..=9).text("Detail")));
         let sizes = ["Small", "Medium", "Large"].map(|size| (size.to_string(), size));
-        controls::combo_box(ui, "gallery-combo", state.size.clone()).choose(ui, &mut state.size, sizes);
+        controls::combo_box("gallery-combo").choose(ui, &mut state.size, sizes);
+        // Nothing to choose from: disabled, showing its placeholder.
+        let mut none = String::new();
+        controls::combo_box("gallery-empty-combo").placeholder("No models").choose(
+            ui,
+            &mut none,
+            [] as [(String, &str); 0],
+        );
     });
 }
 

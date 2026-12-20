@@ -146,7 +146,7 @@ pub fn show(ui: &mut Ui, numeric: &mut Numeric, grid: &chart::Frame) {
 fn picker(ui: &mut Ui, numeric: &mut Numeric) {
     ui.horizontal_wrapped(|ui| {
         let choices = Colormap::ALL.map(|map| (map, map.name()));
-        controls::combo_box(ui, "gallery-colormap", numeric.colormap.name()).choose(ui, &mut numeric.colormap, choices);
+        controls::combo_box("gallery-colormap").choose(ui, &mut numeric.colormap, choices);
         controls::toggle(ui, &mut numeric.reverse, "Reversed");
     });
     ui.add_space(SPACE_S);

@@ -1,15 +1,12 @@
-//! Controls that pick a value: a slider, a toggle, a button or a caption that opens a list of
-//! choices, a caption that opens the program's own menu, and the suggestion list under text
-//! being typed.
+//! Controls that pick a value: a slider, a toggle, a caption that opens the program's own
+//! menu, and the suggestion list under text being typed. A list of choices is a combo box
+//! ([`super::combo`]).
 
 use crate::look::{
-    BODY_SIZE, CHOICE_ROOM, CONTROL_HEIGHT, ICON_SMALL, Ink, MENU_MAX_HEIGHT, MENU_MAX_WIDTH, MENU_MIN_WIDTH,
-    MIX_HOVER, Palette, SLIDER_HEIGHT, SPACE_S, SPACE_XS, SUGGESTIONS_HEIGHT, SUGGESTIONS_WIDTH, mix,
+    CONTROL_HEIGHT, Ink, MENU_MIN_WIDTH, MIX_HOVER, Palette, SLIDER_HEIGHT, SPACE_S, SPACE_XS, SUGGESTIONS_HEIGHT,
+    SUGGESTIONS_WIDTH, mix,
 };
-use egui::{ImageSource, Rect, Response, RichText, Sense, Ui, Vec2};
-
-use super::button::ButtonVariant;
-use crate::icons::Icon;
+use egui::{ImageSource, Rect, Response, RichText, Sense, Ui};
 
 /// A slider with a small handle and its filled part in the accent's ink. The rail and the
 /// handle at rest are [`Palette::border_strong`] (egui paints both from one slot), the handle
@@ -45,64 +42,12 @@ pub fn toggle(ui: &mut Ui, value: &mut bool, label: &str) -> Response {
     .inner
 }
 
-/// A secondary button showing the chosen `(value, name)` of `choices` (or `placeholder`) with a
-/// chevron, opening the list of them; whether the choice changed.
-pub fn choice_menu(
-    ui: &mut Ui,
-    id_salt: impl egui::AsIdSalt,
-    selected: &mut String,
-    placeholder: &str,
-    choices: &[(String, String)],
-) -> bool {
-    ui.push_id(id_salt, |ui| {
-        let label = choices.iter().find(|(value, _)| value == selected).map_or(placeholder, |(_, name)| name.as_str());
-        let button = ui.add_enabled_ui(!choices.is_empty(), |ui| chevron_button(ui, label)).inner;
-        selection_popup(ui, &button, selected, choices)
-    })
-    .inner
-}
-
-/// A secondary button saying `label` with a chevron at its right end.
-#[expect(clippy::disallowed_methods, reason = "a Trellis control: egui's Button made here and styled from the look")]
-fn chevron_button(ui: &mut Ui, label: &str) -> Response {
-    let id = ui.id().with("trellis-chevron");
-    let atoms = (label, egui::Atom::grow(), egui::Atom::custom(id, Vec2::splat(ICON_SMALL)));
-    let mut mark = None;
-    let response = super::button::scoped(ui, ButtonVariant::Secondary, |ui| {
-        let shown = egui::Button::new(atoms).min_size(Vec2::new(0.0, CONTROL_HEIGHT)).atom_ui(ui);
-        mark = shown.rect(id).map(|rect| (rect, ui.style().interact(&shown.response).fg_stroke.color));
-        shown.response
-    });
-    if let Some((rect, ink)) = mark {
-        crate::icons::paint_raw(ui.painter(), rect, Icon::ChevronDown, ink);
-    }
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::ComboBox, ui.is_enabled(), label));
-    super::button::ring_outside(ui, &response);
-    response
-}
-
-/// A small caption naming the chosen of `choices` (or `label`), opening the list of them: the
-/// metadata under a message composer; whether the choice changed.
-pub fn text_choice_menu(
-    ui: &mut Ui,
-    id_salt: impl egui::AsIdSalt,
-    selected: &mut String,
-    label: &str,
-    choices: &[(String, String)],
-) -> bool {
-    ui.push_id(id_salt, |ui| {
-        let current = choices.iter().find(|(value, _)| value == selected).map_or(label, |(_, name)| name.as_str());
-        let response = ui.add_enabled_ui(!choices.is_empty(), |ui| text_menu_button(ui, current, label)).inner;
-        selection_popup(ui, &response, selected, choices)
-    })
-    .inner
-}
-
 /// A small caption saying `current`, the trigger of a menu: hovered it explains itself as
 /// "`label`: `current`", and assistive technology hears the same as a combo box. Clicking it
 /// does nothing by itself: the program opens what it chooses under it with
-/// [`crate::nav::menu_popup`] (a slider, a few fields, a list), as [`text_choice_menu`] opens
-/// a list of choices. Disabled with the `Ui` (`ui.add_enabled_ui`), it takes no clicks.
+/// [`crate::nav::menu_popup`] (a slider, a few fields, a list), as a
+/// [`compact`](super::ComboBox::compact) combo box opens a list of choices. Disabled with the
+/// `Ui` (`ui.add_enabled_ui`), it takes no clicks.
 ///
 /// ```no_run
 /// # fn draw(ui: &mut egui::Ui, level: &mut u8) {
@@ -118,33 +63,6 @@ pub fn text_menu_button(ui: &mut Ui, current: &str, label: &str) -> Response {
         .on_hover_text(&said);
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::ComboBox, response.enabled(), &said));
     response
-}
-
-/// The list of `choices` opened by `button`: the chosen one checked, as wide as the longest
-/// name (within the look's bounds) and scrolling past the look's height. Whether one was
-/// picked that differs.
-pub fn selection_popup(ui: &Ui, button: &Response, selected: &mut String, choices: &[(String, String)]) -> bool {
-    let mut changed = false;
-    let width = choices
-        .iter()
-        .map(|(_, name)| {
-            let font = egui::FontId::proportional(BODY_SIZE);
-            ui.painter().layout_no_wrap(name.clone(), font, ui.visuals().text_color()).size().x + CHOICE_ROOM
-        })
-        .fold(MENU_MIN_WIDTH, f32::max)
-        .min(MENU_MAX_WIDTH);
-    crate::nav::menu_popup(button).width(width).show(|ui| {
-        crate::layout::popup_scroll(ui, MENU_MAX_HEIGHT, |ui| {
-            ui.set_width(width);
-            for (value, name) in choices {
-                if crate::nav::MenuItem::new(name).checked(value == selected).show(ui).clicked() {
-                    changed |= value != selected;
-                    *selected = value.clone();
-                }
-            }
-        });
-    });
-    changed
 }
 
 /// One entry of a [`suggestions`] list: its kind's icon and what it puts in.
@@ -203,10 +121,6 @@ pub fn suggestions(
 mod tests {
     use super::*;
     use crate::testing::{click, frame_ctx, icon, themed};
-
-    fn choices() -> Vec<(String, String)> {
-        vec![("a".into(), "Alpha".into()), ("b".into(), "Beta".into())]
-    }
 
     #[test]
     fn a_toggle_is_a_control_high_and_flips_on_a_click() {
@@ -279,46 +193,6 @@ mod tests {
             assert!(fills.contains(&palette.border_strong), "{}: the rail", theme.name());
             assert!(fills.contains(&palette.accent_ink), "{}: the filled part", theme.name());
         }
-    }
-
-    #[test]
-    fn a_choice_menu_lists_the_choices_and_takes_one() {
-        for theme in crate::look::Theme::ALL {
-            let ctx = crate::testing::in_theme(theme);
-            let mut selected = String::from("a");
-            let run = |events, selected: &mut String| {
-                let mut shown = (Rect::NOTHING, false);
-                frame_ctx(&ctx, events, |ui| {
-                    let changed = choice_menu(ui, "pick", selected, "Choose", &choices());
-                    shown = (ui.min_rect(), changed);
-                });
-                shown
-            };
-            let (button, _) = run(Vec::new(), &mut selected);
-            assert!(button.height() >= CONTROL_HEIGHT - 0.5);
-            for event in click(button.center()) {
-                run(vec![event], &mut selected);
-            }
-            assert!(egui::Popup::is_any_open(&ctx));
-            // Beta is the second row under the button.
-            let beta = egui::pos2(button.left() + 40.0, button.bottom() + crate::look::ROW_HEIGHT * 1.5 + 6.0);
-            let mut changed = false;
-            for event in click(beta) {
-                changed |= run(vec![event], &mut selected).1;
-            }
-            assert_eq!(selected, "b");
-            assert!(changed);
-        }
-    }
-
-    #[test]
-    fn an_empty_choice_menu_is_disabled() {
-        let ctx = themed(false);
-        let mut selected = String::new();
-        frame_ctx(&ctx, Vec::new(), |ui| {
-            assert!(!choice_menu(ui, "none", &mut selected, "Nothing", &[]));
-            assert!(!text_choice_menu(ui, "none2", &mut selected, "Model", &[]));
-        });
     }
 
     /// The trigger is small text a row's height at most, reading on the page in every theme,

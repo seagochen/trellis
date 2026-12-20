@@ -11,15 +11,22 @@ use crate::look::{
     SEGMENT_MIN_WIDTH, SPACE_M, SPACE_S, SPACE_XS, SPACE_XXS, STEP_MIN_WIDTH, TAB_HEIGHT, TAB_MIN_WIDTH, VEIL_CLOSE,
 };
 
-/// A segmented control: a pill of options, the current one raised; the option clicked (never
-/// the current one).
+/// A segmented control: a pill of `options`, each a value and what it is called, the one
+/// equal to `current` raised; the one clicked becomes `current`. Takes no clicks while the
+/// `Ui` is disabled (`ui.add_enabled_ui`). The segments' response, changed when a click
+/// changed `current`.
 #[expect(clippy::disallowed_methods, reason = "a Trellis control: egui's Button made here and styled from the look")]
-pub fn segmented<T: Copy + PartialEq>(ui: &mut Ui, current: T, options: &[(T, impl AsRef<str>)]) -> Option<T> {
+pub fn segmented<T: PartialEq, S: AsRef<str>>(
+    ui: &mut Ui,
+    current: &mut T,
+    options: impl IntoIterator<Item = (T, S)>,
+) -> Response {
     let palette = Palette::of(ui);
-    let mut clicked = None;
-    track(ui, &palette, |ui| {
+    let mut segments: Option<Response> = None;
+    let mut picked = None;
+    let pill = track(ui, &palette, |ui| {
         for (option, label) in options {
-            let selected = *option == current;
+            let selected = option == *current;
             let (fill, stroke) = raised(&palette, selected);
             let button = egui::Button::new(segment_text(&palette, label.as_ref(), selected, false))
                 .fill(fill)
@@ -28,11 +35,29 @@ pub fn segmented<T: Copy + PartialEq>(ui: &mut Ui, current: T, options: &[(T, im
                 .min_size(Vec2::new(SEGMENT_MIN_WIDTH, CONTROL_HEIGHT - SPACE_XS));
             let response = ui.add(button).on_hover_cursor(egui::CursorIcon::PointingHand);
             if response.clicked() && !selected {
-                clicked = Some(*option);
+                picked = Some(option);
             }
+            segments = Some(union(segments.take(), response));
         }
     });
-    clicked
+    picked_response(segments.unwrap_or(pill), current, picked)
+}
+
+/// `response` joined to `all` so far: hovered, clicked or changed when any is.
+fn union(all: Option<Response>, response: Response) -> Response {
+    match all {
+        Some(all) => all | response,
+        None => response,
+    }
+}
+
+/// `response`, `current` made `picked` and the response marked changed when one was.
+fn picked_response<T>(mut response: Response, current: &mut T, picked: Option<T>) -> Response {
+    if let Some(picked) = picked {
+        *current = picked;
+        response.mark_changed();
+    }
+    response
 }
 
 /// Each step's width in [`steps`], fitted to its strong label and scaled down proportionally
@@ -94,12 +119,12 @@ pub fn steps<T: Copy + PartialEq>(ui: &mut Ui, current: T, steps: &[(T, impl AsR
     });
 }
 
-/// The pill segments and steps sit in.
+/// The pill segments and steps sit in; its response.
 #[expect(
     clippy::disallowed_methods,
     reason = "a Trellis surface: egui's Frame made here in the look's colours and margins"
 )]
-fn track(ui: &mut Ui, palette: &Palette, add_contents: impl FnOnce(&mut Ui)) {
+fn track(ui: &mut Ui, palette: &Palette, add_contents: impl FnOnce(&mut Ui)) -> Response {
     // Under high contrast the track shows its edge too.
     let edge = palette.by_contrast(Stroke::NONE, palette.line(palette.border));
     egui::Frame::new()
@@ -112,7 +137,8 @@ fn track(ui: &mut Ui, palette: &Palette, add_contents: impl FnOnce(&mut Ui)) {
                 ui.spacing_mut().item_spacing.x = SPACE_XXS;
                 add_contents(ui);
             });
-        });
+        })
+        .response
 }
 
 /// The fill and border of a segment: raised when selected, else none.
@@ -162,19 +188,29 @@ pub fn tab(ui: &mut Ui, label: &str, count: Option<usize>, selected: bool) -> Re
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
-/// A row of [`tab`]s, wrapping when narrow; the tab clicked (never the current one).
-pub fn tab_bar<T: Copy + PartialEq>(ui: &mut Ui, current: T, tabs: &[(T, impl AsRef<str>)]) -> Option<T> {
-    let mut clicked = None;
-    ui.horizontal_wrapped(|ui| {
+/// A row of [`tab`]s, wrapping when narrow, one for each of `tabs`, a value and what it is
+/// called; the one equal to `current` selected, the one clicked becomes `current`. Takes no
+/// clicks while the `Ui` is disabled (`ui.add_enabled_ui`). The tabs' response, changed when
+/// a click changed `current`.
+pub fn tab_bar<T: PartialEq, S: AsRef<str>>(
+    ui: &mut Ui,
+    current: &mut T,
+    tabs: impl IntoIterator<Item = (T, S)>,
+) -> Response {
+    let mut all: Option<Response> = None;
+    let mut picked = None;
+    let row = ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing.x = SPACE_XS;
         for (value, label) in tabs {
-            let selected = *value == current;
-            if tab(ui, label.as_ref(), None, selected).clicked() && !selected {
-                clicked = Some(*value);
+            let selected = value == *current;
+            let response = tab(ui, label.as_ref(), None, selected);
+            if response.clicked() && !selected {
+                picked = Some(value);
             }
+            all = Some(union(all.take(), response));
         }
     });
-    clicked
+    picked_response(all.unwrap_or(row.response), current, picked)
 }
 
 /// What an editor tab shows.

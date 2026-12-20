@@ -10,8 +10,6 @@ use crate::common::{self, PublicFn};
 /// Functions drawn into a `Ui` given first that still return `()` or `bool`, each with why.
 const LEAVES_ALLOWED: &[(&str, &str)] = &[
     ("controls/button.rs::wrap_before", "moves the cursor to the next line; it draws nothing"),
-    ("controls/choice.rs::choice_menu", "the bool is the change; B8 merges the selectors into one Response"),
-    ("controls/choice.rs::text_choice_menu", "the bool is the change; B8 merges the selectors into one Response"),
     ("feedback/mod.rs::toast", "the bool is this frame's dismissal; B9 turns the toasts into a builder"),
     ("feedback/mod.rs::toast_detailed", "the bool is this frame's dismissal; B9 merges it into the toast builder"),
     ("feedback/mod.rs::banner", "the bool is this frame's dismissal of a notice, as a toast's is"),
@@ -19,7 +17,7 @@ const LEAVES_ALLOWED: &[(&str, &str)] = &[
     ("canvas/bar.rs::view_bar_panel", "a panel of its own under the canvas; not in the B4 list"),
     ("canvas/bar.rs::navigator", "draws nothing before the canvas is first shown; not in the B4 list"),
     ("layout/grid.rs::card_grid", "a scroll area of the program's cards; not in the B4 list"),
-    ("nav/tabs.rs::steps", "B8 settles the tab and step selectors"),
+    ("nav/tabs.rs::steps", "shows where a flow is; nothing to pick or answer (spec keeps it)"),
     ("shell/panes.rs::show", "lays out the program's panes, each its own Ui; not in the B4 list"),
     ("shell/workbench.rs::show", "lays out the program's parts, each its own Ui; not in the B4 list"),
     ("shell/title_bar.rs::leading", "keeps room for the system's buttons; not in the B4 list"),

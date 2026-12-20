@@ -185,7 +185,8 @@ const CLASSES: [ClassColour; 3] =
 pub fn show(ui: &mut Ui, state: &mut State) {
     group(ui, "Shapes over a canvas", |ui| {
         caption(ui, SYNTHETIC);
-        if let Some(tool) = nav::segmented(ui, state.tool, &Tool::ALL) {
+        let mut tool = state.tool;
+        if nav::segmented(ui, &mut tool, Tool::ALL).changed() {
             state.choose(tool);
         }
         caption(ui, state.tool.help());

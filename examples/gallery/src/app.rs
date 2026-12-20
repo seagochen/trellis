@@ -167,9 +167,9 @@ impl Gallery {
                 }
             }
             Slot::Trailing => {
-                let dark = ctx.theme() == egui::Theme::Dark;
+                let mut dark = ctx.theme() == egui::Theme::Dark;
                 // The slot lays out right to left: Dark first reads Light, Dark.
-                if let Some(dark) = nav::segmented(ui, dark, &[(true, "Dark"), (false, "Light")]) {
+                if nav::segmented(ui, &mut dark, [(true, "Dark"), (false, "Light")]).changed() {
                     ctx.set_theme(if dark { egui::Theme::Dark } else { egui::Theme::Light });
                 }
             }

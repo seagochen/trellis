@@ -85,15 +85,9 @@ fn settings(ui: &mut Ui, state: &mut State) {
 fn workbench(ui: &mut Ui, state: &mut State) {
     ui.horizontal(|ui| {
         let shapes = [(PanelShape::Folded, "Folded"), (PanelShape::Open, "Open"), (PanelShape::Maximized, "Maximized")];
-        if let Some(shape) = nav::segmented(ui, state.panel, &shapes) {
-            state.panel = shape;
-        }
+        nav::segmented(ui, &mut state.panel, shapes);
         ui.add_space(tokens::SPACE_L);
-        if let Some(tone) =
-            nav::segmented(ui, state.status, &[(StatusTone::Plain, "Plain"), (StatusTone::Accent, "Accent")])
-        {
-            state.status = tone;
-        }
+        nav::segmented(ui, &mut state.status, [(StatusTone::Plain, "Plain"), (StatusTone::Accent, "Accent")]);
     });
     ui.add_space(tokens::SPACE_S);
     let emphasis = if state.status == StatusTone::Accent { StatusEmphasis::OnAccent } else { StatusEmphasis::Plain };
@@ -186,11 +180,7 @@ fn editor(ui: &mut Ui) {
 
 /// The editing area split into panes.
 fn panes(ui: &mut Ui, state: &mut State) {
-    if let Some(split) =
-        nav::segmented(ui, state.split, &[(Split::One, "One"), (Split::Two, "Two"), (Split::Four, "Four")])
-    {
-        state.split = split;
-    }
+    nav::segmented(ui, &mut state.split, [(Split::One, "One"), (Split::Two, "Two"), (Split::Four, "Four")]);
     ui.add_space(tokens::SPACE_S);
     boxed(ui, 160.0, |ui| {
         Panes::new(ui, state.split).show(ui, |ui, pane| {

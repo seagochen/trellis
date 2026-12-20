@@ -478,7 +478,7 @@ fn opened_by(opener: Opener) -> egui_kittest::Harness<'static, Entries> {
                     button.rect
                 }
                 Opener::Combo => {
-                    crate::controls::combo_box(ui, "edit", "Edit").show_ui(ui, |ui| entries(ui, drawn)).response.rect
+                    crate::controls::combo_box("edit").show_ui(ui, "Edit", |ui| entries(ui, drawn)).response.rect
                 }
             };
         },
@@ -633,8 +633,9 @@ fn a_disabled_item_is_never_chosen_and_a_checked_one_is_ticked() {
     }
 }
 
-/// A segmented control answers a click on another option, never on the current one; a tab
-/// bar the same; a tab with a count is wider by its badge.
+/// A segmented control takes a click on another option as the current one, changed, and a
+/// click on the current one as no change; a tab bar the same; a tab with a count is wider by
+/// its badge.
 #[test]
 fn segments_and_tabs_answer_clicks_on_other_options() {
     #[derive(Clone, Copy, PartialEq, Debug)]
@@ -647,19 +648,30 @@ fn segments_and_tabs_answer_clicks_on_other_options() {
         let dark = theme.dark;
         let ctx = crate::testing::in_theme(theme);
         let mut got = (None, None);
-        let mut find = |ui: &mut Ui| {
-            got.0 = segmented(ui, View::Grid, &options).or(got.0);
-            got.1 = tab_bar(ui, View::Grid, &options).or(got.1);
+        let find = |ui: &mut Ui, got: &mut (Option<View>, Option<View>)| {
+            let (mut segment, mut tab) = (View::Grid, View::Grid);
+            if segmented(ui, &mut segment, options).changed() {
+                got.0 = Some(segment);
+            }
+            if tab_bar(ui, &mut tab, options).changed() {
+                got.1 = Some(tab);
+            }
         };
         // The first segment and the first tab are the current ones: nothing is answered.
         let mut first = (Rect::NOTHING, Rect::NOTHING);
         frame_ctx(&ctx, Vec::new(), |ui| {
-            first.0 = ui.scope(|ui| segmented(ui, View::Grid, &options)).response.rect;
-            first.1 = ui.scope(|ui| tab_bar(ui, View::Grid, &options)).response.rect;
+            first.0 = ui.scope(|ui| segmented(ui, &mut View::Grid, options)).response.rect;
+            first.1 = ui.scope(|ui| tab_bar(ui, &mut View::Grid, options)).response.rect;
         });
         for rect in [first.0, first.1] {
+            for event in click(egui::pos2(rect.left() + 20.0, rect.center().y)) {
+                frame_ctx(&ctx, vec![event], |ui| find(ui, &mut got));
+            }
+        }
+        assert_eq!(got, (None, None), "{dark}: the current one is no change");
+        for rect in [first.0, first.1] {
             for event in click(egui::pos2(rect.right() - 20.0, rect.center().y)) {
-                frame_ctx(&ctx, vec![event], &mut find);
+                frame_ctx(&ctx, vec![event], |ui| find(ui, &mut got));
             }
         }
         assert_eq!(got, (Some(View::List), Some(View::List)), "{dark}");
@@ -672,6 +684,47 @@ fn segments_and_tabs_answer_clicks_on_other_options() {
         });
         assert!(widths.1 > widths.0 + 10.0, "{widths:?}");
     }
+}
+
+/// From the keyboard a focused segment or tab is picked with Enter; in a disabled `Ui` neither
+/// takes a click or a key.
+#[test]
+fn segments_and_tabs_take_the_keyboard_and_respect_a_disabled_ui() {
+    use egui::accesskit::Role;
+    use egui_kittest::kittest::NodeT;
+    let options = [(0_u8, "Grid"), (1, "List"), (2, "Board")];
+    let mut harness = egui_kittest::Harness::builder().build_ui_state(
+        move |ui, state: &mut (u8, u8, bool, u32)| {
+            let (segment, tab, enabled, changes) = state;
+            ui.add_enabled_ui(*enabled, |ui| {
+                *changes += u32::from(segmented(ui, segment, options).changed());
+                *changes += u32::from(tab_bar(ui, tab, options).changed());
+            });
+        },
+        (0, 0, true, 0),
+    );
+    crate::look::install(&harness.ctx);
+    harness.run();
+    let buttons = harness.query_all_by_role_and_label(Role::Button, "List").collect::<Vec<_>>();
+    assert_eq!(buttons.len(), 2, "a segment and a tab");
+    buttons[0].focus();
+    harness.run();
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert_eq!(harness.state(), &(1, 0, true, 1), "Enter picks the focused segment");
+    harness.query_all_by_role_and_label(Role::Button, "Board").nth(1).expect("the tab").focus();
+    harness.run();
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert_eq!(harness.state(), &(1, 2, true, 2), "Enter picks the focused tab");
+    harness.state_mut().2 = false;
+    harness.run();
+    for button in harness.query_all_by_role_and_label(Role::Button, "Grid") {
+        assert!(button.accesskit_node().is_disabled());
+        button.click();
+    }
+    harness.run();
+    assert_eq!(harness.state(), &(1, 2, false, 2), "disabled: nothing is picked");
 }
 
 /// Steps shrink proportionally when the row is too narrow for them.

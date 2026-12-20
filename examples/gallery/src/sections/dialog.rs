@@ -45,15 +45,11 @@ pub fn show(ui: &mut Ui, state: &mut State) {
         ui.horizontal(|ui| {
             let widths =
                 [(DialogWidth::Narrow, "Narrow"), (DialogWidth::Medium, "Medium"), (DialogWidth::Wide, "Wide")];
-            if let Some(width) = nav::segmented(ui, state.width, &widths) {
-                state.width = width;
-            }
+            nav::segmented(ui, &mut state.width, widths);
             ui.add_space(tokens::SPACE_L);
             let kinds =
                 [(DialogKind::Form, "Form"), (DialogKind::Explanation, "Explanation"), (DialogKind::Media, "Media")];
-            if let Some(kind) = nav::segmented(ui, state.kind, &kinds) {
-                state.kind = kind;
-            }
+            nav::segmented(ui, &mut state.kind, kinds);
         });
         caption(ui, "A form keeps what was typed when the backdrop is clicked; an explanation or a picture closes.");
         ui.horizontal(|ui| {

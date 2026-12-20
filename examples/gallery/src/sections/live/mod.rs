@@ -151,9 +151,7 @@ fn video(ui: &mut Ui, state: &mut State) {
         caption(ui, &format!("No thread for the frames: {problem}"));
     }
     let options = [(Choice::Playing, "Playing"), (Choice::Paused, "Paused"), (Choice::NoSignal, "No signal")];
-    if let Some(choice) = nav::segmented(ui, state.choice, &options) {
-        state.choice = choice;
-    }
+    nav::segmented(ui, &mut state.choice, options);
     ui.add_space(tokens::SPACE_S);
     let status = match state.choice {
         Choice::Playing => Status::Playing,

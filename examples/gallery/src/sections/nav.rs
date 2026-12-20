@@ -65,9 +65,7 @@ pub fn show(ui: &mut Ui, state: &mut State) {
 /// A tab bar, panel tabs, editor tabs, a segmented control and steps.
 fn tabs(ui: &mut Ui, state: &mut State) {
     let pages = [(0, "Overview"), (1, "Images"), (2, "Classes"), (3, "Runs")];
-    if let Some(tab) = nav::tab_bar(ui, state.tab, &pages) {
-        state.tab = tab;
-    }
+    nav::tab_bar(ui, &mut state.tab, pages);
     ui.add_space(tokens::SPACE_S);
     ui.horizontal(|ui| {
         for (at, (label, count)) in
@@ -98,9 +96,7 @@ fn tabs(ui: &mut Ui, state: &mut State) {
     caption(ui, "Editor tabs: shown, with changes not saved (the dot), changed elsewhere too (danger).");
     ui.add_space(tokens::SPACE_S);
     ui.horizontal(|ui| {
-        if let Some(segment) = nav::segmented(ui, state.segment, &[(0, "List"), (1, "Grid"), (2, "Board")]) {
-            state.segment = segment;
-        }
+        nav::segmented(ui, &mut state.segment, [(0, "List"), (1, "Grid"), (2, "Board")]);
         ui.add_space(tokens::SPACE_XL);
         let steps = [(0, "Source"), (1, "Classes"), (2, "Split"), (3, "Review")];
         let at = state.step;

@@ -203,7 +203,7 @@ mod tests {
         }),
         ("combo_box", |ui| {
             let mut chosen = 0;
-            controls::combo_box(ui, "c", "One").choose(ui, &mut chosen, [(0, "One"), (1, "Two")])
+            controls::combo_box("c").choose(ui, &mut chosen, [(0, "One"), (1, "Two")])
         }),
         ("choice_card", |ui| {
             layout::choice_card(ui, false, |ui| {

@@ -4,13 +4,13 @@
 //!
 //! - [`button`](mod@button): buttons by appearance, icon and tool buttons, the × that dismisses;
 //! - [`link`]: links, alone or after an icon, the one way Trellis draws a link;
-//! - [`combo`]: combo boxes kept whole in a wrapping row, their lists made of menu items;
+//! - [`combo`]: combo boxes, the one drop-down that picks a value, kept whole in a wrapping
+//!   row, their lists made of menu items;
 //! - [`field`]: labels, hints and errors, text and search inputs, path fields;
 //! - [`number`]: a number typed or dragged, at a control's height;
 //! - [`chip`](mod@chip): small tinted tags, whole, cut or wrapped to a width, or painted where
 //!   no widget is laid out;
-//! - [`choice`]: sliders, toggles, choice lists, captions that open a menu, and suggestion
-//!   lists.
+//! - [`choice`]: sliders, toggles, captions that open a menu, and suggestion lists.
 
 pub mod button;
 pub mod chip;
@@ -26,9 +26,7 @@ pub use button::{
     more_action, primary_button, refresh, secondary_button, styled, tool_button, wrap_before,
 };
 pub use chip::{chip, chip_fitted, chip_wrapped, paint_chip, tag_frame};
-pub use choice::{
-    Suggestion, choice_menu, selection_popup, slider, suggestions, text_choice_menu, text_menu_button, toggle,
-};
+pub use choice::{Suggestion, slider, suggestions, text_menu_button, toggle};
 pub use combo::{ComboBox, combo_box, combo_option};
 pub use field::{
     PathAction, PathFieldResponse, browse_field, field_error, field_hint, field_label, info, path_field, search_field,
