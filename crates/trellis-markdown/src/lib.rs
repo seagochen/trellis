@@ -21,9 +21,11 @@
 //!   arguments as deep ([`math`]): deeper, the block or the formula is shown as its source;
 //! - a formula is at most [`math::SOURCE_LIMIT`] bytes long, and its size is held between the
 //!   look's least and greatest maths size;
-//! - a document is read up to [`DOCUMENT_LIMIT`] bytes, and a note says the rest is not shown:
-//!   laying out text takes egui some 170 bytes of memory a byte (a 4 MB document drawn whole
-//!   would take some 0.7 GB), so the limit bounds what drawing any document takes;
+//! - a document is read up to [`DOCUMENT_LIMIT`] bytes, and the text read from it is no more
+//!   (links by reference repeat their address each time they are used), a note saying the
+//!   rest is not shown: laying out text takes egui some 170 bytes of memory a byte (a 4 MB
+//!   document drawn whole would take some 0.7 GB), so the limit bounds what drawing any
+//!   document takes;
 //! - a flowchart has at most [`mermaid::NODE_LIMIT`] nodes and [`mermaid::LINK_LIMIT`] links,
 //!   more and its source is shown under a note saying it is too large;
 //! - a document and a flowchart are read once while their source stays the same, not every frame.
@@ -51,9 +53,10 @@ pub use render::{code_frame, code_header, heading_size};
 /// a bounded stack whatever its source, well within a thread's 2 MiB.
 pub const NESTING_LIMIT: usize = 32;
 
-/// The longest document read, in bytes of its source: the rest of a longer one is not shown,
-/// a note says so ([`parse`], [`Block::Omitted`]). Text laid out by egui takes some 170 bytes of
-/// memory a byte, so a document drawn takes at most some 90 MB whatever its source.
+/// The longest document read, in bytes of its source, and the most text read from it, in bytes:
+/// the rest of a longer one is not shown, a note says so ([`parse`], [`Block::Omitted`]). Text
+/// laid out by egui takes some 170 bytes of memory a byte, so a document drawn takes at most
+/// some 90 MB whatever its source.
 pub const DOCUMENT_LIMIT: usize = 512 * 1024;
 
 /// What the program showing Markdown adds: how links open, code is coloured, diagrams are

@@ -129,10 +129,7 @@ fn parse(source: &str) -> Result<Chart, Undrawn> {
         if matches!(first, "subgraph" | "end" | "classDef" | "class" | "style" | "linkStyle" | "click" | "direction") {
             continue;
         }
-        read_statement(&mut chart, statement).ok_or(Undrawn::Unsupported)?;
-        if chart.too_large() {
-            return Err(Undrawn::TooLarge);
-        }
+        read_statement(&mut chart, statement)?;
     }
     if chart.nodes.is_empty() {
         return Err(Undrawn::Unsupported);
@@ -140,17 +137,21 @@ fn parse(source: &str) -> Result<Chart, Undrawn> {
     Ok(chart)
 }
 
-/// One statement: a node, or nodes chained by links.
-fn read_statement(chart: &mut Chart, statement: &str) -> Option<()> {
-    let (id, text, mut rest) = read_node(statement)?;
+/// One statement: a node, or nodes chained by links. Read no further than past the limits,
+/// however long the chain.
+fn read_statement(chart: &mut Chart, statement: &str) -> Result<(), Undrawn> {
+    let (id, text, mut rest) = read_node(statement).ok_or(Undrawn::Unsupported)?;
     let mut previous = chart.node(&id, text);
     loop {
+        if chart.too_large() {
+            return Err(Undrawn::TooLarge);
+        }
         rest = rest.trim_start();
         if rest.is_empty() {
-            return Some(());
+            return Ok(());
         }
-        let ((arrow, dotted, label), after) = read_link(rest)?;
-        let (id, text, after) = read_node(after)?;
+        let ((arrow, dotted, label), after) = read_link(rest).ok_or(Undrawn::Unsupported)?;
+        let (id, text, after) = read_node(after).ok_or(Undrawn::Unsupported)?;
         let index = chart.node(&id, text);
         chart.links.push(Link { from: previous, to: index, text: label, arrow, dotted });
         previous = index;
@@ -186,18 +187,19 @@ fn read_node(text: &str) -> Option<(String, Given, &str)> {
 /// A link at the start of `text`: (arrow, dotted, its text), and what follows.
 fn read_link(text: &str) -> Option<(LinkKind, &str)> {
     let text = text.trim_start();
-    // `-- text -->` / `== text ==>` / `-. text .->`
+    // `-- text -->` / `== text ==>` / `-. text .->`: its text runs to the first closing that
+    // comes, the longer of two at one place (`.->` over `.-`).
     for (open, closes) in [("--", ["-->", "---"]), ("==", ["==>", "==="]), ("-.", [".->", ".-"])] {
         if let Some(rest) = text.strip_prefix(open)
             && !rest.starts_with(['-', '>', '=', '.'])
+            && let Some((at, close)) = closes
+                .iter()
+                .filter_map(|close| rest.find(close).map(|at| (at, *close)))
+                .min_by_key(|(at, close)| (*at, std::cmp::Reverse(close.len())))
         {
-            for close in closes {
-                if let Some(at) = rest.find(close) {
-                    let label = rest[..at].trim().to_string();
-                    let arrow = close.ends_with('>');
-                    return Some(((arrow, open == "-.", Some(label)), &rest[at + close.len()..]));
-                }
-            }
+            let label = rest[..at].trim().to_string();
+            let arrow = close.ends_with('>');
+            return Some(((arrow, open == "-.", Some(label)), &rest[at + close.len()..]));
         }
     }
     let operators = ["-.->", "-.-", "==>", "===", "-->", "---"];
@@ -328,22 +330,10 @@ pub(crate) fn draw(ui: &mut Ui, source: &str) -> Result<egui::Response, Undrawn>
         .iter()
         .map(|node| ui.fonts_mut(|fonts| fonts.layout_no_wrap(node.text.clone(), font.clone(), palette.text)))
         .collect();
-    let sizes: Vec<Vec2> = chart
-        .nodes
-        .iter()
-        .zip(&galleys)
-        .map(|(node, galley)| {
-            let pad = if node.shape == Shape::Diamond { MARKDOWN_FLOW_DIAMOND_PAD } else { MARKDOWN_FLOW_BOX_PAD };
-            galley.size() + pad
-        })
-        .collect();
+    let sizes: Vec<Vec2> =
+        chart.nodes.iter().zip(&galleys).map(|(node, galley)| node_size(node.shape, galley.size())).collect();
     let arrangement = arrange(chart, layer, &sizes, lanes);
-    let total = if chart.down {
-        egui::vec2(arrangement.widest + 2.0 * arrangement.margin, arrangement.along + 2.0 * MARKDOWN_FLOW_EDGE)
-    } else {
-        egui::vec2(arrangement.along + 2.0 * MARKDOWN_FLOW_EDGE, arrangement.widest + 2.0 * arrangement.margin)
-    };
-    let (rect, response) = ui.allocate_exact_size(total, Sense::hover());
+    let (rect, response) = ui.allocate_exact_size(extent(chart, &arrangement), Sense::hover());
     let centres = centres(chart, &arrangement, &sizes, rect);
     let painter = ui.painter_at(rect);
     for (link, &lane) in chart.links.iter().zip(lanes) {
@@ -357,6 +347,24 @@ pub(crate) fn draw(ui: &mut Ui, source: &str) -> Result<egui::Response, Undrawn>
         painter.galley(centres[index] - galley.size() / 2.0, galley, palette.text);
     }
     Ok(response)
+}
+
+/// The room a node of `shape` takes, its text `text` large: the text and the shape's padding,
+/// a circle's as wide as it is tall (as [`node_ui`] paints it).
+fn node_size(shape: Shape, text: Vec2) -> Vec2 {
+    match shape {
+        Shape::Diamond => text + MARKDOWN_FLOW_DIAMOND_PAD,
+        Shape::Circle => Vec2::splat((text + MARKDOWN_FLOW_BOX_PAD).max_elem()),
+        Shape::Box | Shape::Round => text + MARKDOWN_FLOW_BOX_PAD,
+    }
+}
+
+/// How large the chart laid out as `arrangement` is drawn: its layers, the room beside them and
+/// an edge before the first layer and after the last.
+fn extent(chart: &Chart, arrangement: &Arrangement) -> Vec2 {
+    let across = arrangement.widest + 2.0 * arrangement.margin;
+    let along = arrangement.along + 2.0 * MARKDOWN_FLOW_EDGE;
+    if chart.down { egui::vec2(across, along) } else { egui::vec2(along, across) }
 }
 
 /// Each link's lane: how far across its way its middle runs from the straight line between its
@@ -411,12 +419,13 @@ fn arrange(chart: &Chart, layer: &[usize], sizes: &[Vec2], lanes: &[f32]) -> Arr
     Arrangement { members, thickness, breadth, widest, along, margin }
 }
 
-/// Each node's centre, the chart drawn in `rect`.
+/// Each node's centre, the chart drawn in `rect`: the layers an edge in from either end.
 fn centres(chart: &Chart, arrangement: &Arrangement, sizes: &[Vec2], rect: Rect) -> Vec<Pos2> {
     let (gap_layers, gap_nodes) = (MARKDOWN_FLOW_LAYER_GAP, MARKDOWN_FLOW_NODE_GAP);
     let Arrangement { members, thickness, breadth, widest, along, margin } = arrangement;
     let mut centres = vec![Pos2::ZERO; chart.nodes.len()];
-    let mut offset = MARKDOWN_FLOW_EDGE;
+    // Along the layers from the first edge; the edge itself is added once, below.
+    let mut offset = 0.0;
     for (at, nodes) in members.iter().enumerate() {
         let layer_at = if chart.reversed { along - offset - thickness[at] } else { offset } + thickness[at] / 2.0;
         let mut across = margin + (widest - breadth[at]) / 2.0;
@@ -506,7 +515,7 @@ fn node_ui(painter: &egui::Painter, shape: Shape, rect: Rect, fill: egui::Color3
             painter.rect(rect, rect.height() / 2.0, fill, border, egui::StrokeKind::Inside);
         }
         Shape::Circle => {
-            painter.circle(rect.center(), rect.size().max_elem() / 2.0, fill, border);
+            painter.circle(rect.center(), rect.size().min_elem() / 2.0, fill, border);
         }
         Shape::Diamond => {
             let c = rect.center();
@@ -630,6 +639,69 @@ mod tests {
         assert_eq!(parse(&chain(NODE_LIMIT + 1)), Err(Undrawn::TooLarge));
         assert!(parse(&("graph TD\n".to_string() + &"A --> B\n".repeat(LINK_LIMIT))).is_ok());
         assert_eq!(parse(&("graph TD\n".to_string() + &"A --> B\n".repeat(LINK_LIMIT + 1))), Err(Undrawn::TooLarge));
+    }
+
+    /// One statement chaining more nodes or links than are drawn is read no further than one
+    /// past the limit.
+    #[test]
+    fn a_chain_past_the_limits_stops_at_them() {
+        let nodes: String = (0..50_000).map(|node| format!("N{node} --> ")).collect::<String>() + "N50000";
+        let mut chart = Chart::default();
+        let _ = read_statement(&mut chart, &nodes);
+        assert_eq!(chart.nodes.len(), NODE_LIMIT + 1);
+        let links = "A --> B --> ".repeat(LINK_LIMIT) + "A";
+        let mut chart = Chart::default();
+        let _ = read_statement(&mut chart, &links);
+        assert_eq!(chart.links.len(), LINK_LIMIT + 1);
+        for chain in [nodes, links] {
+            assert_eq!(parse(&format!("flowchart TD\n{chain}")), Err(Undrawn::TooLarge));
+        }
+    }
+
+    /// Chained links of every kind, with text or not, each join the next node: none is taken for
+    /// the text of another.
+    #[test]
+    fn mixed_chained_links_keep_every_node() {
+        for (source, texts) in [
+            ("graph TD\n A --> B -- x --- C --> D", [None, Some("x"), None]),
+            ("graph TD\n A -- x --- B --> C -- y --> D", [Some("x"), None, Some("y")]),
+            ("graph TD\n A -. x .- B -.-> C -. y .-> D", [Some("x"), None, Some("y")]),
+            ("graph TD\n A == x === B ==> C == y ==> D", [Some("x"), None, Some("y")]),
+        ] {
+            let chart = parse(source).expect("a flowchart");
+            let ids: Vec<&str> = chart.nodes.iter().map(|node| node.id.as_str()).collect();
+            assert_eq!(ids, ["A", "B", "C", "D"], "{source}");
+            let read: Vec<Option<&str>> = chart.links.iter().map(|link| link.text.as_deref()).collect();
+            assert_eq!(read, texts, "{source}");
+        }
+        let chart = parse("graph TD\n A -. x .- B -. y .-> C").expect("a flowchart");
+        let arrows: Vec<bool> = chart.links.iter().map(|link| link.arrow).collect();
+        assert_eq!(arrows, [false, true]);
+    }
+
+    /// In every direction the chart has as much room before its first layer as after its last;
+    /// a circle, as wide as its text, is within the chart and clear of the next layer.
+    #[test]
+    fn every_direction_has_even_edges_and_circles_fit_their_layer() {
+        for direction in ["TD", "BT", "LR", "RL"] {
+            let chart =
+                parse(&format!("graph {direction}\n A((a circle with a long text)) --> B --> C")).expect("a flowchart");
+            let text = [egui::vec2(120.0, 16.0), egui::vec2(20.0, 16.0), egui::vec2(20.0, 16.0)];
+            let sizes: Vec<Vec2> =
+                chart.nodes.iter().zip(text).map(|(node, text)| node_size(node.shape, text)).collect();
+            let arrangement = arrange(&chart, &layers(&chart), &sizes, &lanes(&chart));
+            let rect = Rect::from_min_size(egui::pos2(10.0, 20.0), extent(&chart, &arrangement));
+            let centres = centres(&chart, &arrangement, &sizes, rect);
+            let boxes: Vec<Rect> = centres.iter().zip(&sizes).map(|(c, s)| Rect::from_center_size(*c, *s)).collect();
+            let along = |r: Rect| if chart.down { r.y_range() } else { r.x_range() };
+            let whole = along(rect);
+            let before = boxes.iter().map(|r| along(*r).min).fold(f32::INFINITY, f32::min) - whole.min;
+            let after = whole.max - boxes.iter().map(|r| along(*r).max).fold(f32::NEG_INFINITY, f32::max);
+            assert!((before - after).abs() < 0.01 && (before - MARKDOWN_FLOW_EDGE).abs() < 0.01, "{direction}");
+            let circle = Rect::from_center_size(centres[0], Vec2::splat(sizes[0].max_elem()));
+            assert!(rect.contains_rect(circle), "{direction}: {circle:?} in {rect:?}");
+            assert!(!circle.intersects(boxes[1]), "{direction}: {circle:?} and {:?}", boxes[1]);
+        }
     }
 
     #[test]

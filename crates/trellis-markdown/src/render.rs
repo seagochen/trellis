@@ -21,18 +21,28 @@ pub(crate) struct Context<'h> {
     streaming: bool,
     /// The blocks keyed so far: the next one's number.
     next: usize,
+    /// The formulas drawn so far: the next one's number. Formulas are keyed apart from the
+    /// blocks, so a block's key depends only on the blocks before it, not on which formulas
+    /// are wide enough to scroll.
+    next_math: usize,
 }
 
 impl<'h> Context<'h> {
     /// Drawing for `host`, keys made from `salt`.
     pub(crate) fn new(host: &'h mut dyn Host, salt: egui::Id, streaming: bool) -> Self {
-        Self { host, salt, streaming, next: 0 }
+        Self { host, salt, streaming, next: 0, next_math: 0 }
     }
 
     /// The key of the next block that keeps something (a scroll area, a diagram).
     fn next_id(&mut self) -> egui::Id {
         self.next += 1;
         self.salt.with(self.next)
+    }
+
+    /// The key of the next formula, whether it scrolls or not.
+    fn next_math_id(&mut self) -> egui::Id {
+        self.next_math += 1;
+        self.salt.with(("math", self.next_math))
     }
 }
 
@@ -510,12 +520,13 @@ fn link_job(ui: &Ui, text: &str, style: Style, setting: Setting) -> LayoutJob {
 /// Inline maths: in the row, or, wider than a whole row, on a row of its own scrolled sideways
 /// as a code block is.
 fn maths_ui(ui: &mut Ui, source: &str, setting: Setting, cx: &mut Context<'_>) {
+    let id = cx.next_math_id();
     let width = ui.available_width();
     if math::size(ui, source, setting.size).x <= width {
         math::show(ui, source, setting.size);
         return;
     }
-    egui::ScrollArea::horizontal().id_salt(cx.next_id()).max_width(width).show(ui, |ui| {
+    egui::ScrollArea::horizontal().id_salt(id).max_width(width).show(ui, |ui| {
         math::show(ui, source, setting.size);
     });
 }
