@@ -3,7 +3,7 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use egui::{Align, FontId, Layout, RichText, Ui, Vec2};
+use egui::{Align, FontId, Layout, Response, RichText, Ui, Vec2};
 
 use super::text::chord_caps;
 use super::{Group, Words, keys_text};
@@ -30,8 +30,9 @@ pub fn sheet_open() -> bool {
 /// pressed together, `/` between alternatives, on one line.
 ///
 /// The caps take the room they need, as tall as a key rather than a control, and sit centred
-/// on the line they are put in, at its start or (right to left) at its end.
-pub fn keycaps(ui: &mut Ui, keys: &str) {
+/// on the line they are put in, at its start or (right to left) at its end. The response is
+/// the whole line's.
+pub fn keycaps(ui: &mut Ui, keys: &str) -> Response {
     let palette = Palette::of(ui);
     let edge = palette.line(palette.border_strong);
     let pieces = cap_pieces(keys);
@@ -60,7 +61,8 @@ pub fn keycaps(ui: &mut Ui, keys: &str) {
                 }
             }
         }
-    });
+    })
+    .response
 }
 
 /// A part of a line of key caps, in the order shown.

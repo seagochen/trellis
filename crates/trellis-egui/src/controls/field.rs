@@ -37,23 +37,23 @@ pub fn field_label(ui: &mut Ui, text: &str, required: bool) -> Response {
 
 /// The line under a form field: what it takes, or (`problem`) what is wrong with what was
 /// typed, in the danger colour; small, and no line starts with punctuation.
-pub fn field_hint(ui: &mut Ui, text: &str, problem: bool) {
+pub fn field_hint(ui: &mut Ui, text: &str, problem: bool) -> Response {
     let text = crate::text::held_lines(ui, text);
     let colours = Palette::of(ui);
     let colour = if problem { colours.danger } else { colours.text_muted };
-    ui.add(egui::Label::new(RichText::new(text).small().color(colour)).wrap());
+    ui.add(egui::Label::new(RichText::new(text).small().color(colour)).wrap())
 }
 
 /// What is wrong with the field drawn at `rect`: the field outlined in the danger colour, and
-/// why under it.
-pub fn field_error(ui: &mut Ui, rect: egui::Rect, message: &str) {
+/// why under it; the response is the line saying why.
+pub fn field_error(ui: &mut Ui, rect: egui::Rect, message: &str) -> Response {
     let palette = Palette::of(ui);
     ui.painter().rect_stroke(rect, RADIUS, palette.line(palette.danger), egui::StrokeKind::Outside);
-    field_hint(ui, message, true);
+    field_hint(ui, message, true)
 }
 
 /// A help `icon` saying `text` on hover, in the information ink (softer until hovered).
-pub fn info<'a>(ui: &mut Ui, icon: impl Into<ImageSource<'a>>, text: &str) {
+pub fn info<'a>(ui: &mut Ui, icon: impl Into<ImageSource<'a>>, text: &str) -> Response {
     let (rect, response) = ui.allocate_exact_size(INFO_BOX, egui::Sense::hover());
     let colours = Palette::of(ui);
     let ink = if response.hovered() { colours.info_ink } else { colours.info_resting() };
@@ -63,7 +63,7 @@ pub fn info<'a>(ui: &mut Ui, icon: impl Into<ImageSource<'a>>, text: &str) {
         icon.into(),
         ink,
     );
-    response.on_hover_text(text);
+    response.on_hover_text(text)
 }
 
 /// What a [`path_field`]'s buttons ask for.
@@ -201,7 +201,9 @@ mod tests {
         for theme in crate::look::Theme::ALL {
             let ctx = crate::testing::in_theme(theme);
             crate::testing::with_icons(&ctx);
-            let output = frame_ctx(&ctx, Vec::new(), |ui| info(ui, crate::testing::icon(), "Help"));
+            let output = frame_ctx(&ctx, Vec::new(), |ui| {
+                info(ui, crate::testing::icon(), "Help");
+            });
             let resting = theme.palette().info_resting();
             let drawn = crate::testing::shapes(&output.shapes).iter().any(
                 |shape| matches!(shape, egui::Shape::Mesh(mesh) if mesh.vertices.first().is_some_and(|v| v.color == resting)),

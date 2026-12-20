@@ -4,7 +4,7 @@
 //! [`body_ui`] and [`go_label`] are its parts. Its words are Trellis's own, in eight
 //! languages ([`crate::words`]).
 
-use egui::{RichText, Ui};
+use egui::{Response, RichText, Ui};
 use trellis_i18n::Arg;
 
 use crate::look::{Palette, RADIUS_SMALL, SPACE_M, SPACE_S, SPACE_XS};
@@ -64,40 +64,47 @@ pub fn go_label(facts: &HostKeyFacts) -> String {
 }
 
 /// The dialog's body: what the host's key means (a warning when it changed), the
-/// fingerprints to compare, what trusting writes where, and the last error.
-pub fn body_ui(ui: &mut Ui, facts: &HostKeyFacts) {
-    let colours = Palette::of(ui);
-    let (key_type, fingerprint) = &facts.presented;
-    let paragraph = |ui: &mut Ui, text: String, colour| {
-        ui.add(egui::Label::new(RichText::new(text).color(colour)).wrap());
-    };
-    ui.add_space(SPACE_S);
-    if facts.changed {
-        paragraph(ui, say("trellis-hostkey-changed-warning", &[]), colours.text);
-        ui.add_space(SPACE_M);
-        for (recorded_type, recorded) in &facts.recorded {
-            let label = say("trellis-hostkey-recorded", &[("key_type", key_name(recorded_type).into())]);
-            fingerprint_row(ui, &colours, &label, recorded);
-        }
-        let label = say("trellis-hostkey-current", &[("key_type", key_name(key_type).into())]);
-        fingerprint_row(ui, &colours, &label, fingerprint);
-        ui.add_space(SPACE_M);
-        paragraph(ui, say("trellis-hostkey-changed-steps", &[]), colours.text_muted);
-    } else {
-        paragraph(ui, say("trellis-hostkey-unknown", &[]), colours.text);
-        ui.add_space(SPACE_M);
-        let label = say("trellis-hostkey-fingerprint", &[("key_type", key_name(key_type).into())]);
-        fingerprint_row(ui, &colours, &label, fingerprint);
-        ui.add_space(SPACE_M);
-        let hint =
-            if facts.shared_with_terminal { "trellis-hostkey-trust-hint" } else { "trellis-hostkey-trust-hint-app" };
-        let text = say(hint, &[("known_hosts", facts.known_hosts.clone().into())]);
-        ui.add(egui::Label::new(RichText::new(text).small().color(colours.text_muted)).wrap());
-    }
-    if let Some(error) = &facts.error {
+/// fingerprints to compare, what trusting writes where, and the last error. The response is
+/// the whole body's.
+pub fn body_ui(ui: &mut Ui, facts: &HostKeyFacts) -> Response {
+    ui.scope(|ui| {
+        let colours = Palette::of(ui);
+        let (key_type, fingerprint) = &facts.presented;
+        let paragraph = |ui: &mut Ui, text: String, colour| {
+            ui.add(egui::Label::new(RichText::new(text).color(colour)).wrap());
+        };
         ui.add_space(SPACE_S);
-        ui.add(egui::Label::new(RichText::new(error).small().color(colours.danger)).wrap());
-    }
+        if facts.changed {
+            paragraph(ui, say("trellis-hostkey-changed-warning", &[]), colours.text);
+            ui.add_space(SPACE_M);
+            for (recorded_type, recorded) in &facts.recorded {
+                let label = say("trellis-hostkey-recorded", &[("key_type", key_name(recorded_type).into())]);
+                fingerprint_row(ui, &colours, &label, recorded);
+            }
+            let label = say("trellis-hostkey-current", &[("key_type", key_name(key_type).into())]);
+            fingerprint_row(ui, &colours, &label, fingerprint);
+            ui.add_space(SPACE_M);
+            paragraph(ui, say("trellis-hostkey-changed-steps", &[]), colours.text_muted);
+        } else {
+            paragraph(ui, say("trellis-hostkey-unknown", &[]), colours.text);
+            ui.add_space(SPACE_M);
+            let label = say("trellis-hostkey-fingerprint", &[("key_type", key_name(key_type).into())]);
+            fingerprint_row(ui, &colours, &label, fingerprint);
+            ui.add_space(SPACE_M);
+            let hint = if facts.shared_with_terminal {
+                "trellis-hostkey-trust-hint"
+            } else {
+                "trellis-hostkey-trust-hint-app"
+            };
+            let text = say(hint, &[("known_hosts", facts.known_hosts.clone().into())]);
+            ui.add(egui::Label::new(RichText::new(text).small().color(colours.text_muted)).wrap());
+        }
+        if let Some(error) = &facts.error {
+            ui.add_space(SPACE_S);
+            ui.add(egui::Label::new(RichText::new(error).small().color(colours.danger)).wrap());
+        }
+    })
+    .response
 }
 
 /// A fingerprint under its label, in a box people can select it from.
@@ -173,7 +180,9 @@ mod tests {
         trellis_i18n::set_thread_language(Some("en"));
         let ctx = egui::Context::default();
         for changed in [false, true] {
-            let mut output = ctx.run_ui(egui::RawInput::default(), |ui| body_ui(ui, &facts(changed)));
+            let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+                body_ui(ui, &facts(changed));
+            });
             output.textures_delta.clear();
             let shown = texts(&output.shapes);
             let at = |wanted: &str| shown.iter().position(|text| text == wanted);

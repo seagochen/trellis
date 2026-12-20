@@ -150,13 +150,15 @@ pub fn spinner(ui: &mut Ui) -> egui::Response {
     ui.add(egui::Spinner::new().size(ICON_SIZE))
 }
 
-/// Work in progress: a [`spinner`] and what it is doing, in muted text.
-pub fn busy(ui: &mut Ui, text: impl Into<RichText>) {
+/// Work in progress: a [`spinner`] and what it is doing, in muted text; the response is the
+/// whole line's.
+pub fn busy(ui: &mut Ui, text: impl Into<RichText>) -> egui::Response {
     let palette = Palette::of(ui);
     ui.horizontal(|ui| {
         spinner(ui);
         ui.label(text.into().color(palette.text_muted));
-    });
+    })
+    .response
 }
 
 /// The frame of a floating notice: a small card over the page.
@@ -264,12 +266,13 @@ pub fn banner(
             false
         }
     })
+    .inner
 }
 
 /// A full-width box in `tone`'s soft fill around `add_contents` (marked under high contrast,
 /// see the module, its icon before the contents): a warning before a step, a conflict to
 /// answer, a tip.
-pub fn callout<R>(ui: &mut Ui, tone: Tone, add_contents: impl FnOnce(&mut Ui) -> R) -> R {
+pub fn callout<R>(ui: &mut Ui, tone: Tone, add_contents: impl FnOnce(&mut Ui) -> R) -> egui::InnerResponse<R> {
     let palette = Palette::of(ui);
     let mark = tone_mark(&palette, tone);
     crate::layout::framed(ui, tone_frame(&palette, tone).corner_radius(RADIUS), |ui| match mark {

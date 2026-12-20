@@ -17,39 +17,44 @@
 //! Other grids (a table of figures, a matrix of switches) keep their cells apart by
 //! [`GRID_GAP`](crate::look::GRID_GAP).
 
-use egui::{Align, Layout, RichText, Ui, Vec2};
+use egui::{Align, InnerResponse, Layout, RichText, Ui, Vec2};
 
 use crate::look::{CONTROL_HEIGHT, FORM_LABEL_GAP, FORM_LABEL_WIDTH};
 
 /// One row of a form: `label` (strong) in the label column, wrapped within it and level with
 /// the first line of the controls, then the controls `content` draws, starting where every
-/// row's controls start. What `content` gave.
-pub fn form_row<R>(ui: &mut Ui, label: &str, content: impl FnOnce(&mut Ui) -> R) -> R {
-    ui.horizontal_top(|ui| {
-        let gap = ui.spacing().item_spacing.x;
-        ui.spacing_mut().item_spacing.x = FORM_LABEL_GAP;
-        ui.allocate_ui_with_layout(
-            Vec2::new(FORM_LABEL_WIDTH, CONTROL_HEIGHT),
-            Layout::left_to_right(Align::Center),
-            |ui| {
-                ui.set_min_size(Vec2::new(FORM_LABEL_WIDTH, CONTROL_HEIGHT));
-                ui.add(egui::Label::new(RichText::new(label).strong()).wrap());
-            },
-        );
-        ui.spacing_mut().item_spacing.x = gap;
-        content(ui)
-    })
-    .inner
+/// row's controls start. What `content` gave, with the label's response, which a control can
+/// be `labelled_by`.
+pub fn form_row<R>(ui: &mut Ui, label: &str, content: impl FnOnce(&mut Ui) -> R) -> InnerResponse<R> {
+    let (label, inner) = ui
+        .horizontal_top(|ui| {
+            let gap = ui.spacing().item_spacing.x;
+            ui.spacing_mut().item_spacing.x = FORM_LABEL_GAP;
+            let label = ui
+                .allocate_ui_with_layout(
+                    Vec2::new(FORM_LABEL_WIDTH, CONTROL_HEIGHT),
+                    Layout::left_to_right(Align::Center),
+                    |ui| {
+                        ui.set_min_size(Vec2::new(FORM_LABEL_WIDTH, CONTROL_HEIGHT));
+                        ui.add(egui::Label::new(RichText::new(label).strong()).wrap())
+                    },
+                )
+                .inner;
+            ui.spacing_mut().item_spacing.x = gap;
+            (label, content(ui))
+        })
+        .inner;
+    InnerResponse::new(inner, label)
 }
 
 /// What `content` draws under a [`form_row`]'s controls, starting where they start, one item
-/// under another: a hint, a second line of controls. What `content` gave.
-pub fn form_indent<R>(ui: &mut Ui, content: impl FnOnce(&mut Ui) -> R) -> R {
+/// under another: a hint, a second line of controls. What `content` gave, with the
+/// response of the whole indented line.
+pub fn form_indent<R>(ui: &mut Ui, content: impl FnOnce(&mut Ui) -> R) -> InnerResponse<R> {
     ui.horizontal_top(|ui| {
         ui.add_space(FORM_LABEL_WIDTH + FORM_LABEL_GAP);
         ui.vertical(content).inner
     })
-    .inner
 }
 
 #[cfg(test)]
@@ -61,7 +66,7 @@ mod tests {
 
     /// Every row's controls start at one place, past the label column, a long label wrapped
     /// within it and a short one level with its controls; what goes under the controls starts
-    /// there too; the labels read on the page in every theme.
+    /// there too; the labels read on the page in every theme. A row's response is its label's.
     #[test]
     fn a_form_s_controls_line_up_past_its_label_column_in_every_theme() {
         for theme in Theme::ALL {
@@ -69,15 +74,18 @@ mod tests {
             let ctx = crate::testing::in_theme(theme);
             let mut placed = [Rect::NOTHING; 3];
             let mut left = 0.0;
+            let mut label = Rect::NOTHING;
             let output = crate::testing::frame_ctx(&ctx, Vec::new(), |ui| {
                 left = ui.min_rect().left();
                 let mut text = String::new();
-                placed[0] = form_row(ui, "Name", |ui| ui.add(crate::controls::text_field(&mut text)).rect);
+                let row = form_row(ui, "Name", |ui| ui.add(crate::controls::text_field(&mut text)).rect);
+                (placed[0], label) = (row.inner, row.response.rect);
                 let long = "A label much longer than its column, wrapped over lines";
-                placed[1] = form_row(ui, long, |ui| crate::controls::secondary_button(ui, "Browse").rect);
-                placed[2] = form_indent(ui, |ui| ui.label("A hint under the controls").rect);
+                placed[1] = form_row(ui, long, |ui| crate::controls::secondary_button(ui, "Browse").rect).inner;
+                placed[2] = form_indent(ui, |ui| ui.label("A hint under the controls").rect).inner;
             });
             let start = left + FORM_LABEL_WIDTH + FORM_LABEL_GAP;
+            assert!(label.left() >= left - 0.5 && label.right() <= start, "{}: {label:?}", theme.label());
             for rect in placed {
                 assert!((rect.left() - start).abs() < 0.5, "{}: {rect:?} starts at {start}", theme.label());
             }

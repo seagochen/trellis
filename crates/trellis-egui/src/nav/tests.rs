@@ -454,9 +454,13 @@ fn entries(ui: &mut Ui, drawn: &mut Entries) {
         add(ui);
         Rect::from_x_y_ranges(ui.min_rect().x_range(), top..=ui.min_rect().bottom())
     };
-    drawn.heading = row(ui, &mut |ui| menu_heading(ui, "Clipboard"));
+    drawn.heading = row(ui, &mut |ui| {
+        menu_heading(ui, "Clipboard");
+    });
     MenuItem::new("Paste").enabled(false).show(ui);
-    drawn.separator = row(ui, &mut menu_separator);
+    drawn.separator = row(ui, &mut |ui| {
+        menu_separator(ui);
+    });
     drawn.chosen |= menu_item(ui, "Copy").clicked();
 }
 

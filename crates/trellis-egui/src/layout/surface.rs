@@ -2,7 +2,7 @@
 //! [`crate::feedback`]'s), a narrowed column, cards and sections that fold away, stat tiles, copyable text,
 //! the fade over a scroll area with more below, and cards chosen by a click.
 
-use egui::{Color32, Frame, ImageSource, Response, RichText, Sense, Ui};
+use egui::{Color32, Frame, ImageSource, InnerResponse, Response, RichText, Sense, Ui};
 
 use crate::icons::Icon;
 use crate::look::{
@@ -45,7 +45,7 @@ pub fn outlined_frame(ui: &Ui, fill: Fill, edge: Edge) -> Frame {
     clippy::disallowed_methods,
     reason = "a Trellis surface: egui's Frame made here in the look's colours and margins"
 )]
-pub fn well<R>(ui: &mut Ui, add_contents: impl FnOnce(&mut Ui) -> R) -> R {
+pub fn well<R>(ui: &mut Ui, add_contents: impl FnOnce(&mut Ui) -> R) -> InnerResponse<R> {
     let palette = Palette::of(ui);
     let frame = Frame::new().fill(palette.muted).corner_radius(RADIUS).inner_margin(BANNER_MARGIN);
     framed(ui, frame, add_contents)
@@ -63,28 +63,25 @@ pub fn inset(margin: egui::Margin) -> Frame {
 }
 
 /// A card as wide as the space it is in, around `contents`.
-pub fn card<R>(ui: &mut Ui, contents: impl FnOnce(&mut Ui) -> R) -> R {
+pub fn card<R>(ui: &mut Ui, contents: impl FnOnce(&mut Ui) -> R) -> InnerResponse<R> {
     framed(ui, card_frame(ui), contents)
 }
 
 /// `frame` as wide as the space it is in, around `contents`.
-pub fn framed<R>(ui: &mut Ui, frame: Frame, contents: impl FnOnce(&mut Ui) -> R) -> R {
-    frame
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            contents(ui)
-        })
-        .inner
+pub fn framed<R>(ui: &mut Ui, frame: Frame, contents: impl FnOnce(&mut Ui) -> R) -> InnerResponse<R> {
+    frame.show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        contents(ui)
+    })
 }
 
 /// `contents` at most `width` points wide, leaving the rest of the row (a page's header
 /// above it keeps the whole width).
-pub fn narrow<R>(ui: &mut Ui, width: f32, contents: impl FnOnce(&mut Ui) -> R) -> R {
+pub fn narrow<R>(ui: &mut Ui, width: f32, contents: impl FnOnce(&mut Ui) -> R) -> InnerResponse<R> {
     ui.scope(|ui| {
         ui.set_max_width(width.min(ui.available_width()));
         contents(ui)
     })
-    .inner
 }
 
 /// A card that folds away under its title, closed at first (a preferences group, a run's
@@ -184,21 +181,26 @@ pub fn stat_tile(ui: &mut Ui, label: &str, value: &str) -> Response {
 }
 
 /// `text` to copy as is (a command, a configuration) in a [`well`], under
-/// its `title` with a Copy button.
-pub fn copy_block(ui: &mut Ui, title: &str, text: &str) {
-    ui.horizontal(|ui| {
-        ui.label(RichText::new(title).strong());
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let copy = crate::words().text("trellis-copy");
-            if crate::controls::secondary_button(ui, copy).clicked() {
-                ui.ctx().copy_text(text.to_string());
-            }
-        });
-    });
-    well(ui, |ui| {
-        ui.add(egui::Label::new(RichText::new(text).monospace()).wrap());
-    });
+/// its `title` with a Copy button. The response is the whole block's.
+pub fn copy_block(ui: &mut Ui, title: &str, text: &str) -> Response {
+    let response = ui
+        .scope(|ui| {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(title).strong());
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let copy = crate::words().text("trellis-copy");
+                    if crate::controls::secondary_button(ui, copy).clicked() {
+                        ui.ctx().copy_text(text.to_string());
+                    }
+                });
+            });
+            well(ui, |ui| {
+                ui.add(egui::Label::new(RichText::new(text).monospace()).wrap());
+            });
+        })
+        .response;
     ui.add_space(SPACE_M);
+    response
 }
 
 /// How far the content of a scroll area goes on below what it shows.

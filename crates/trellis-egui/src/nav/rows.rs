@@ -83,18 +83,14 @@ pub fn nav_group(ui: &mut Ui, title: &str, rows: usize, folded: bool) -> Respons
 
 /// A part's title row (a side bar's, as `EXPLORER`): `title` in small capitals at the left,
 /// shortened to its first letters when it does not fit, `actions` (tool buttons, right to
-/// left) at the right.
-pub fn part_title(ui: &mut Ui, title: &str, actions: impl FnOnce(&mut Ui)) {
-    title_row(ui, title, actions, Shorten::Abbreviate);
-}
-
-/// A part's title row, its text shortened as `shorten` says in the room the actions leave.
-fn title_row(ui: &mut Ui, title: &str, actions: impl FnOnce(&mut Ui), shorten: Shorten) {
+/// left) at the right. The response is the whole row's.
+pub fn part_title(ui: &mut Ui, title: &str, actions: impl FnOnce(&mut Ui)) -> Response {
     let (rect, response) = ui.allocate_exact_size(egui::vec2(ui.available_width(), TITLE_BAR_HEIGHT), Sense::hover());
-    response.on_hover_text(title);
+    let response = response.on_hover_text(title);
     let right = trailing_ui(ui, rect, SPACE_S, actions);
     let text = text_rect(rect, rect.left() + HEADER_TEXT_LEFT, right);
-    text::paint(ui.painter(), text, &title.to_uppercase(), LABEL_SIZE, Ink::Text, shorten);
+    text::paint(ui.painter(), text, &title.to_uppercase(), LABEL_SIZE, Ink::Text, Shorten::Abbreviate);
+    response
 }
 
 /// A nonnegative text region within a row, also when controls take all the room.
@@ -117,7 +113,13 @@ fn trailing_ui(ui: &mut Ui, rect: Rect, padding: f32, actions: impl FnOnce(&mut 
 /// A section's header in a side bar (a folder, an outline): an arrow and `title` in small
 /// capitals across the whole row, which fold or unfold it; `hint` on hover (else the title);
 /// `actions` at the right while the pointer is over it, their clicks not folding it.
-pub fn section_header(ui: &mut Ui, title: &str, hint: Option<&str>, folded: &mut bool, actions: impl FnOnce(&mut Ui)) {
+pub fn section_header(
+    ui: &mut Ui,
+    title: &str,
+    hint: Option<&str>,
+    folded: &mut bool,
+    actions: impl FnOnce(&mut Ui),
+) -> Response {
     let (rect, response) = ui.allocate_exact_size(egui::vec2(ui.available_width(), ROW_HEIGHT), Sense::click());
     response.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::CollapsingHeader, true, !*folded, title));
     focus_ring_for(ui, &response, rect.shrink(0.5));
@@ -135,6 +137,7 @@ pub fn section_header(ui: &mut Ui, title: &str, hint: Option<&str>, folded: &mut
     if response.clicked() && ui.input(|input| input.pointer.interact_pos().is_none_or(|at| at.x <= right)) {
         *folded = !*folded;
     }
+    response
 }
 
 /// What a tree's row shows.
@@ -186,11 +189,12 @@ pub fn tree_row_trailing_room(width: f32, depth: usize, name: f32) -> f32 {
 
 /// A tree row `depth` deep that holds only a spinner: what a folder shows under it while its
 /// listing is under way, where its first child's icon will be.
-pub fn tree_loading_row(ui: &mut Ui, depth: usize) {
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), ROW_HEIGHT), Sense::hover());
+pub fn tree_loading_row(ui: &mut Ui, depth: usize) -> Response {
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(ui.available_width(), ROW_HEIGHT), Sense::hover());
     let x = rect.left() + TREE_INDENT * depth as f32 + TREE_ICON_LEFT;
     let at = Rect::from_center_size(egui::pos2(x + ICON_SIZE / 2.0, rect.center().y), Vec2::splat(ICON_SIZE));
     egui::Spinner::new().size(ICON_SIZE).paint_at(ui, at);
+    response
 }
 
 /// A tree row with a measured trailing area (`trailing` given whether the pointer is over the
@@ -351,8 +355,9 @@ pub fn quick_row(
 }
 
 /// A thin upright line between groups of tool buttons.
-pub fn tool_separator(ui: &mut Ui) {
+pub fn tool_separator(ui: &mut Ui) -> Response {
     let palette = Palette::of(ui);
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(SEPARATOR_ROOM, ICON_SIZE), Sense::hover());
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(SEPARATOR_ROOM, ICON_SIZE), Sense::hover());
     ui.painter().vline(rect.center().x, rect.y_range(), palette.line(palette.border_strong));
+    response
 }

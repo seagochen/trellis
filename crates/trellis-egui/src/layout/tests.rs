@@ -99,7 +99,8 @@ fn a_heading_s_actions_sit_at_its_right() {
         frame_ctx(&ctx, Vec::new(), |ui| {
             action = page_header_with(ui, "Overview", "What the project holds", |ui| {
                 crate::controls::secondary_button(ui, "New").rect
-            });
+            })
+            .inner;
             page_header(ui, "Plain", "");
             card_title(ui, "Card");
         });
@@ -463,7 +464,9 @@ fn a_copy_block_copies_its_text() {
         .expect("the copy button");
     let mut copied = None;
     for event in click(at.center()) {
-        let output = frame_ctx(&ctx, vec![event], |ui| copy_block(ui, "Command", "pip install trellis-demo"));
+        let output = frame_ctx(&ctx, vec![event], |ui| {
+            copy_block(ui, "Command", "pip install trellis-demo");
+        });
         for command in output.platform_output.commands {
             if let egui::OutputCommand::CopyText(text) = command {
                 copied = Some(text);
@@ -629,7 +632,9 @@ fn every_folding_title_keeps_one_gap_after_its_mark() {
                 ui.label("inside");
             })
         }),
-        ("section_header", |ui| crate::nav::section_header(ui, "Outline", None, &mut true, |_| {})),
+        ("section_header", |ui| {
+            crate::nav::section_header(ui, "Outline", None, &mut true, |_| {});
+        }),
         ("nav_group", |ui| {
             crate::nav::nav_group(ui, "Project", 3, false);
         }),

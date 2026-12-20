@@ -453,7 +453,9 @@ fn key_caps_split_by_the_chord() {
         ("⌘Shift+Z", vec!["⌘", "+", "Shift", "+", "Z"]),
         ("Ctrl+Y / Ctrl+Shift+Z", vec!["Ctrl", "+", "Y", "/", "Ctrl", "+", "Shift", "+", "Z"]),
     ] {
-        let output = frame_ctx(&ctx, Vec::new(), |ui| keycaps(ui, keys));
+        let output = frame_ctx(&ctx, Vec::new(), |ui| {
+            keycaps(ui, keys);
+        });
         assert_eq!(crate::testing::texts(&output.shapes), caps, "{keys}");
     }
 }

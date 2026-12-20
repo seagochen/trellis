@@ -204,7 +204,7 @@ fn the_host_draws_diagrams_first_and_sees_whether_they_are_complete() {
 
     let mut host = Recorder::default();
     frame_ctx(&ctx, Vec::new(), |ui| {
-        Markdown::new("```mermaid\ngraph TD\nA --> B").streaming(true).show(ui, &mut host)
+        Markdown::new("```mermaid\ngraph TD\nA --> B").streaming(true).show(ui, &mut host);
     });
     assert_eq!(host.highlighted[0], "mermaid", "still streaming: its source");
 }
@@ -386,7 +386,9 @@ fn nesting_drawn_on_a_small_stack() {
         .spawn(|| {
             let ctx = themed(false);
             for source in nested(100_000) {
-                frame_ctx(&ctx, Vec::new(), |ui| Markdown::new(&source).show(ui, &mut Recorder::default()));
+                frame_ctx(&ctx, Vec::new(), |ui| {
+                    Markdown::new(&source).show(ui, &mut Recorder::default());
+                });
             }
         })
         .expect("a thread for the document");
@@ -444,7 +446,9 @@ fn a_huge_flowchart_or_formula_is_drawn_within_a_frame_s_budget() {
         assert!(took < budget, "{took:?} for a formula of {} bytes", formula.len());
     }
     for source in [format!("```mermaid\n{}```\n", chains[0]), format!("$${}$$", formulas[0])] {
-        let mut draw = |ui: &mut Ui| Markdown::new(&source).show(ui, &mut Recorder::default());
+        let mut draw = |ui: &mut Ui| {
+            Markdown::new(&source).show(ui, &mut Recorder::default());
+        };
         timed(&mut draw);
         let took = timed(&mut draw);
         assert!(took < budget, "{took:?} for a document of {} bytes drawn again", source.len());

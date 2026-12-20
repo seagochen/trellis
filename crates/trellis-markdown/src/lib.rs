@@ -124,10 +124,11 @@ impl<'s> Markdown<'s> {
     }
 
     /// Draw the document in `ui`, `host` adding what is its own. The source is read once while
-    /// it stays the same from frame to frame ([`parse`] bounds what it reads).
-    pub fn show(self, ui: &mut Ui, host: &mut dyn Host) {
+    /// it stays the same from frame to frame ([`parse`] bounds what it reads). The response
+    /// is the whole document's.
+    pub fn show(self, ui: &mut Ui, host: &mut dyn Host) -> egui::Response {
         let blocks = read(ui.ctx(), self.source);
-        render::show(ui, &blocks, &mut render::Context::new(host, self.salt, self.streaming));
+        ui.scope(|ui| render::show(ui, &blocks, &mut render::Context::new(host, self.salt, self.streaming))).response
     }
 }
 

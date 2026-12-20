@@ -230,19 +230,21 @@ fn leaves_by_key(ui: &mut Ui) -> bool {
 }
 
 /// `text` in a menu's faint small capitals: a group's name.
-pub fn menu_heading(ui: &mut Ui, text: &str) {
+pub fn menu_heading(ui: &mut Ui, text: &str) -> Response {
     let palette = Palette::of(ui);
     let galley = line(ui, &text.to_uppercase(), LABEL_SIZE);
     let size = egui::vec2(galley.size().x + MENU_TEXT_INSET, ROW_HEIGHT - SPACE_XS / 2.0);
-    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+    let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
     paint_line(ui, galley, rect.left() + MENU_TEXT_INSET, rect, palette.text_muted);
+    response
 }
 
 /// A line across a menu between its groups.
-pub fn menu_separator(ui: &mut Ui) {
+pub fn menu_separator(ui: &mut Ui) -> Response {
     let palette = Palette::of(ui);
     // As wide as the menu, but no wider while egui sizes it up.
     let width = if ui.is_sizing_pass() { 0.0 } else { ui.available_width() };
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(width, SEPARATOR_ROOM), Sense::hover());
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(width, SEPARATOR_ROOM), Sense::hover());
     ui.painter().hline(rect.x_range().shrink(SPACE_XS), rect.center().y, palette.line(palette.border));
+    response
 }

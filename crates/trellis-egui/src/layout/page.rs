@@ -1,7 +1,7 @@
 //! A page's chrome: a fixed heading, and a body that scrolls or fills the
 //! space below it.
 
-use egui::Ui;
+use egui::{InnerResponse, Ui};
 
 /// Who owns the space below the heading.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -29,8 +29,14 @@ pub struct PageSpec<'a> {
 }
 
 /// Draw the fixed heading first, then hand over the remaining area. With no title, `actions`
-/// can draw a custom fixed header, or leave it empty.
-pub fn page<R>(ui: &mut Ui, spec: PageSpec<'_>, actions: impl FnOnce(&mut Ui), body: impl FnOnce(&mut Ui) -> R) -> R {
+/// can draw a custom fixed header, or leave it empty. What `body` gave, with the whole page's
+/// response.
+pub fn page<R>(
+    ui: &mut Ui,
+    spec: PageSpec<'_>,
+    actions: impl FnOnce(&mut Ui),
+    body: impl FnOnce(&mut Ui) -> R,
+) -> InnerResponse<R> {
     page_with(ui, spec, &mut (), |ui, ()| actions(ui), |ui, ()| body(ui))
 }
 
@@ -42,7 +48,7 @@ pub fn page_with<S, R>(
     state: &mut S,
     actions: impl FnOnce(&mut Ui, &mut S),
     body: impl FnOnce(&mut Ui, &mut S) -> R,
-) -> R {
+) -> InnerResponse<R> {
     ui.push_id(spec.id, |ui| {
         if let Some(title) = spec.title {
             super::page_header_with(ui, title, spec.subtitle, |ui| actions(ui, state));
@@ -55,7 +61,7 @@ pub fn page_with<S, R>(
                     .id_salt("page-body")
                     .auto_shrink([false, false])
                     .show(ui, |ui| match max_width {
-                        Some(width) => super::narrow(ui, width, |ui| body(ui, state)),
+                        Some(width) => super::narrow(ui, width, |ui| body(ui, state)).inner,
                         None => body(ui, state),
                     })
                     .inner
@@ -68,5 +74,4 @@ pub fn page_with<S, R>(
             }
         }
     })
-    .inner
 }
