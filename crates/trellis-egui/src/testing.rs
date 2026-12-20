@@ -354,4 +354,66 @@ mod tests {
         }
         assert!(wrong.is_empty(), "the look moved the keyboard: {wrong:#?}");
     }
+
+    /// A part drawn for the fade test, whose words are what it says.
+    type Faded = fn(&mut egui::Ui);
+
+    /// The parts that once took a faint ink of their own while disabled, by name, with the
+    /// words each paints.
+    const FADED: &[(&str, &str, Faded)] = &[
+        ("MenuItem", "Open", |ui| {
+            nav::MenuItem::new("Open").show(ui);
+        }),
+        ("danger MenuItem", "Remove", |ui| {
+            nav::MenuItem::new("Remove").danger().show(ui);
+        }),
+        ("submenu_item", "Open recent", |ui| {
+            nav::submenu_item(ui, "Open recent", |_| ());
+        }),
+        ("option_card", "Export", |ui| {
+            layout::option_card(ui, icon(), "Export", "about");
+        }),
+        ("text_menu_button", "Level 3", |ui| {
+            controls::text_menu_button(ui, "Level 3", "Detail");
+        }),
+    ];
+
+    /// The colour the text saying `words` that `part` paints in `ctx` is drawn in, enabled or
+    /// not: its glyphs' own, or the shape's colour for glyphs coloured by it.
+    fn text_ink(ctx: &egui::Context, words: &str, enabled: bool, part: Faded) -> egui::Color32 {
+        let output = frame_ctx(ctx, Vec::new(), |ui| {
+            ui.add_enabled_ui(enabled, part);
+        });
+        shapes(&output.shapes)
+            .into_iter()
+            .find_map(|shape| match shape {
+                egui::Shape::Text(text) if text.galley.text() == words => {
+                    let glyph = text.galley.rows.iter().flat_map(|row| &row.visuals.mesh.vertices).next()?.color;
+                    let shape = text.override_text_color.unwrap_or(text.fallback_color);
+                    Some(if glyph == egui::Color32::PLACEHOLDER { shape } else { glyph })
+                }
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("{words} is painted"))
+    }
+
+    /// Disabled with the `Ui`, a menu entry, a submenu entry, an option card and a text menu
+    /// button keep their ink and are faded by egui's opacity of the disabled `Ui` alone, as a
+    /// button is, in every theme (high contrast included): never twice.
+    #[test]
+    fn a_disabled_part_is_faded_once() {
+        let mut wrong = Vec::new();
+        for theme in Theme::ALL {
+            let ctx = in_theme(theme);
+            let alpha = theme.palette().disabled_alpha();
+            for (name, words, part) in FADED {
+                let ink = text_ink(&ctx, words, true, *part);
+                let faded = text_ink(&ctx, words, false, *part);
+                if faded != ink.gamma_multiply(alpha) {
+                    wrong.push(format!("{name} in {}: {faded:?}, enabled {ink:?}", theme.name()));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "faded twice: {wrong:#?}");
+    }
 }

@@ -9,7 +9,7 @@
 use egui::containers::menu::{MenuState, SubMenu};
 use egui::{Color32, FocusDirection, Id, Key, Modifiers, PopupCloseBehavior, Rect, Response, Sense, Ui, Vec2};
 
-use super::{faint, line, paint_line};
+use super::{line, paint_line};
 use crate::icons::Icon;
 use crate::look::{
     BODY_SIZE, ICON_SIZE, ICON_SMALL, LABEL_SIZE, MENU_TEXT_INSET, Palette, RADIUS, ROW_HEIGHT, SEPARATOR_ROOM,
@@ -71,7 +71,7 @@ impl<'a> MenuItem<'a> {
     pub fn show(self, ui: &mut Ui) -> Response {
         let palette = Palette::of(ui);
         let enabled = ui.is_enabled();
-        let ink = menu_ink(&palette, enabled, self.danger);
+        let ink = menu_ink(&palette, self.danger);
         let keys = (!self.keys.is_empty()).then(|| line(ui, self.keys, BODY_SIZE));
         let keys_width = keys.as_ref().map_or(0.0, |galley| galley.size().x + SPACE_XL);
         let (rect, response) = menu_row(ui, self.text, keys_width, ink, enabled, false);
@@ -113,15 +113,11 @@ pub fn danger_menu_item(ui: &mut Ui, text: &str) -> Response {
     MenuItem::new(text).danger().show(ui)
 }
 
-/// The ink of a menu entry: faint unless `enabled`, the danger colour for a `danger` one.
-fn menu_ink(palette: &Palette, enabled: bool, danger: bool) -> Color32 {
-    if !enabled {
-        faint(palette, palette.surface)
-    } else if danger {
-        palette.danger
-    } else {
-        palette.text
-    }
+/// The ink of a menu entry: the danger colour for a `danger` one. A disabled entry keeps it:
+/// egui's fade of the disabled `Ui` is its only one ([`Palette::disabled_alpha`]), as a
+/// button's.
+fn menu_ink(palette: &Palette, danger: bool) -> Color32 {
+    if danger { palette.danger } else { palette.text }
 }
 
 /// Lay out a menu entry's row, `text` with `trailing` points kept free at its right, filled
@@ -156,7 +152,7 @@ fn menu_row(ui: &mut Ui, text: &str, trailing: f32, ink: Color32, enabled: bool,
 pub fn submenu_item<R>(ui: &mut Ui, text: &str, content: impl FnOnce(&mut Ui) -> R) -> Option<R> {
     let palette = Palette::of(ui);
     let enabled = ui.is_enabled();
-    let ink = menu_ink(&palette, enabled, false);
+    let ink = menu_ink(&palette, false);
     let submenu = SubMenu::id_from_widget_id(ui.next_auto_id());
     let open = enabled && MenuState::from_ui(ui, |state, _| state.open_item == Some(submenu));
     let (rect, response) = menu_row(ui, text, ICON_SIZE + SPACE_XL, ink, enabled, open);

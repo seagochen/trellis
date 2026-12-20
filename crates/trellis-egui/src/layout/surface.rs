@@ -257,20 +257,18 @@ pub fn choice_card(ui: &mut Ui, selected: bool, contents: impl FnOnce(&mut Ui)) 
 }
 
 /// One of a few ways to go on, as a [`choice_card`]: `icon`, `title` in bold and what it
-/// does (`about`) as a note below; disabled with the `Ui` (`ui.add_enabled_ui`), faint and
-/// not choosable. Clicked when chosen.
+/// does (`about`) as a note below; disabled with the `Ui` (`ui.add_enabled_ui`), not
+/// choosable and faded by egui's fade of the disabled `Ui` alone, as a button is. Clicked
+/// when chosen.
 pub fn option_card<'a>(ui: &mut Ui, icon: impl Into<ImageSource<'a>>, title: &str, about: &str) -> Response {
     let palette = Palette::of(ui);
     let icon = icon.into();
-    let enabled = ui.is_enabled();
     choice_card(ui, false, |ui| {
         ui.horizontal(|ui| {
-            let ink = if enabled { Ink::Accent } else { Ink::Muted };
-            ui.add(crate::icons::image(icon, ICON_SIZE, ink));
+            ui.add(crate::icons::image(icon, ICON_SIZE, Ink::Accent));
             ui.add_space(SPACE_XS);
             ui.vertical(|ui| {
-                let text = if enabled { palette.text } else { palette.text_muted };
-                ui.label(RichText::new(title).strong().color(text));
+                ui.label(RichText::new(title).strong().color(palette.text));
                 crate::text::note(ui, about);
             });
         });
