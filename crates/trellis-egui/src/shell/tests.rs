@@ -402,7 +402,10 @@ fn panes_are_laid_out_and_a_press_chooses_one() {
     assert_eq!((two[0].width(), two[1].left()), (200.0, 201.0));
     let four = Split::Four.rects(area, 1.0);
     assert_eq!((four.len(), four[2].top(), four[3].left()), (4, 151.0, 201.0));
-    assert_eq!((Split::of(4), Split::of(3), Split::Four.panes()), (Some(Split::Four), None, MOST_PANES));
+    assert_eq!(
+        (Split::from_panes(4), Split::from_panes(3), Split::Four.panes()),
+        (Some(Split::Four), None, MOST_PANES)
+    );
     for theme in crate::look::Theme::ALL {
         let ctx = crate::testing::in_theme(theme);
         let pressed: Cell<Option<usize>> = Cell::new(None);

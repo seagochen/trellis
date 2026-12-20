@@ -33,7 +33,7 @@ impl Split {
     }
 
     /// The split with `panes` panes (1, 2 or 4), as a program keeps it.
-    pub fn of(panes: u64) -> Option<Self> {
+    pub fn from_panes(panes: u64) -> Option<Self> {
         match panes {
             1 => Some(Split::One),
             2 => Some(Split::Two),

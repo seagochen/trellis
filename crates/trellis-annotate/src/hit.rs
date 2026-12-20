@@ -199,7 +199,7 @@ mod tests {
             assert_eq!(edge_at(&shapes[0].points(), true, &view, middle + vec2(0.0, -(ANNOTATE_GRAB + 0.5))), None);
             let rect = Geometry::Rect(Rect::from_min_max(pos2(20.0, 20.0), pos2(60.0, 60.0)));
             let handle = view.to_screen(pos2(60.0, 60.0)) + vec2(ANNOTATE_HANDLE_REACH - 0.5, 0.0);
-            let grip = Grip::Edges(Edges::of([false, false, true, true]));
+            let grip = Grip::Edges(Edges::from([false, false, true, true]));
             assert_eq!(handle_at(&rect, Handles::Resize, &view, handle), Some(grip), "zoom {zoom}");
             let beyond = handle + vec2(1.0, 0.0);
             assert_eq!(handle_at(&rect, Handles::Resize, &view, beyond), None, "zoom {zoom}");
@@ -227,7 +227,7 @@ mod tests {
         let view = view(2.0);
         let screen = |x: f32, y: f32| view.to_screen(pos2(x, y));
         let handle = hit(&shapes, Some(0), Handles::Resize, &view, screen(30.0, 20.0));
-        assert_eq!(handle, Some(Hit::Handle(Grip::Edges(Edges::of([false, false, true, false])))));
+        assert_eq!(handle, Some(Hit::Handle(Grip::Edges(Edges::from([false, false, true, false])))));
         let turn = hit(&shapes, Some(0), Handles::Turn, &view, screen(30.0, 30.0));
         assert_eq!(turn, Some(Hit::Handle(Grip::Turn)));
         assert_eq!(
@@ -245,7 +245,7 @@ mod tests {
         let turned = Geometry::Rotated { rect: Rect::from_min_max(pos2(40.0, 40.0), pos2(60.0, 50.0)), angle: 90.0 };
         let right = box_handles(Rect::from_min_max(pos2(40.0, 40.0), pos2(60.0, 50.0)), 90.0)[3].at;
         let grip = handle_at(&turned, Handles::Resize, &view, view.to_screen(right));
-        assert_eq!(grip, Some(Grip::Edges(Edges::of([false, false, true, false]))));
+        assert_eq!(grip, Some(Grip::Edges(Edges::from([false, false, true, false]))));
     }
 
     #[test]

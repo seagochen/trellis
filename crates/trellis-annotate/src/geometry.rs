@@ -279,9 +279,9 @@ pub struct Edges {
     pub bottom: bool,
 }
 
-impl Edges {
+impl From<[bool; 4]> for Edges {
     /// The edges `[left, top, right, bottom]` marked.
-    pub const fn of([left, top, right, bottom]: [bool; 4]) -> Self {
+    fn from([left, top, right, bottom]: [bool; 4]) -> Self {
         Edges { left, top, right, bottom }
     }
 }
@@ -300,7 +300,7 @@ pub struct Handle {
 pub fn handles(rect: Rect) -> [Handle; 8] {
     let (l, t, r, b) = (rect.left(), rect.top(), rect.right(), rect.bottom());
     let (cx, cy) = (rect.center().x, rect.center().y);
-    let handle = |x: f32, y: f32, edges: [bool; 4]| Handle { at: Pos2::new(x, y), edges: Edges::of(edges) };
+    let handle = |x: f32, y: f32, edges: [bool; 4]| Handle { at: Pos2::new(x, y), edges: Edges::from(edges) };
     [
         handle(l, t, [true, true, false, false]),
         handle(cx, t, [false, true, false, false]),

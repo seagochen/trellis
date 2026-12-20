@@ -21,9 +21,9 @@ fn handle_moving(rect: Rect, degrees: f32, edges: Edges) -> Pos2 {
     box_handles(rect, degrees).into_iter().find(|handle| handle.edges == edges).map_or(rect.center(), |h| h.at)
 }
 
-const BOTTOM: Edges = Edges::of([false, false, false, true]);
-const LEFT: Edges = Edges::of([true, false, false, false]);
-const RIGHT: Edges = Edges::of([false, false, true, false]);
+const BOTTOM: Edges = Edges { left: false, top: false, right: false, bottom: true };
+const LEFT: Edges = Edges { left: true, top: false, right: false, bottom: false };
+const RIGHT: Edges = Edges { left: false, top: false, right: true, bottom: false };
 
 #[test]
 fn every_tool_starts_a_drag_past_the_same_slop() {

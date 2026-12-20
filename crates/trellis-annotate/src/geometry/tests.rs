@@ -69,7 +69,7 @@ fn an_angle_that_is_no_number_is_upright() {
 #[test]
 fn a_dragged_edge_stops_at_the_opposite_one() {
     let rect = Rect::from_min_max(pos2(40.0, 40.0), pos2(60.0, 50.0));
-    let past = resized_edges(rect, 0.0, Edges::of([true, false, false, false]), pos2(90.0, 45.0));
+    let past = resized_edges(rect, 0.0, Edges::from([true, false, false, false]), pos2(90.0, 45.0));
     assert_eq!((past.min.x, past.max.x, past.width()), (60.0, 60.0, 0.0), "no size floor of its own");
     let corner = resized_from_corner(rect, 30.0, 2, rotated_corners(rect, 30.0)[0]);
     assert!(corner.width().abs() < 1e-3 && corner.height().abs() < 1e-3, "{corner:?}");
@@ -111,10 +111,10 @@ fn shapes_move_and_boxes_resize_without_leaving_the_content() {
     let size = vec2(100.0, 50.0);
     let rect = Rect::from_min_max(pos2(80.0, 10.0), pos2(95.0, 20.0));
     assert_eq!(move_within(rect, vec2(30.0, -40.0), size), Rect::from_min_max(pos2(85.0, 0.0), pos2(100.0, 10.0)));
-    let grown = resize(rect, Edges::of([false, false, true, true]), vec2(30.0, 5.0), size);
+    let grown = resize(rect, Edges::from([false, false, true, true]), vec2(30.0, 5.0), size);
     assert_eq!(grown, Rect::from_min_max(pos2(80.0, 10.0), pos2(100.0, 25.0)));
     // Dragging the left edge past the right one flips the box, never inverts it.
-    let flipped = resize(rect, Edges::of([true, false, false, false]), vec2(20.0, 0.0), size);
+    let flipped = resize(rect, Edges::from([true, false, false, false]), vec2(20.0, 0.0), size);
     assert!(flipped.min.x <= flipped.max.x);
     let too_big = Rect::from_min_max(pos2(-5.0, 0.0), pos2(120.0, 10.0));
     assert!(move_within(too_big, vec2(3.0, 0.0), size).min.x.is_finite());
@@ -135,7 +135,7 @@ fn a_turned_box_resizes_along_its_own_axes() {
     let handles = box_handles(rect, degrees);
     assert_eq!(handles.len(), 8);
     assert!(handles[0].at.distance(rotated_corners(rect, degrees)[0]) < 1e-4, "the first handle is the top left");
-    assert_eq!(handles[3].edges, Edges::of([false, false, true, false]));
+    assert_eq!(handles[3].edges, Edges::from([false, false, true, false]));
     assert_eq!(handles.iter().filter(|handle| handle.edges.left).count(), 3);
     let right = handles[3].at;
     let out = right + vec2(degrees.to_radians().cos(), degrees.to_radians().sin()) * 10.0;
