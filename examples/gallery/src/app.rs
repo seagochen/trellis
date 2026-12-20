@@ -106,7 +106,7 @@ impl Gallery {
         }
         let look = self.look_in_effect();
         if self.installed_look != Some(look) {
-            tokens::install_look(ctx, look);
+            look.install(ctx);
             self.installed_look = Some(look);
         }
         trellis::egui::fonts::install(ctx, &trellis::fonts::Choice::new(i18n::language()));

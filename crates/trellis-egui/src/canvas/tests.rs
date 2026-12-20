@@ -6,7 +6,7 @@ use egui::{Color32, Pos2, Rect, Vec2};
 use egui_kittest::kittest::Queryable;
 
 use super::*;
-use crate::look::chart::ClassColour;
+use crate::look::ClassColour;
 use crate::look::{CANVAS_FIT_MARGIN, CANVAS_LABEL_PAD, contrast_ratio};
 use crate::look::{Ink, ink_on};
 use crate::testing::icon;

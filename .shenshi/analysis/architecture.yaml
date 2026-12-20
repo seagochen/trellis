@@ -20,7 +20,7 @@ components:
   label: trellis-egui
   paths:
   - crates/trellis-egui
-  summary: L1 界面：共用的 egui 部件与桌面应用框架。公开模块：canvas、controls、conventions、data、dialog、empty、feedback、fonts、history、host_key、icons、input、layout、live、look、nav、pager、random、shell、shortcuts、testing、text、texture、window。其中 live 是实时画面（任意线程放入 RGBA 帧的最新帧槽位，或 wgpu feature 下由程序自己的 wgpu 设备渲染进的目标纹理，经 egui-wgpu 注册为 egui 纹理；2D 复用 canvas，3D 把输入交给程序；不含解码/拉流）；texture 是 RGBA 校验与整帧/局部纹理上传；input 是本帧按键与指针按下的唯一属主（文本框是否持有键盘、按下只计入最上层、模态与弹层之下不读键、Esc/Enter 由最内层持有者取走）；icons 是所有程序共用的唯一一套图标（24 网格线稿 SVG、名称白名单、着色与深度副本）；shell 是程序外壳（标题栏布局、窗口尺寸补偿、菜单栏、命令中心、工作台骨架、分栏、欢迎页、偏好窗口）；fonts 把系统字体装进 egui；window 是自绘边框时的窗口边缘与对话框背后的指针；host_key 是主机密钥对话框；conventions 是源码约定检查；random 是固定种子的 SplitMix64（各平台各版本序列相同；chart 的 bootstrap 重采样与各 crate 测试的操作序列共用这一份）；testing 是测试辅助，在 feature testing 后面公开（chart、annotate、markdown 只在 dev-dependencies 开启）。模块列表由 crates/trellis/tests/layers.rs 与 src/lib.rs 对照检查。外部依赖只有 egui 与 unicode-segmentation（按字素缩写名字），可选 egui-wgpu（feature wgpu，仅 live::gpu），测试另用 egui_kittest 驱动菜单与行。
+  summary: L1 界面：共用的 egui 部件与桌面应用框架。公开模块：canvas、controls、conventions、data、dialog、empty、feedback、fonts、history、host_key、icons、input、layout、live、look、nav、pager、random、shell、shortcuts、testing、text、texture、window。其中 live 是实时画面（任意线程放入 RGBA 帧的最新帧槽位，或 wgpu feature 下由程序自己的 wgpu 设备渲染进的目标纹理，经 egui-wgpu 注册为 egui 纹理；2D 复用 canvas，3D 把输入交给程序；不含解码/拉流）；texture 是 RGBA 校验与整帧/局部纹理上传；input 是本帧按键与指针按下的唯一属主（文本框是否持有键盘、按下只计入最上层、模态与弹层之下不读键、Esc/Enter 由最内层持有者取走）；icons 是所有程序共用的唯一一套图标（24 网格线稿 SVG、名称白名单、着色与深度副本）；shell 是程序外壳（标题栏布局、窗口尺寸补偿、菜单栏、命令中心、工作台骨架、分栏、欢迎页、偏好窗口）；look 是唯一的外观（look.rs 只有模块文档与 pub use；palette 为 Look/Material/Contrast、六套色板与 Tone，colour 为颜色运算与对比度，tokens 为刻度与尺寸令牌，style 为 egui 样式与 Look::install，ink 为 Ink/Fill/Edge 与数据色入口 ClassColour/data_colour，theme、focus、contract、scheme 各一；领域令牌在 look::chart、look::annotate、look::markdown、look::shell）；fonts 把系统字体装进 egui；window 是自绘边框时的窗口边缘与对话框背后的指针；host_key 是主机密钥对话框；conventions 是源码约定检查；random 是固定种子的 SplitMix64（各平台各版本序列相同；chart 的 bootstrap 重采样与各 crate 测试的操作序列共用这一份）；testing 是测试辅助，在 feature testing 后面公开（chart、annotate、markdown 只在 dev-dependencies 开启）。模块列表由 crates/trellis/tests/layers.rs 与 src/lib.rs 对照检查。外部依赖只有 egui 与 unicode-segmentation（按字素缩写名字），可选 egui-wgpu（feature wgpu，仅 live::gpu），测试另用 egui_kittest 驱动菜单与行。
 - id: markdown
   label: trellis-markdown
   paths:
@@ -45,7 +45,7 @@ components:
   label: trellis-annotate
   paths:
   - crates/trellis-annotate
-  summary: L2 界面内容：画布上的几何形状绘制与编辑（mask、像素层与选区属于产品需求，由程序在 trellis-egui 的 canvas 与 texture 之上自建）。纯运算（只用 egui 的 Pos2/Rect/Vec2 值类型，不画不读输入）：几何（多边形、四边形、矩形与旋转矩形、点；点在多边形内、边上最近点、顶点增删移、边界内平移、旋转矩形角点与 8 手柄、面积、简单性、多边形填充、耳切三角化）；命中测试按屏幕像素触达（取 look）；工具状态机（多边形逐点放置、拖矩形、选择/移动/缩放/旋转/插删顶点），事件进、编辑结果出，数据与撤销由程序持有；绘制尺寸与标记色取 look::annotate，形状颜色是程序给的数据色（trellis-egui 的 look::chart::ClassColour，经 look::chart::data_colour 进 painter）。
+  summary: L2 界面内容：画布上的几何形状绘制与编辑（mask、像素层与选区属于产品需求，由程序在 trellis-egui 的 canvas 与 texture 之上自建）。纯运算（只用 egui 的 Pos2/Rect/Vec2 值类型，不画不读输入）：几何（多边形、四边形、矩形与旋转矩形、点；点在多边形内、边上最近点、顶点增删移、边界内平移、旋转矩形角点与 8 手柄、面积、简单性、多边形填充、耳切三角化）；命中测试按屏幕像素触达（取 look）；工具状态机（多边形逐点放置、拖矩形、选择/移动/缩放/旋转/插删顶点），事件进、编辑结果出，数据与撤销由程序持有；绘制尺寸与标记色取 look::annotate，形状颜色是程序给的数据色（trellis-egui 的 look::ClassColour，经 look::data_colour 进 painter）。
 - id: entry
   label: trellis
   paths:
@@ -111,13 +111,13 @@ relations:
   label: 热力图与 RangePicker 的色图、Shading，RangePicker 的 ValueHistogram；坐标映射用 place、position、share_of
 - from: chart
   to: egui
-  label: look 的图表配色（ChartColours）、点形、线型与 CHART_* 尺寸；data::table 表格视图、按钮、callout 与 trellis-chart-* 词
+  label: look::chart 的图表配色（ChartColours）、点形、线型与 CHART_* 尺寸；look::data_colour；data::table 表格视图、按钮、callout 与 trellis-chart-* 词
 - from: annotate
   to: egui
-  label: canvas 的 View/Canvas 坐标变换；texture 的局部上传；look::annotate 的 ANNOTATE_* 尺寸与 AnnotateColours 标记色；data_colour 把数据色送进 painter
+  label: canvas 的 View/Canvas 坐标变换；texture 的局部上传；look::annotate 的 ANNOTATE_* 尺寸与 AnnotateColours 标记色；look::data_colour 把数据色送进 painter
 - from: markdown
   to: egui
-  label: look 的颜色与尺寸、按钮与通用词
+  label: look 的颜色与尺寸（look::markdown 的 MARKDOWN_* 尺寸）、按钮与通用词
 - from: entry
   to: markdown
   label: re-export 为 trellis::markdown

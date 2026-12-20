@@ -9,7 +9,7 @@
 //! what it is follows, quieter, after a short stroke of its series' hue.
 
 use egui::{Color32, Pos2, Rect, RichText, Stroke, Ui, Vec2};
-use trellis_egui::look::chart::{CHART_GAP, CHART_GRID, CHART_HIT, CHART_KEY, CHART_LINE};
+use trellis_egui::look::chart::{CHART_GAP, CHART_GRID, CHART_HIT, CHART_KEY, CHART_LINE_WIDTH};
 use trellis_egui::look::{Palette, SPACE_XS};
 
 use crate::paint::{Inks, cell_rect, marker, slot_most, span_px};
@@ -124,10 +124,10 @@ fn grown(rect: Rect) -> Rect {
 pub(crate) fn paint_found(painter: &egui::Painter, scene: &Scene, transform: &Transform, ink: &Inks, found: &Found) {
     match found {
         Found::Item { outline: Outline::Point(centre, size), .. } => {
-            painter.circle_stroke(*centre, size / 2.0 + CHART_GAP, Stroke::new(CHART_LINE, ink.text));
+            painter.circle_stroke(*centre, size / 2.0 + CHART_GAP, Stroke::new(CHART_LINE_WIDTH, ink.text));
         }
         Found::Item { outline: Outline::Rect(rect), .. } => {
-            painter.rect_stroke(*rect, 0, Stroke::new(CHART_LINE, ink.text), egui::StrokeKind::Outside);
+            painter.rect_stroke(*rect, 0, Stroke::new(CHART_LINE_WIDTH, ink.text), egui::StrokeKind::Outside);
         }
         Found::Cross { x, points } => {
             let at = transform.x.place(*x);
@@ -208,7 +208,8 @@ fn line_key(ui: &mut Ui, colour: Color32) {
     let height = ui.spacing().interact_size.y.min(ui.text_style_height(&egui::TextStyle::Body));
     let (rect, _) = ui.allocate_exact_size(Vec2::new(CHART_KEY, height), egui::Sense::hover());
     let y = rect.center().y;
-    ui.painter().line_segment([Pos2::new(rect.left(), y), Pos2::new(rect.right(), y)], Stroke::new(CHART_LINE, colour));
+    ui.painter()
+        .line_segment([Pos2::new(rect.left(), y), Pos2::new(rect.right(), y)], Stroke::new(CHART_LINE_WIDTH, colour));
 }
 
 #[cfg(test)]

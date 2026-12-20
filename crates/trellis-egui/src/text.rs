@@ -450,7 +450,7 @@ mod tests {
         for (dark, enabled) in [(false, true), (true, true), (false, false), (true, false)] {
             trellis_i18n::set_thread_language(Some("fr"));
             let mut harness = egui_kittest::Harness::builder().with_size(egui::vec2(400.0, 120.0)).build_ui(|ui| {
-                crate::look::install(ui.ctx());
+                crate::look::Look::STANDARD.install(ui.ctx());
                 ui.ctx().set_theme(if dark { egui::Theme::Dark } else { egui::Theme::Light });
                 ui.add_enabled_ui(enabled, |ui| {
                     fitted_label(ui, &catalog, "reset", &[]);

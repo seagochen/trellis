@@ -50,12 +50,12 @@ pub fn show(ui: &mut Ui, state: &mut State) {
         });
         ui.add_space(tokens::SPACE_XL);
         ui.vertical(|ui| {
-            ui.set_width(tokens::SIDE_BAR_WIDTH + tokens::SPACE_XL);
+            ui.set_width(tokens::shell::SIDE_BAR_WIDTH + tokens::SPACE_XL);
             group(ui, "Tree rows", |ui| tree(ui, state));
         });
         ui.add_space(tokens::SPACE_XL);
         ui.vertical(|ui| {
-            ui.set_width(tokens::MENU_BAR_MENU_WIDTH + tokens::SPACE_XL);
+            ui.set_width(tokens::shell::MENU_BAR_MENU_WIDTH + tokens::SPACE_XL);
             group(ui, "Menu entries", |ui| menu(ui, state));
         });
     });
@@ -173,7 +173,7 @@ fn tree(ui: &mut Ui, state: &mut State) {
 /// a submenu and separators.
 fn menu(ui: &mut Ui, state: &mut State) {
     layout::framed(ui, Frame::menu(ui.style()), |ui| {
-        ui.set_width(tokens::MENU_BAR_MENU_WIDTH);
+        ui.set_width(tokens::shell::MENU_BAR_MENU_WIDTH);
         nav::menu_heading(ui, "File");
         MenuItem::new("New project…").keys("Ctrl+N").show(ui);
         MenuItem::new("Open…").keys("Ctrl+O").show(ui);
@@ -192,7 +192,7 @@ fn menu(ui: &mut Ui, state: &mut State) {
 }
 
 /// The height of a bars' example: an activity bar of four items over a status bar.
-const BARS_HEIGHT: f32 = 4.0 * tokens::ACTIVITY_SIZE + tokens::STATUS_BAR_HEIGHT;
+const BARS_HEIGHT: f32 = 4.0 * tokens::ACTIVITY_SIZE + tokens::shell::STATUS_BAR_HEIGHT;
 
 /// An activity bar's items and a status bar's in each emphasis, each in its bar: a workbench
 /// with a plain status bar (Plain items, an Accent one), and one with an accent status bar
@@ -262,7 +262,7 @@ mod tests {
             let accent = theme.palette().accent;
             let bar = |shape: &Shape| {
                 matches!(shape, Shape::Rect(rect) if rect.fill == accent
-                    && rect.rect.height() == tokens::STATUS_BAR_HEIGHT
+                    && rect.rect.height() == tokens::shell::STATUS_BAR_HEIGHT
                     && rect.rect.width() > crate::shots::WIDTH / 4.0)
             };
             assert!(shapes.iter().any(|(clip, shape)| bar(shape) && clip.intersects(shape.visual_bounding_rect())));

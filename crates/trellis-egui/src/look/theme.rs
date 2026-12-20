@@ -1,7 +1,7 @@
 //! A whole theme: a [`Look`] in light or dark, the six that differ once in effect, each with
 //! a name for files and command lines and a label for people.
 
-use super::{Contrast, Look, Material, Palette, install_look};
+use super::{Contrast, Look, Material, Palette};
 
 /// A theme as drawn: a [`Look`] (material and contrast) in egui's light or dark.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -27,6 +27,12 @@ impl Theme {
     /// [`Palette::of`] reads them).
     pub fn of(ui: &egui::Ui) -> Theme {
         Theme { look: Look::of_ctx(ui.ctx()).effective(), dark: ui.visuals().dark_mode }
+    }
+
+    /// The theme `ctx` is in: the look installed in effect, in the context's light or dark (as
+    /// [`Palette::of_ctx`] reads them), for what is drawn before there is a `Ui`.
+    pub fn of_ctx(ctx: &egui::Context) -> Theme {
+        Theme { look: Look::of_ctx(ctx).effective(), dark: ctx.theme() == egui::Theme::Dark }
     }
 
     /// Its name in files' names and on command lines: `light`, `dark`, `glass-light`,
@@ -64,9 +70,9 @@ impl Theme {
         self.look.palette(self.dark)
     }
 
-    /// Install its look in `ctx` ([`install_look`]) and choose its light or dark.
+    /// Install its look in `ctx` ([`Look::install`]) and choose its light or dark.
     pub fn install(self, ctx: &egui::Context) {
-        install_look(ctx, self.look);
+        self.look.install(ctx);
         ctx.set_theme(self.egui_theme());
     }
 }

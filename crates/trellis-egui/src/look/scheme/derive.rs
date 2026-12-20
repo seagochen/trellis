@@ -6,9 +6,10 @@ use std::collections::BTreeMap;
 use egui::Color32;
 
 use super::super::contract::{self, colour_breaches, palette_breaches, step_until};
+use super::super::palette::translucent;
 use super::super::{
     MIX_HOVER, MIX_PRESS, Palette, SCHEME_STEPS, TEXT_CONTRAST, Theme, contrast_ratio, ink_on, least_contrast, mix,
-    opaque, translucent,
+    opaque,
 };
 use super::parse::{Kind, Table};
 use super::slots::{Derive, FAMILIES, Slot};

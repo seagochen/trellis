@@ -19,7 +19,7 @@ use super::{LINE_WIDTH, Palette, RADIUS, opaque};
 /// said here, or round the part's own rect when it said none (egui's own widgets, a part
 /// that needs no other). So every focusable part has exactly one ring in every theme, and
 /// egui's own borders for a focused or pressed widget are never the ring. Without the look
-/// installed ([`install_look`](super::install_look)) there is no ring, and this does nothing.
+/// installed ([`Look::install`](super::Look::install)) there is no ring, and this does nothing.
 pub fn focus_ring_for(ui: &Ui, response: &egui::Response, rect: Rect) {
     if response.has_focus() {
         let at = Ring { id: response.id, layer: response.layer_id, rect, clip: ui.clip_rect() };
@@ -53,7 +53,7 @@ struct Ring {
 
 /// Rings whatever has the keyboard at the end of every pass, in every look: where the part
 /// said ([`focus_ring_for`]), else round its rect. Added once by
-/// [`install_look`](super::install_look).
+/// [`Look::install`](super::Look::install).
 #[derive(Debug, Default)]
 pub(super) struct FocusRing {
     /// Where the part with the keyboard asked for its ring this pass.

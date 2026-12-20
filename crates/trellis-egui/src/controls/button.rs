@@ -60,7 +60,7 @@ impl ButtonVariant {
                 colours.danger_soft,
                 mix(colours.danger_soft, colours.danger, MIX_PRESS_STEP),
                 colours.danger,
-                if colours.is_high_contrast() { colours.danger } else { Color32::TRANSPARENT },
+                colours.by_contrast(Color32::TRANSPARENT, colours.danger),
             ),
             Self::Danger | Self::Success => {
                 let (fill, text) = if self == Self::Success {

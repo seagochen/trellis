@@ -6,9 +6,8 @@ use egui::accesskit::Role;
 use egui::{Event, Modifiers, PointerButton, Pos2, Shape, Vec2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
-use trellis_egui::look::chart::{
-    CHART_LINE, CHART_RANGE_EDGE_ACTIVE, CHART_RANGE_HANDLE, CHART_RANGE_HISTOGRAM, data_colour,
-};
+use trellis_egui::look::chart::{CHART_LINE_WIDTH, CHART_RANGE_EDGE_ACTIVE, CHART_RANGE_HANDLE, CHART_RANGE_HISTOGRAM};
+use trellis_egui::look::data_colour;
 use trellis_egui::look::{Look, Theme};
 use trellis_egui::testing;
 
@@ -123,7 +122,7 @@ fn every_theme_draws_the_histogram_edges_and_bar() {
         assert!(ground, "{look:?} {dark}");
         let edges = shapes
             .iter()
-            .filter(|shape| matches!(shape, Shape::LineSegment { stroke, .. } if stroke.color == palette.accent_ink && stroke.width == CHART_LINE))
+            .filter(|shape| matches!(shape, Shape::LineSegment { stroke, .. } if stroke.color == palette.accent_ink && stroke.width == CHART_LINE_WIDTH))
             .count();
         assert_eq!(edges, 2, "{look:?} {dark}");
         let tab = Vec2::new(CHART_RANGE_HANDLE[0], CHART_RANGE_HANDLE[1]);

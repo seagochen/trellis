@@ -88,7 +88,7 @@ fn tone_mark(palette: &Palette, tone: Tone) -> Option<IconImage<'static>> {
     reason = "a Trellis surface: egui's Frame made here in the look's colours and margins"
 )]
 fn tone_frame(palette: &Palette, tone: Tone) -> Frame {
-    let edge = if palette.is_high_contrast() { palette.line(palette.border_strong) } else { egui::Stroke::NONE };
+    let edge = palette.by_contrast(egui::Stroke::NONE, palette.line(palette.border_strong));
     Frame::new().fill(tone.fill(palette)).stroke(edge).inner_margin(BANNER_MARGIN)
 }
 

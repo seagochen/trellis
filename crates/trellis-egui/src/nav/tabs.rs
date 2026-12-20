@@ -101,7 +101,7 @@ pub fn steps<T: Copy + PartialEq>(ui: &mut Ui, current: T, steps: &[(T, impl AsR
 )]
 fn track(ui: &mut Ui, palette: &Palette, add_contents: impl FnOnce(&mut Ui)) {
     // Under high contrast the track shows its edge too.
-    let edge = if palette.is_high_contrast() { palette.line(palette.border) } else { Stroke::NONE };
+    let edge = palette.by_contrast(Stroke::NONE, palette.line(palette.border));
     egui::Frame::new()
         .fill(palette.muted)
         .stroke(edge)
@@ -117,7 +117,7 @@ fn track(ui: &mut Ui, palette: &Palette, add_contents: impl FnOnce(&mut Ui)) {
 
 /// The fill and border of a segment: raised when selected, else none.
 fn raised(palette: &Palette, selected: bool) -> (Color32, Stroke) {
-    let edge = if palette.is_high_contrast() { palette.border_strong } else { palette.border };
+    let edge = palette.by_contrast(palette.border, palette.border_strong);
     if selected { (palette.surface, palette.line(edge)) } else { (Color32::TRANSPARENT, Stroke::NONE) }
 }
 

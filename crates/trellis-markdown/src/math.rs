@@ -13,7 +13,7 @@
 use std::sync::Arc;
 
 use egui::{Color32, FontId, Galley, Pos2, Sense, Stroke, Ui, Vec2};
-use trellis_egui::look::{MARKDOWN_MATH_MAX_SIZE, MARKDOWN_MATH_MIN_SIZE};
+use trellis_egui::look::markdown::{MARKDOWN_MATH_MAX_SIZE, MARKDOWN_MATH_MIN_SIZE};
 
 use crate::NESTING_LIMIT;
 

@@ -19,11 +19,11 @@
 use egui::{Color32, Pos2, Rect, Sense, Ui, Vec2, ViewportCommand};
 
 use crate::icons::Icon;
-use crate::look::{
-    ACTION_SIZE, COMMAND_CENTRE_MAX_WIDTH, COMMAND_CENTRE_MIN_WIDTH, COMMAND_CENTRE_SHARE, CONTROL_HEIGHT, ICON_SIZE,
-    Palette, SPACE_M, SPACE_S, TITLE_BAR_HEIGHT, WINDOW_BUTTON_WIDTH, WINDOW_CLOSE_HOVER as CLOSE_HOVER,
-    WINDOW_CLOSE_INK, WINDOW_MAC_BUTTONS,
+use crate::look::shell::{
+    COMMAND_CENTRE_MAX_WIDTH, COMMAND_CENTRE_MIN_WIDTH, COMMAND_CENTRE_SHARE, TITLE_BAR_HEIGHT, WINDOW_BUTTON_WIDTH,
+    WINDOW_CLOSE_HOVER as CLOSE_HOVER, WINDOW_CLOSE_INK, WINDOW_MAC_BUTTONS,
 };
+use crate::look::{ACTION_SIZE, CONTROL_HEIGHT, ICON_SIZE, Palette, SPACE_M, SPACE_S};
 use crate::window::{behind_dialog, maximized, resize_from_edges, set_bar, set_space};
 
 /// Whether the program's bar is the window's title bar: everywhere but macOS, which keeps

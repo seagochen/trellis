@@ -20,7 +20,7 @@ use crate::paint::{Emphasis, paint_drawing, paint_handles, paint_placing, paint_
 use crate::tools::{
     Edit, Event as ToolEvent, Modifiers as ToolModifiers, PolygonTool, RectTool, SelectTool, read_events,
 };
-use trellis_egui::look::chart::ClassColour;
+use trellis_egui::look::ClassColour;
 
 /// The picture's size, content units.
 const PICTURE: Vec2 = Vec2::new(200.0, 100.0);
@@ -194,7 +194,7 @@ fn every_theme_draws_shapes_in_the_programs_colour_and_marks_from_the_look() {
         let casing = path_widths(&shapes, marks.casing);
         assert_eq!(
             casing.contains(&(marks.line() + 2.0 * marks.casing_width())),
-            marks.high,
+            marks.high_contrast,
             "{theme}: casing {casing:?}"
         );
         assert_eq!(squares(&shapes, ANNOTATE_HANDLE, marks.mark), 8, "{theme}: handles");
@@ -202,7 +202,11 @@ fn every_theme_draws_shapes_in_the_programs_colour_and_marks_from_the_look() {
             squares(&shapes, 2.0 * ANNOTATE_VERTEX_PICKED, marks.mark),
             dots(&shapes, ANNOTATE_VERTEX_PICKED, marks.mark),
         );
-        assert_eq!((vertex_squares, vertex_dots), if marks.high { (4, 0) } else { (0, 4) }, "{theme}: vertex shapes");
+        assert_eq!(
+            (vertex_squares, vertex_dots),
+            if marks.high_contrast { (4, 0) } else { (0, 4) },
+            "{theme}: vertex shapes"
+        );
     }
 }
 
@@ -245,7 +249,7 @@ fn every_theme_draws_what_the_tools_show_from_the_look() {
             matches!(shape, Shape::Rect(rect) if rect.stroke.color == CLASS.colour() && rect.stroke.width == marks.line())
         });
         assert!(drawing, "{theme}: the box being dragged out");
-        let rings = if marks.high {
+        let rings = if marks.high_contrast {
             path_widths(&shapes, marks.mark).iter().filter(|width| **width == ANNOTATE_RING_WIDTH).count()
         } else {
             shapes

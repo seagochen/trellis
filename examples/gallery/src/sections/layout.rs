@@ -72,7 +72,7 @@ pub fn show(ui: &mut Ui, state: &mut State) {
             Splitter::new("gallery-splitter", Side::Left, 200.0, 120.0..=360.0).show(ui, |ui| {
                 ui.label("A panel whose edge is dragged.");
             });
-            layout::inset(tokens::PANEL_MARGIN).show(ui, |ui| ui.label("What is left."));
+            layout::inset(tokens::shell::PANEL_MARGIN).show(ui, |ui| ui.label("What is left."));
         });
     });
     group(ui, "Empty view and paging", |ui| {
@@ -109,7 +109,7 @@ fn form(ui: &mut Ui, state: &mut State) {
     ui.vertical(|ui| {
         ui.set_width(tokens::DIALOG_MEDIUM_WIDTH);
         layout::form_row(ui, "Data folder", |ui| {
-            ui.add(controls::text_field(&mut state.folder).desired_width(tokens::SIDE_BAR_WIDTH));
+            ui.add(controls::text_field(&mut state.folder).desired_width(tokens::shell::SIDE_BAR_WIDTH));
         });
         layout::form_row(ui, "Inference threads", |ui| {
             ui.add(controls::number_field(&mut state.threads).range(0..=64));

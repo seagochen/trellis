@@ -48,7 +48,7 @@ pub fn show(ui: &mut Ui, state: &mut State) {
                 shell::menu_bar_item(ui, name);
             }
             ui.add_space(tokens::SPACE_XL);
-            shell::command_centre(ui, Icon::Search, "street-scenes", tokens::COMMAND_CENTRE_MAX_WIDTH / 2.0);
+            shell::command_centre(ui, Icon::Search, "street-scenes", tokens::shell::COMMAND_CENTRE_MAX_WIDTH / 2.0);
         });
     });
     group(ui, "Workbench", |ui| workbench(ui, state));
@@ -58,7 +58,7 @@ pub fn show(ui: &mut Ui, state: &mut State) {
     });
     group(ui, "Preferences window", |ui| {
         caption(ui, "Drawn in place here (preferences::inline); the button opens it as its own window over the page.");
-        ui.allocate_ui(egui::vec2(tokens::PREFERENCES_SIZE, ui.available_height()), |ui| {
+        ui.allocate_ui(egui::vec2(tokens::shell::PREFERENCES_SIZE, ui.available_height()), |ui| {
             preferences::inline(ui, "Preferences", |ui| settings(ui, state));
         });
         ui.add_space(tokens::SPACE_M);
@@ -178,7 +178,7 @@ fn editor(ui: &mut Ui) {
     });
     // The editing area is edge to edge (a code editor draws its own gutter); its text keeps
     // the panel's margin.
-    layout::inset(tokens::PANEL_MARGIN).show(ui, |ui| {
+    layout::inset(tokens::shell::PANEL_MARGIN).show(ui, |ui| {
         ui.add_space(tokens::SPACE_S);
         ui.label(RichText::new("fn main() {\n    trellis_gallery::run();\n}").monospace());
     });
@@ -194,7 +194,7 @@ fn panes(ui: &mut Ui, state: &mut State) {
     ui.add_space(tokens::SPACE_S);
     boxed(ui, 160.0, |ui| {
         Panes::new(ui, state.split).show(ui, |ui, pane| {
-            layout::inset(tokens::PANEL_MARGIN).show(ui, |ui| {
+            layout::inset(tokens::shell::PANEL_MARGIN).show(ui, |ui| {
                 ui.label(format!("Pane {}", pane + 1));
             });
         });
@@ -205,7 +205,7 @@ fn panes(ui: &mut Ui, state: &mut State) {
 fn welcome_page(ui: &mut Ui) {
     welcome::page(ui, "gallery-welcome", 0.08, |ui| {
         // The gallery has no logo of its own: an icon in the accent stands in, at a logo's size.
-        let (logo, _) = ui.allocate_exact_size(Vec2::splat(tokens::LOGO_SIZE), Sense::hover());
+        let (logo, _) = ui.allocate_exact_size(Vec2::splat(tokens::shell::LOGO_SIZE), Sense::hover());
         icons::paint(ui.painter(), logo, Icon::Dashboard, Ink::Accent);
         welcome::heading(ui, "Trellis", "The frame every program shares");
         ui.columns(2, |columns| {

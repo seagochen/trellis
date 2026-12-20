@@ -301,11 +301,11 @@ const SPACES: [(&str, f32); 7] = [
 
 /// The heights every bar and control has, with their names.
 const HEIGHTS: [(&str, f32); 6] = [
-    ("TITLE_BAR_HEIGHT", tokens::TITLE_BAR_HEIGHT),
+    ("TITLE_BAR_HEIGHT", tokens::shell::TITLE_BAR_HEIGHT),
     ("NAV_ROW_HEIGHT", tokens::NAV_ROW_HEIGHT),
     ("CONTROL_HEIGHT", tokens::CONTROL_HEIGHT),
     ("ROW_HEIGHT", tokens::ROW_HEIGHT),
-    ("STATUS_BAR_HEIGHT", tokens::STATUS_BAR_HEIGHT),
+    ("STATUS_BAR_HEIGHT", tokens::shell::STATUS_BAR_HEIGHT),
     ("DISMISS_SIZE", tokens::DISMISS_SIZE),
 ];
 

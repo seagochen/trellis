@@ -7,9 +7,10 @@ use egui::{Color32, FontId, ImageSource, Rect, Response, Sense, Ui, UiBuilder, V
 
 use super::{hover_fill, line, paint_line};
 use crate::icons;
+use crate::look::shell::TITLE_BAR_HEIGHT;
 use crate::look::{
     BODY_SIZE, FOLD_LEAD, ICON_SIZE, Ink, LABEL_SIZE, NAV_ROW_HEIGHT, Palette, RADIUS, ROW_HEIGHT, SEPARATOR_ROOM,
-    SMALL_SIZE, SPACE_M, SPACE_S, SPACE_XS, SPACE_XXS, TAG_MARGIN, TITLE_BAR_HEIGHT, TREE_INDENT, Tone, focus_ring_for,
+    SMALL_SIZE, SPACE_M, SPACE_S, SPACE_XS, SPACE_XXS, TAG_MARGIN, TREE_INDENT, Tone, focus_ring_for,
 };
 use crate::text::{self, Shorten, elided_job};
 

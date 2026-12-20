@@ -177,6 +177,22 @@ pub fn matching(bytes: &[u8], open: usize, left: u8, right: u8) -> usize {
     bytes.len()
 }
 
+/// Whether `body`, the inside of a block's braces, is one expression: something, with no `;`
+/// or `let` at its own level (a statement), whatever is in its brackets.
+pub fn one_expression(body: &str) -> bool {
+    let body = body.trim();
+    let mut depth = 0usize;
+    for byte in body.bytes() {
+        match byte {
+            b'(' | b'[' | b'{' => depth += 1,
+            b')' | b']' | b'}' => depth = depth.saturating_sub(1),
+            b';' if depth == 0 => return false,
+            _ => {}
+        }
+    }
+    !body.is_empty() && !body.starts_with("let ")
+}
+
 /// Whether `piece` holds a number literal that is a size: not zero (`0`, `0.0`, `0_f32`…),
 /// and not a factor of a product or quotient (`width / 2.0`, `SPACE_S * 2.0`), which scales
 /// a size rather than giving one. A digit after an identifier or a `.` (`v2`, `pair.0`) is no

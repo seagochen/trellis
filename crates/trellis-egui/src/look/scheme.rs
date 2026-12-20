@@ -67,14 +67,14 @@
 //! # fn start(ctx: &egui::Context) -> Result<(), look::SchemeErrors> {
 //! let scheme = Scheme::parse(COLOURS)?; // usually include_str!("colours.toml")
 //! scheme.require(&[Handle::from(BRAND)])?;
-//! look::install_scheme(ctx, scheme);
+//! scheme.install(ctx);
 //! // Where it draws: trellis_egui::icons::paint(painter, rect, icon, Ink::Custom(BRAND)).
 //! # let _ = Ink::Custom(BRAND);
 //! # Ok(())
 //! # }
 //! ```
 //!
-//! [`install_scheme`] keeps the scheme in the egui `Context` (one scheme a context) and writes
+//! [`Scheme::install`] keeps the scheme in the egui `Context` (one scheme a context) and writes
 //! its palettes into egui's styles; [`Palette::of`] then gives the changed palette, so every
 //! part of Trellis draws with it. A handle is looked up when drawn, in the theme drawn, so a
 //! change of theme changes every custom colour at the next frame. A handle the scheme does
@@ -88,9 +88,8 @@ use std::sync::Arc;
 
 use egui::Color32;
 
-use super::chart::ClassColour;
 use super::contract::Breach;
-use super::{Look, Palette, Theme, install_look};
+use super::{ClassColour, Look, Palette, Theme};
 
 mod derive;
 mod parse;
@@ -420,31 +419,36 @@ impl Scheme {
         self.colour(name).filter(|colour| colour.usage == usage).map(|colour| colour.value(theme))
     }
 
-    /// The scheme installed in `ctx` ([`install_scheme`]), if any.
+    /// The scheme installed in the context `ui` is drawn in ([`Scheme::install`]), if any.
+    pub fn of(ui: &egui::Ui) -> Option<Arc<Scheme>> {
+        Scheme::of_ctx(ui.ctx())
+    }
+
+    /// The scheme installed in `ctx` ([`Scheme::install`]), if any.
     pub fn of_ctx(ctx: &egui::Context) -> Option<Arc<Scheme>> {
         ctx.data(|data| data.get_temp::<Arc<Scheme>>(scheme_id()))
+    }
+
+    /// Keep this scheme in `ctx` (in place of any before it) and write its palettes into both
+    /// of egui's styles in the look installed: from now on [`Palette::of`] gives its palettes
+    /// and the handles draw in its colours. Called before or after [`Look::install`], the
+    /// result is the same.
+    pub fn install(self, ctx: &egui::Context) {
+        ctx.data_mut(|data| data.insert_temp(scheme_id(), Arc::new(self)));
+        Look::of_ctx(ctx).install(ctx);
+    }
+
+    /// Take the scheme out of `ctx`: the built-in palettes again, every handle in its neutral
+    /// slot.
+    pub fn uninstall(ctx: &egui::Context) {
+        ctx.data_mut(|data| data.remove::<Arc<Scheme>>(scheme_id()));
+        Look::of_ctx(ctx).install(ctx);
     }
 }
 
 /// Where the context keeps the [`Scheme`] installed.
 pub(super) fn scheme_id() -> egui::Id {
     egui::Id::new("trellis-colour-scheme")
-}
-
-/// Keep `scheme` in `ctx` (in place of any before it) and write its palettes into both of
-/// egui's styles in the look installed: from now on [`Palette::of`] gives its palettes and
-/// the handles draw in its colours. Called before or after [`install_look`], the result is
-/// the same.
-pub fn install_scheme(ctx: &egui::Context, scheme: Scheme) {
-    ctx.data_mut(|data| data.insert_temp(scheme_id(), Arc::new(scheme)));
-    install_look(ctx, Look::of_ctx(ctx));
-}
-
-/// Take the scheme out of `ctx`: the built-in palettes again, every handle in its neutral
-/// slot.
-pub fn uninstall_scheme(ctx: &egui::Context) {
-    ctx.data_mut(|data| data.remove::<Arc<Scheme>>(scheme_id()));
-    install_look(ctx, Look::of_ctx(ctx));
 }
 
 /// A colour of the program's own drawn as text or an icon ([`Usage::Text`]), by its name in

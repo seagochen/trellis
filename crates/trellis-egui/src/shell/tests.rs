@@ -8,11 +8,11 @@ use std::collections::HashMap;
 use egui::{Event, Key, Pos2, Rect, Ui};
 
 use super::*;
-use crate::look::{
-    ACTIVITY_SIZE, COMMAND_CENTRE_MAX_WIDTH, EDITOR_MIN_WIDTH, MENU_BAR_MENU_WIDTH, PANEL_HEIGHT, ROW_HEIGHT,
-    SIDE_BAR_MIN_WIDTH, SIDE_BAR_WIDTH, SPACE_S, STATUS_BAR_HEIGHT, TAB_HEIGHT, TITLE_BAR_HEIGHT, WELCOME_MAX_WIDTH,
-    WINDOW_BUTTON_WIDTH,
+use crate::look::shell::{
+    COMMAND_CENTRE_MAX_WIDTH, EDITOR_MIN_WIDTH, MENU_BAR_MENU_WIDTH, PANEL_HEIGHT, SIDE_BAR_MIN_WIDTH, SIDE_BAR_WIDTH,
+    STATUS_BAR_HEIGHT, TITLE_BAR_HEIGHT, WELCOME_MAX_WIDTH, WINDOW_BUTTON_WIDTH,
 };
+use crate::look::{ACTIVITY_SIZE, ROW_HEIGHT, SPACE_S, TAB_HEIGHT};
 use crate::testing::icon;
 use crate::testing::{click, frame_ctx, key, screen, themed};
 
@@ -357,7 +357,7 @@ fn the_panel_folds_to_its_tab_row_and_maximizes_to_all_but_one() {
         let size = egui::vec2(1000.0, 700.0);
         let folded = workbench_frame(&ctx, size, &Workbench::new("p").panel(PanelShape::Folded));
         let maximized = workbench_frame(&ctx, size, &Workbench::new("p").panel(PanelShape::Maximized));
-        let margin = crate::look::PANEL_MARGIN;
+        let margin = crate::look::shell::PANEL_MARGIN;
         near(folded[&Part::Panel].height(), TAB_HEIGHT - f32::from(margin.top + margin.bottom));
         near(folded[&Part::Editor].bottom(), 700.0 - TAB_HEIGHT);
         near(maximized[&Part::Editor].height(), TAB_HEIGHT);
@@ -602,7 +602,7 @@ fn the_preferences_window_drawn_in_place_stays_in_its_column() {
         let shown = drawn.get();
         assert!(column.expand(0.5).contains_rect(shown), "{shown:?} in {column:?}");
         assert!(shown.width() > 200.0, "{shown:?}");
-        assert!(shown.height() < crate::look::PREFERENCES_SIZE / 2.0, "as tall as its settings: {shown:?}");
+        assert!(shown.height() < crate::look::shell::PREFERENCES_SIZE / 2.0, "as tall as its settings: {shown:?}");
         assert!(ctx.memory(|memory| memory.area_rect(egui::Id::new("Preferences"))).is_none(), "no window");
         assert!(!closed.get(), "not closed unless its × is clicked");
     }
@@ -626,7 +626,7 @@ fn the_preferences_window_fits_its_settings_and_does_not_fold() {
         }
         let window =
             ctx.memory(|memory| memory.area_rect(egui::Id::new("prefs"))).expect("the preferences window was shown");
-        assert!(window.height() < crate::look::PREFERENCES_SIZE / 2.0, "{window:?}");
+        assert!(window.height() < crate::look::shell::PREFERENCES_SIZE / 2.0, "{window:?}");
         // egui's fold button is a filled triangle: a closed path of three points.
         let triangle = output.shapes.iter().any(|shape| {
             matches!(&shape.shape, egui::Shape::Path(path) if path.closed && path.points.len() == 3)

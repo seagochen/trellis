@@ -13,7 +13,7 @@ use trellis::annotate::geometry::Geometry;
 use trellis::annotate::paint::{Emphasis, paint_drawing, paint_placing, paint_selection_marks, paint_shape};
 use trellis::annotate::tools::{Edit, Event, Modifiers, PolygonTool, RectTool, SelectTool, read_events};
 use trellis::egui::canvas::{Canvas, View};
-use trellis::egui::look::chart::ClassColour;
+use trellis::egui::look::ClassColour;
 use trellis::egui::look::{Ink, NO_TINT};
 use trellis::egui::nav;
 use trellis::egui::texture::{Texture, WHOLE, rgba_image};

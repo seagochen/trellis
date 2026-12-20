@@ -5,10 +5,10 @@
 
 use egui::{ImageSource, Response, RichText, Ui};
 
-use crate::look::{
-    MENU_MAX_WIDTH, Palette, ROW_HEIGHT, SPACE_M, SPACE_S, SPACE_XL, SPACE_XXL, WELCOME_MAX_WIDTH,
-    WELCOME_SECTION_SIZE, WELCOME_SUBTITLE_SIZE, WELCOME_TITLE_SIZE, WELCOME_TOP_MAX,
+use crate::look::shell::{
+    WELCOME_MAX_WIDTH, WELCOME_SECTION_SIZE, WELCOME_SUBTITLE_SIZE, WELCOME_TITLE_SIZE, WELCOME_TOP_MAX,
 };
+use crate::look::{MENU_MAX_WIDTH, Palette, ROW_HEIGHT, SPACE_M, SPACE_S, SPACE_XL, SPACE_XXL};
 use crate::{controls, nav};
 
 /// How many entries the recent list shows before its "more": VS Code's five.

@@ -42,10 +42,10 @@
 
 use egui::Color32;
 
-use super::{Contrast, Look, Material, Palette, RADIUS_SMALL, opaque};
+use super::{Look, Material, Palette, RADIUS_SMALL, opaque};
 
 /// A chart's lines (series, regression fits, outlines): 2 points.
-pub const CHART_LINE: f32 = 2.0;
+pub const CHART_LINE_WIDTH: f32 = 2.0;
 /// The thinner rules of a chart: error bars, whiskers, a violin's inner box.
 pub const CHART_RULE: f32 = 1.5;
 /// Gridlines and axes: a solid hairline.
@@ -99,70 +99,12 @@ pub const CHART_RANGE_GRAB: f32 = 8.0;
 /// The tab on top of a range picker's edge, to grab it by: width and height.
 pub const CHART_RANGE_HANDLE: [f32; 2] = [8.0, 10.0];
 /// The width of a range picker's edge while hovered, dragged or moved by keys (else
-/// [`CHART_LINE`]).
+/// [`CHART_LINE_WIDTH`]).
 pub const CHART_RANGE_EDGE_ACTIVE: f32 = 3.0;
 /// How far a range picker's histogram fades into its ground outside the range.
 pub const CHART_RANGE_FADE: f32 = 0.6;
 /// How many steps a range picker's colour bar is drawn in between its edges.
 pub const CHART_RANGE_BAR_STEPS: usize = 64;
-
-/// A colour the program's data gives (RGBA, not premultiplied), as egui paints it: one a
-/// colour map computes, or a class's colour (an annotation's shapes, a canvas label, a
-/// [`chip`](crate::controls::chip())). The one door from data's numbers into the painter: a
-/// part that shows data in the data's colours makes no colour of its own, and no control's
-/// look comes through here.
-#[expect(clippy::disallowed_methods, reason = "the one door from the data's colours into the painter")]
-pub fn data_colour([r, g, b, a]: [u8; 4]) -> Color32 {
-    Color32::from_rgba_unmultiplied(r, g, b, a)
-}
-
-/// A colour the program's data gives, as the data says it (a class's colour, an
-/// annotation's shapes', a canvas label's, a [`chip`](crate::controls::chip())'s): red, green,
-/// blue and alpha, not premultiplied. It is data, not a look: chosen by whoever defines the
-/// classes, it travels with the labels the way a colour map's colours travel with a heat map.
-/// So it is the type a colour from outside the look comes in as; the look decides how it is
-/// drawn (an outline's width, how translucent a fill is, how an ink is moved to read), and it
-/// reaches the painter through [`data_colour`].
-///
-/// It is made only from the data's numbers ([`ClassColour::rgb`], [`ClassColour::rgba`]), not
-/// from a colour egui already holds, so a colour the program made up cannot pass for data:
-///
-/// ```compile_fail,E0277
-/// let _ = trellis_egui::look::chart::ClassColour::from(egui::Color32::RED);
-/// ```
-///
-/// ```compile_fail,E0277
-/// let _ = trellis_egui::look::Ink::Data(egui::Color32::RED.into());
-/// ```
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct ClassColour([u8; 4]);
-
-impl ClassColour {
-    /// An opaque colour.
-    pub const fn rgb(r: u8, g: u8, b: u8) -> Self {
-        ClassColour([r, g, b, 255])
-    }
-
-    /// A colour with its alpha, not premultiplied.
-    pub const fn rgba(r: u8, g: u8, b: u8, a: u8) -> Self {
-        ClassColour([r, g, b, a])
-    }
-
-    /// Its red, green, blue and alpha.
-    pub const fn to_array(self) -> [u8; 4] {
-        self.0
-    }
-
-    /// The colour egui paints with: the look's one door from data's numbers into the painter.
-    pub fn colour(self) -> Color32 {
-        data_colour(self.0)
-    }
-
-    /// A colour the look itself resolved as data (a scheme's data colour): its numbers.
-    pub(crate) fn from_resolved(colour: Color32) -> Self {
-        ClassColour(colour.to_srgba_unmultiplied())
-    }
-}
 
 /// The colours a theme draws charts with.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -336,7 +278,7 @@ impl Palette {
     /// colour scheme that changes them changes the chart too; one that changes the surface
     /// does not.
     pub fn chart(&self) -> ChartColours {
-        let high = self.look.contrast == Contrast::High;
+        let high = self.is_high_contrast();
         let categorical = match (self.dark, high) {
             (false, false) => CATEGORICAL_LIGHT,
             (false, true) => CATEGORICAL_HIGH_LIGHT,
@@ -379,11 +321,10 @@ impl Palette {
 
 #[cfg(test)]
 pub(super) mod tests {
+    use super::super::colour::linear_rgb;
     use super::super::{
         DARK, GLASS_DARK, GLASS_LIGHT, HIGH_CONTRAST_DARK, HIGH_CONTRAST_LIGHT, LIGHT, Theme, contrast_ratio,
-        linear_rgb,
     };
-    use super::ClassColour;
     use super::*;
 
     /// `colour` as linear light.
@@ -512,15 +453,5 @@ pub(super) mod tests {
         assert_eq!(ChartColours::marker(9), MARKERS[1]);
         assert!(ChartColours::dash(0).is_empty() && ChartColours::dash(1).len().is_multiple_of(2));
         assert!(DASHES.iter().all(|dash| dash.len().is_multiple_of(2) && dash.iter().all(|len| *len > 0.0)));
-    }
-
-    #[test]
-    fn a_class_colour_is_its_numbers_and_comes_from_egui_unchanged() {
-        let colour = ClassColour::rgba(200, 40, 10, 128);
-        assert_eq!(colour.to_array(), [200, 40, 10, 128]);
-        let [r, g, b, a] = colour.colour().to_srgba_unmultiplied();
-        assert!(r.abs_diff(200) <= 1 && (g, b, a) == (40, 10, 128), "premultiplied, within rounding");
-        assert_eq!(ClassColour::rgb(200, 40, 10).colour().to_srgba_unmultiplied(), [200, 40, 10, 255]);
-        assert_eq!(ClassColour::from_resolved(ClassColour::rgb(1, 2, 3).colour()), ClassColour::rgb(1, 2, 3));
     }
 }

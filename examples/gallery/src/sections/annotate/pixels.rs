@@ -13,7 +13,7 @@
 use egui::{PointerButton, Pos2, Response, StrokeKind, TextureOptions, Ui, Vec2, pos2};
 use trellis::egui::canvas::{Canvas, View};
 use trellis::egui::controls::{self, ButtonVariant};
-use trellis::egui::look::chart::data_colour;
+use trellis::egui::look::data_colour;
 use trellis::egui::look::{NO_TINT, Palette};
 use trellis::egui::texture::{PixelError, Texture, WHOLE, rgba_image};
 

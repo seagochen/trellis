@@ -159,7 +159,7 @@ fn nothing_is_painted_before_the_icon_loads() {
 #[test]
 fn an_image_is_hidden_from_screen_readers_unless_labelled() {
     let harness = egui_kittest::Harness::new_ui(|ui| {
-        crate::look::install(ui.ctx());
+        crate::look::Look::STANDARD.install(ui.ctx());
         ui.add(image(Icon::Folder, crate::look::ICON_LARGE, crate::look::Ink::Text));
         ui.add(image(Icon::Lock, crate::look::ICON_SIZE, crate::look::Ink::Text).label("Pro"));
     });
@@ -175,7 +175,7 @@ fn every_icon_control_has_a_name_and_its_icon_none() {
         icon_button, icon_text_button, more_action, refresh, tool_button,
     };
     let harness = egui_kittest::Harness::new_ui(|ui| {
-        crate::look::install(ui.ctx());
+        crate::look::Look::STANDARD.install(ui.ctx());
         icon_action(ui, Icon::Undo, "Undo");
         tool_button(ui, false, Icon::Brush, "Brush");
         counted_action(ui, Icon::Sync, "Sync", "↑1");

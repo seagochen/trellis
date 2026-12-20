@@ -17,7 +17,7 @@
 //! ([`tools::Edit::Done`]) and the program stores it as one step. Sizes, widths and the marks'
 //! colours are the look's (`trellis_egui::look::annotate`); a shape's colour is the program's
 //! data, given as a `trellis_egui::look::Ink` (`Ink::Data` with the class's
-//! `trellis_egui::look::chart::ClassColour`).
+//! `trellis_egui::look::ClassColour`).
 //!
 //! Pixel editing (masks, brushes, pixel selections) is not here: a program that needs it
 //! holds its own pixels and builds on `trellis_egui::canvas` (where the content is, what the

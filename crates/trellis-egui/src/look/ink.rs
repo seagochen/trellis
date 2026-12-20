@@ -1,9 +1,9 @@
-//! What a drawing function's colour is, by what it is drawn as: an ink (text, an icon, a
-//! chip's hue), a fill under text, an edge. Each names a palette slot, a tone, a colour the
-//! scheme declares ([`TextColour`], [`FillColour`], [`BorderColour`]) or data
-//! ([`ClassColour`]); none takes a `Color32`, so a drawing function cannot be handed a colour
-//! the look did not make. Each is resolved when drawn, in the theme drawn: a change of theme
-//! or of scheme changes it at the next frame.
+//! What a drawing function's colour is, by what it is drawn as: an ink (text, an icon, a chip's
+//! hue), a fill under text, an edge. Each names a palette slot, a tone, a colour the scheme
+//! declares ([`TextColour`], [`FillColour`], [`BorderColour`]) or data ([`ClassColour`],
+//! entering the painter through [`data_colour`]); none takes a `Color32`, so a drawing function
+//! cannot be handed a colour the look did not make. Each is resolved when drawn, in the theme
+//! drawn: a change of theme or of scheme changes it at the next frame.
 //!
 //! egui's own `Painter` and `RichText::color` still take any colour: there the rule rests on
 //! `clippy.toml` (no colour made from numbers), the source conventions (no named colour) and
@@ -11,10 +11,67 @@
 
 use egui::{Color32, Ui};
 
-use super::chart::ClassColour;
 use super::contract::step_until;
 use super::scheme::{BorderColour, FillColour, TextColour, Usage, custom};
 use super::{Look, Palette, SCHEME_STEPS, Theme, Tone, least_contrast, opaque};
+
+/// A colour the program's data gives (RGBA, not premultiplied), as egui paints it: one a
+/// colour map computes, or a class's colour (an annotation's shapes, a canvas label, a
+/// [`chip`](crate::controls::chip())). The one door from data's numbers into the painter: a
+/// part that shows data in the data's colours makes no colour of its own, and no control's
+/// look comes through here.
+#[expect(clippy::disallowed_methods, reason = "the one door from the data's colours into the painter")]
+pub fn data_colour([r, g, b, a]: [u8; 4]) -> Color32 {
+    Color32::from_rgba_unmultiplied(r, g, b, a)
+}
+
+/// A colour the program's data gives, as the data says it (a class's colour, an
+/// annotation's shapes', a canvas label's, a [`chip`](crate::controls::chip())'s): red, green,
+/// blue and alpha, not premultiplied. It is data, not a look: chosen by whoever defines the
+/// classes, it travels with the labels the way a colour map's colours travel with a heat map.
+/// So it is the type a colour from outside the look comes in as; the look decides how it is
+/// drawn (an outline's width, how translucent a fill is, how an ink is moved to read), and it
+/// reaches the painter through [`data_colour`].
+///
+/// It is made only from the data's numbers ([`ClassColour::rgb`], [`ClassColour::rgba`]), not
+/// from a colour egui already holds, so a colour the program made up cannot pass for data:
+///
+/// ```compile_fail,E0277
+/// let _ = trellis_egui::look::ClassColour::from(egui::Color32::RED);
+/// ```
+///
+/// ```compile_fail,E0277
+/// let _ = trellis_egui::look::Ink::Data(egui::Color32::RED.into());
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct ClassColour([u8; 4]);
+
+impl ClassColour {
+    /// An opaque colour.
+    pub const fn rgb(r: u8, g: u8, b: u8) -> Self {
+        ClassColour([r, g, b, 255])
+    }
+
+    /// A colour with its alpha, not premultiplied.
+    pub const fn rgba(r: u8, g: u8, b: u8, a: u8) -> Self {
+        ClassColour([r, g, b, a])
+    }
+
+    /// Its red, green, blue and alpha.
+    pub const fn to_array(self) -> [u8; 4] {
+        self.0
+    }
+
+    /// The colour egui paints with: the look's one door from data's numbers into the painter.
+    pub fn colour(self) -> Color32 {
+        data_colour(self.0)
+    }
+
+    /// A colour the look itself resolved as data (a scheme's data colour): its numbers.
+    pub(crate) fn from_resolved(colour: Color32) -> Self {
+        ClassColour(colour.to_srgba_unmultiplied())
+    }
+}
 
 /// The colour of text, an icon or a chip's hue.
 ///

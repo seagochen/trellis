@@ -144,7 +144,7 @@ fn choose_picks_by_click_and_by_keyboard_and_a_disabled_one_opens_nothing() {
             },
             (String::from("Medium"), true, false),
         );
-        crate::look::install(&harness.ctx);
+        crate::look::Look::STANDARD.install(&harness.ctx);
         theme.install(&harness.ctx);
         harness.run();
         harness.get_by_role(Role::ComboBox).click();

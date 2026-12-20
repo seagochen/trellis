@@ -6,7 +6,7 @@
 //! The colour is an [`Ink`]: a palette slot (a state: `Ink::Tone(Tone::Success)` …), a
 //! colour the program declares in its scheme (`Ink::Custom`), or a data colour
 //! (`Ink::Data`): a class's colour, as the program's data says it
-//! ([`ClassColour`](crate::look::chart::ClassColour)), never a colour the program makes up.
+//! ([`ClassColour`](crate::look::ClassColour)), never a colour the program makes up.
 //!
 //! Where no widget is laid out (over a drawing, in a row painted by hand, in a button's
 //! corner) [`paint_chip`] paints the same tag with a painter alone, outlined in its ink so it
@@ -183,8 +183,8 @@ fn paint_at(painter: &Painter, rect: Rect, galley: Arc<Galley>, colours: Colours
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::look::ClassColour;
     use crate::look::Tone;
-    use crate::look::chart::ClassColour;
     use crate::testing::icon;
 
     /// A class's colour: red.

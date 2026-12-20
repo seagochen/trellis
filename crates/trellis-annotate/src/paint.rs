@@ -63,7 +63,7 @@ fn outline(
     path: impl Fn(Stroke) -> Shape,
 ) -> Rect {
     let line = |grown: f32, colour: Color32| path(Stroke::new(width + 2.0 * grown, colour));
-    if marks.high {
+    if marks.high_contrast {
         return cased(painter, marks, colour, line);
     }
     let shape = line(0.0, colour);
@@ -90,7 +90,7 @@ fn fill(painter: &Painter, points: &[Pos2], colour: Color32) {
 /// high contrast; where it was painted.
 pub fn paint_vertex(painter: &Painter, at: Pos2, radius: f32) -> Rect {
     let marks = marks(painter);
-    if marks.high {
+    if marks.high_contrast {
         cased(painter, &marks, marks.mark, |grown, colour| {
             Shape::rect_filled(Rect::from_center_size(at, Vec2::splat(2.0 * (radius + grown))), 0.0, colour)
         })
@@ -104,7 +104,7 @@ pub fn paint_vertex(painter: &Painter, at: Pos2, radius: f32) -> Rect {
 pub fn paint_ring(painter: &Painter, at: Pos2) -> Rect {
     let marks = marks(painter);
     let ring = |grown: f32, colour: Color32| Stroke::new(ANNOTATE_RING_WIDTH + 2.0 * grown, colour);
-    if marks.high {
+    if marks.high_contrast {
         let diamond: Vec<Pos2> = [Vec2::new(0.0, -1.0), Vec2::new(1.0, 0.0), Vec2::new(0.0, 1.0), Vec2::new(-1.0, 0.0)]
             .iter()
             .map(|direction| at + *direction * (ANNOTATE_RING + marks.casing_width()))

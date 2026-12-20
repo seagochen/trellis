@@ -1,8 +1,9 @@
 //! The names of the look's tokens, for the rule against a constant of a program's own named
 //! as one of them ([`super::RULES`]'s `shadow`). Kept in step with the look by a test.
 
-/// The name of every token the look declares (`look`, `look::annotate`, `look::chart`): a
-/// constant of a program's own of one of these names hides the look's where it is used.
+/// The name of every token the look declares (`look`, `look::annotate`, `look::chart`,
+/// `look::markdown`, `look::shell`): a constant of a program's own of one of these names hides
+/// the look's where it is used.
 pub const LOOK_NAMES: &[&str] = &[
     "ACTION_SIZE",
     "ACTIVITY_SIZE",
@@ -15,8 +16,8 @@ pub const LOOK_NAMES: &[&str] = &[
     "ANNOTATE_GRAB",
     "ANNOTATE_HANDLE",
     "ANNOTATE_HANDLE_REACH",
-    "ANNOTATE_LINE",
-    "ANNOTATE_LINE_HIGH",
+    "ANNOTATE_LINE_WIDTH",
+    "ANNOTATE_LINE_WIDTH_HIGH",
     "ANNOTATE_MIN_BOX",
     "ANNOTATE_RING",
     "ANNOTATE_RING_WIDTH",
@@ -48,7 +49,7 @@ pub const LOOK_NAMES: &[&str] = &[
     "CHART_KEY",
     "CHART_LABEL_SHARE",
     "CHART_LEGEND_VEIL",
-    "CHART_LINE",
+    "CHART_LINE_WIDTH",
     "CHART_MARKER",
     "CHART_MARKER_MAX",
     "CHART_RANGE_BAR_STEPS",
@@ -85,8 +86,8 @@ pub const LOOK_NAMES: &[&str] = &[
     "DIALOG_MEDIUM_WIDTH",
     "DIALOG_NARROW_WIDTH",
     "DIALOG_WIDE_WIDTH",
-    "DISABLED_ALPHA",
-    "DISABLED_ALPHA_HIGH",
+    "DISABLED_OPACITY",
+    "DISABLED_OPACITY_HIGH",
     "DISMISS_SIZE",
     "DIVIDER_CONTRAST",
     "EDGE_CONTRAST",
@@ -113,8 +114,8 @@ pub const LOOK_NAMES: &[&str] = &[
     "HEADLINE_SIZE",
     "HIGH_CONTRAST_DARK",
     "HIGH_CONTRAST_LIGHT",
-    "ICON_DEPTH_ALPHA",
     "ICON_DEPTH_MIN",
+    "ICON_DEPTH_OPACITY",
     "ICON_DEPTH_SHIFT",
     "ICON_LARGE",
     "ICON_SIZE",

@@ -4,9 +4,8 @@
 
 use egui::{Id, Popup, Response, Sense, Ui};
 
-use crate::look::{
-    BODY_SIZE, CONTROL_HEIGHT, MENU_BAR_MENU_WIDTH, Palette, RADIUS_SMALL, ROW_HEIGHT, SPACE_S, VEIL_BAR,
-};
+use crate::look::shell::MENU_BAR_MENU_WIDTH;
+use crate::look::{BODY_SIZE, CONTROL_HEIGHT, Palette, RADIUS_SMALL, ROW_HEIGHT, SPACE_S, VEIL_BAR};
 use crate::nav::{line, paint_line};
 
 /// Where the menu bar's open menu is kept between frames, for moving to another name.

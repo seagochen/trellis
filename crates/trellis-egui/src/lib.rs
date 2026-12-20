@@ -50,7 +50,7 @@
 //!
 //! Every colour and size comes from [`look`]; a program adds its pages, its words and its
 //! logo and illustrations, never a look or icons of its own. Where it gives colours at run
-//! time (a class's, a colour map's), they enter through [`look::chart::data_colour`]; its own
+//! time (a class's, a colour map's), they enter through [`look::data_colour`]; its own
 //! named colours come from a [`look::Scheme`] it installs, checked in every theme.
 //! Some state is the whole process's, not one egui `Context`'s, as a process serves one
 //! program: the user's shortcut bindings and the shortcut sheet ([`shortcuts`]), and what

@@ -29,7 +29,7 @@
 - **annotate** depends only on egui.
   - Geometry is pure computation: it neither draws nor reads input.
   - Tools are state machines that take events in and give edit results out. The program owns the data and the undo history.
-  - Shape colours are inks the program supplies, its data's as `Ink::Data` with egui's look::chart::ClassColour. A data colour is drawn as it is and reaches the painter through look::chart::data_colour.
+  - Shape colours are inks the program supplies, its data's as `Ink::Data` with egui's look::ClassColour. A data colour is drawn as it is and reaches the painter through look::data_colour.
   - Drawing sizes and marker colours come from look::annotate.
   - Pixel editing is not in annotate.
 - **files** depends only on egui and rfd.
@@ -46,7 +46,7 @@ There is only one look: egui's look. Every UI colour and size comes from it.
 - The colour parameters of the basic drawing functions take only `look::Ink`, `Fill` and `Edge`. This covers text, icons, borders, tags and chips, and nav's tint and quick_row icon colour. None of them has an entry point that takes `Color32`.
   - crates/trellis/tests/colour_parameters.rs checks this. It scans the source lexically: public functions, fields, enum variants, type aliases and trait methods, at every level.
   - Ink's compile_fail doc test is further evidence.
-- Runtime data colours go through `Ink::Data(ClassColour)`. ClassColour values are made only from the data's numbers (`ClassColour::rgb`, `rgba`), never from a `Color32`, and reach the painter through `look::chart::data_colour`.
+- Runtime data colours go through `Ink::Data(ClassColour)`. ClassColour values are made only from the data's numbers (`ClassColour::rgb`, `rgba`), never from a `Color32`, and reach the painter through `look::data_colour`.
 - State colours that a component works out for itself (control states, fading, on_*) use crate-private raw versions. They are not in the public enums.
 
 ### Program colours
@@ -66,7 +66,7 @@ There is only one look: egui's look. Every UI colour and size comes from it.
 - Button icons live only in trellis-egui's icons module. The rules are in .claude/skills/project-notes/design-product-icons.md.
 - Source conventions are checked in two places:
   - clippy.toml's disallowed-methods blocks constructing egui's native widgets directly and building colours from numbers. Where one of these is really needed, write `#[expect(clippy::disallowed_methods, reason = "…")]`.
-  - conventions scans a rule table for spacing, margins, corner radii, font sizes, line widths, opacity, blend ratios and named colours. Trellis's self-check scans crates and examples, and look is the owner of each rule. Exceptions go in a `// conventions: allow <rule>: <reason>` comment at the call site.
+  - conventions scans a rule table for spacing, margins, corner radii, font sizes, line widths, opacity, blend ratios, named colours and values chosen by high contrast. A value that differs only under high contrast is `palette.by_contrast(standard, high)`; an `if` on `is_high_contrast()` is for a branch of behaviour (an extra icon, another layout). Trellis's self-check scans crates and examples, and look is the owner of each rule. Exceptions go in a `// conventions: allow <rule>: <reason>` comment at the call site.
 
 ## Tests and screenshots
 

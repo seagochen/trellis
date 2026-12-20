@@ -5,7 +5,8 @@ use egui::{TextureOptions, Ui, Vec2};
 use trellis::chart::{self, RangePicker};
 use trellis::colormap::{Colormap, Range, Shading, ValueHistogram};
 use trellis::egui::controls;
-use trellis::egui::look::chart::{CHART_COLOUR_BAR, data_colour};
+use trellis::egui::look::chart::CHART_COLOUR_BAR;
+use trellis::egui::look::data_colour;
 use trellis::egui::look::{Palette, SPACE_L, SPACE_S, SPACE_XS};
 use trellis::egui::texture::{Texture, rgba_image};
 

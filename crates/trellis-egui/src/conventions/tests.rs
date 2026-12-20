@@ -24,7 +24,7 @@ fn numbers_given_to_sizes_are_found_with_their_line() {
 fn widths_veils_tints_and_mixes_written_as_numbers_are_found() {
     let text = "Stroke::new(1.0, ink);\nStroke::new(palette.line_width(), ink);\npalette.veil(0x14);\n\
                 palette.veil(VEIL_HOVER);\nink.gamma_multiply(0.5);\nink.gamma_multiply(CHART_WASH);\n\
-                look::mix(a, b, 0.18);\nmix(a, b, MIX_HOVER);\nremix(a, 0.5);\nStroke::new(CHART_LINE * 2.0, ink);\n";
+                look::mix(a, b, 0.18);\nmix(a, b, MIX_HOVER);\nremix(a, 0.5);\nStroke::new(CHART_LINE_WIDTH * 2.0, ink);\n";
     assert_eq!(found(text), vec![("line-width", 1), ("alpha", 3), ("alpha", 5), ("mix", 7)]);
 }
 
@@ -77,7 +77,9 @@ fn a_constant_named_as_a_look_token_is_found() {
 fn the_look_s_names_are_the_look_s_tokens() -> io::Result<()> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut declared = Vec::new();
-    for file in ["src/look.rs", "src/look/annotate.rs", "src/look/chart.rs"] {
+    let files =
+        ["tokens", "palette", "annotate", "chart", "markdown", "shell"].map(|file| format!("src/look/{file}.rs"));
+    for file in files {
         let text = std::fs::read_to_string(root.join(file))?;
         declared.extend(text.lines().filter_map(|line| {
             let rest = line.strip_prefix("pub const ")?;
@@ -90,6 +92,22 @@ fn the_look_s_names_are_the_look_s_tokens() -> io::Result<()> {
     names.sort();
     assert_eq!(names, declared, "conventions/names.rs is out of step with the look");
     Ok(())
+}
+
+/// A value chosen with an `if` on high contrast alone is found; a branch of behaviour (a
+/// statement in an arm, more in the condition, an `else if`, no `else`) is not.
+#[test]
+fn a_value_chosen_by_high_contrast_is_found_but_a_branch_of_behaviour_is_not() {
+    let text = "let w = if palette.is_high_contrast() { 2.0 } else { 1.0 };\n\
+                let e = if self.palette().is_high_contrast() { line(a, [b, c]) } else { Stroke::NONE };\n\
+                if palette.is_high_contrast() { paint(p); } else { other(p); }\n\
+                if palette.is_high_contrast() && on { a } else { b }\n\
+                if !palette.is_high_contrast() { a } else { b }\n\
+                if palette.is_high_contrast() { a } else if dark { b } else { c }\n\
+                if palette.is_high_contrast() { let x = 1; x } else { 0 }\n\
+                if palette.is_high_contrast() { draw(); }\n\
+                let v = palette.by_contrast(1.0, 2.0);\nif palette.is_dark() { a } else { b }\n";
+    assert_eq!(found(text), vec![("high-contrast-value", 1), ("high-contrast-value", 2)]);
 }
 
 #[test]
@@ -196,12 +214,18 @@ const LOOK: &[&str] = &[
     "crates/trellis-egui/src/look.rs",
     "crates/trellis-egui/src/look/annotate.rs",
     "crates/trellis-egui/src/look/chart.rs",
+    "crates/trellis-egui/src/look/colour.rs",
     "crates/trellis-egui/src/look/contract.rs",
+    "crates/trellis-egui/src/look/markdown.rs",
+    "crates/trellis-egui/src/look/palette.rs",
     "crates/trellis-egui/src/look/scheme.rs",
     "crates/trellis-egui/src/look/scheme/derive.rs",
     "crates/trellis-egui/src/look/scheme/parse.rs",
     "crates/trellis-egui/src/look/scheme/slots.rs",
     "crates/trellis-egui/src/look/scheme/tests.rs",
+    "crates/trellis-egui/src/look/shell.rs",
+    "crates/trellis-egui/src/look/style.rs",
+    "crates/trellis-egui/src/look/tokens.rs",
 ];
 
 #[test]

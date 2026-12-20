@@ -3,7 +3,7 @@ use egui::Color32;
 use super::*;
 use crate::look::contract::palette_breaches;
 use crate::look::scheme::tests::BRAND;
-use crate::look::{Handle, Scheme, SchemeError, install_scheme, uninstall_scheme};
+use crate::look::{Handle, Scheme, SchemeError};
 use crate::testing::{frame_ctx, in_theme};
 
 const BRAND_INK: TextColour = TextColour::named("brand");
@@ -38,7 +38,7 @@ fn custom_colours_take_the_scheme_s_value_in_each_of_the_six_themes() {
     let scheme = brand();
     for theme in Theme::ALL {
         let ctx = in_theme(theme);
-        install_scheme(&ctx, scheme.clone());
+        scheme.clone().install(&ctx);
         let (ink, fill, edge, data, palette) = seen(&ctx);
         let value = |name: &str| scheme.colour(name).map(|colour| colour.value(theme));
         assert_eq!(Some(ink), value("brand"), "{}", theme.name());
@@ -56,7 +56,7 @@ fn custom_colours_take_the_scheme_s_value_in_each_of_the_six_themes() {
 fn switching_the_theme_switches_the_custom_colours() {
     let scheme = brand();
     let ctx = egui::Context::default();
-    install_scheme(&ctx, scheme.clone());
+    scheme.clone().install(&ctx);
     let mut inks = Vec::new();
     for theme in Theme::ALL {
         theme.install(&ctx);
@@ -78,13 +78,11 @@ fn a_missing_colour_takes_its_neutral_slot_and_require_names_it() {
         let palette = theme.palette();
         let neutral = (palette.text, palette.surface, palette.border_strong, palette.text_muted, palette);
         assert_eq!(seen(&ctx), neutral, "no scheme: {}", theme.name());
-        install_scheme(
-            &ctx,
-            Scheme::parse("version = 1\n[colour.brand]\nuse = \"fill\"\nlight = \"#F5F3FF\"\ndark = \"#2E1065\"\n")
-                .unwrap_or_else(|e| panic!("{e}")),
-        );
+        Scheme::parse("version = 1\n[colour.brand]\nuse = \"fill\"\nlight = \"#F5F3FF\"\ndark = \"#2E1065\"\n")
+            .unwrap_or_else(|e| panic!("{e}"))
+            .install(&ctx);
         assert_eq!(seen(&ctx).0, palette.text, "declared as a fill, drawn as text: {}", theme.name());
-        uninstall_scheme(&ctx);
+        Scheme::uninstall(&ctx);
         assert_eq!(seen(&ctx), neutral, "uninstalled: {}", theme.name());
     }
     let scheme = brand();
@@ -115,11 +113,11 @@ fn an_installed_scheme_s_palette_is_drawn_with_and_written_into_egui_s_styles() 
         for scheme_first in [false, true] {
             let ctx = egui::Context::default();
             if scheme_first {
-                install_scheme(&ctx, scheme.clone());
+                scheme.clone().install(&ctx);
                 theme.install(&ctx);
             } else {
                 theme.install(&ctx);
-                install_scheme(&ctx, scheme.clone());
+                scheme.clone().install(&ctx);
             }
             let palette = scheme.palette(theme);
             assert!(palette_breaches(&palette).is_empty(), "{}", theme.name());
@@ -167,7 +165,7 @@ fn icons_and_names_are_painted_in_the_scheme_s_colour_in_each_theme() {
     for theme in Theme::ALL {
         let ctx = in_theme(theme);
         crate::testing::with_icons(&ctx);
-        install_scheme(&ctx, scheme.clone());
+        scheme.clone().install(&ctx);
         let rect = egui::Rect::from_min_size(egui::pos2(10.0, 10.0), egui::Vec2::splat(crate::look::ICON_SIZE));
         let output = frame_ctx(&ctx, Vec::new(), |ui| {
             crate::icons::paint(ui.painter(), rect, crate::icons::Icon::Search, Ink::Custom(BRAND_INK));
@@ -193,4 +191,14 @@ fn icons_and_names_are_painted_in_the_scheme_s_colour_in_each_theme() {
         });
         assert_eq!((tint, text), (expected, expected), "{}", theme.name());
     }
+}
+
+#[test]
+fn a_class_colour_is_its_numbers_and_comes_from_egui_unchanged() {
+    let colour = ClassColour::rgba(200, 40, 10, 128);
+    assert_eq!(colour.to_array(), [200, 40, 10, 128]);
+    let [r, g, b, a] = colour.colour().to_srgba_unmultiplied();
+    assert!(r.abs_diff(200) <= 1 && (g, b, a) == (40, 10, 128), "premultiplied, within rounding");
+    assert_eq!(ClassColour::rgb(200, 40, 10).colour().to_srgba_unmultiplied(), [200, 40, 10, 255]);
+    assert_eq!(ClassColour::from_resolved(ClassColour::rgb(1, 2, 3).colour()), ClassColour::rgb(1, 2, 3));
 }

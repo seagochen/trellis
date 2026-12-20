@@ -3,7 +3,8 @@
 
 use egui::{Pos2, Rect};
 use pulldown_cmark::HeadingLevel;
-use trellis_egui::look::{BODY_SIZE, HEADLINE_SIZE, MARKDOWN_CODE_MARGIN, SECTION_SIZE, TITLE_SIZE, Theme};
+use trellis_egui::look::markdown::MARKDOWN_CODE_MARGIN;
+use trellis_egui::look::{BODY_SIZE, HEADLINE_SIZE, SECTION_SIZE, TITLE_SIZE, Theme};
 use trellis_egui::testing::{click, frame_ctx, in_theme, themed};
 
 use super::*;
@@ -251,7 +252,8 @@ fn sizes_come_from_the_look() {
 /// under high contrast.
 #[test]
 fn flowchart_links_take_the_look_s_width_and_thicken_under_high_contrast() {
-    use trellis_egui::look::{LINE_WIDTH_HIGH, MARKDOWN_FLOW_LINE, MARKDOWN_FLOW_LINE_HIGH};
+    use trellis_egui::look::LINE_WIDTH_HIGH;
+    use trellis_egui::look::markdown::{MARKDOWN_FLOW_LINE, MARKDOWN_FLOW_LINE_HIGH};
     for theme in Theme::ALL {
         let palette = theme.palette();
         let output = frame_ctx(&in_theme(theme), Vec::new(), |ui| {

@@ -43,7 +43,9 @@
 //! **Numbers where a look name belongs** (a space, a margin, a radius, a text or font size, a
 //! line's width, a veil's or tint's strength, a mix's amount, egui's item spacing or interact
 //! size set by hand, a grid's spacing, a painted shape's corner or circle radius), named
-//! colours, and a program's own constant named as a look token ([`LOOK_NAMES`], which hides
+//! colours, a value chosen by high contrast with an `if` where
+//! [`Palette::by_contrast`](crate::look::Palette::by_contrast) belongs, and a program's own
+//! constant named as a look token ([`LOOK_NAMES`], which hides
 //! the look's where it is used) are found by reading the sources, rule by rule from a table
 //! ([`RULES`]): a rule is a row, so adding one is adding a row. Each program checks itself from a test of its own:
 //!
@@ -113,6 +115,11 @@ pub enum Find {
     /// A `const` declared with any of these names: a program's own value hiding the look's
     /// of the same name ([`LOOK_NAMES`]).
     Declared(&'static [&'static str]),
+    /// An `if` on this call alone (`if palette.is_high_contrast() { a } else { b }`) whose two
+    /// arms are one expression each: a choice between two values, which a method of the look
+    /// makes ([`Palette::by_contrast`](crate::look::Palette::by_contrast)). A condition with
+    /// more in it, an `else if`, or an arm with a statement is a branch of behaviour and passes.
+    ValueBranch(&'static str),
 }
 
 /// A convention a source can break: a row of a rule table such as [`RULES`].
@@ -188,6 +195,12 @@ pub const RULES: &[Rule] = &[
         name: "shape-radius",
         hint: "number as a shape's corner or circle radius: use look::RADIUS_SMALL, RADIUS, CARD_RADIUS or a look size",
         find: Find::Argument { calls: SHAPES, index: 1 },
+        owners: &[],
+    },
+    Rule {
+        name: "high-contrast-value",
+        hint: "a value chosen by high contrast: use palette.by_contrast(standard, high)",
+        find: Find::ValueBranch(".is_high_contrast()"),
         owners: &[],
     },
     Rule {
@@ -372,6 +385,7 @@ fn places(code: &str, find: Find) -> Vec<usize> {
         Find::Assigned(fields) => fields.iter().flat_map(|field| assigned(code, field)).collect(),
         Find::Argument { calls, index } => calls.iter().flat_map(|call| numbers_in(code, call, index)).collect(),
         Find::Declared(names) => declared(code, names),
+        Find::ValueBranch(call) => value_branches(code, call),
     }
 }
 
@@ -415,6 +429,35 @@ fn declared(code: &str, names: &[&str]) -> Vec<usize> {
             names.contains(&&rest[..name_end])
         })
         .collect()
+}
+
+/// The starts of the `if`s in `code` that choose between two values on `call` alone.
+fn value_branches(code: &str, call: &str) -> Vec<usize> {
+    let bytes = code.as_bytes();
+    code.match_indices("if ")
+        .map(|(at, _)| at)
+        .filter(|at| *at == 0 || !scan::is_ident(bytes[at - 1]))
+        .filter(|at| value_branch(code, at + "if ".len(), call))
+        .collect()
+}
+
+/// Whether the `if` whose condition starts at `from` is on `call` alone (a path or a chain of
+/// calls ending in it, as `self.palette().is_high_contrast()`) and has an `else` with no `if`,
+/// each arm one expression.
+fn value_branch(code: &str, from: usize, call: &str) -> bool {
+    let Some(open) = code[from..].find('{').map(|at| from + at) else { return false };
+    let alone = code[from..open].trim().strip_suffix(call).is_some_and(|receiver| {
+        !receiver.is_empty() && receiver.bytes().all(|byte| scan::is_ident(byte) || b".:()".contains(&byte))
+    });
+    let close = scan::matching(code.as_bytes(), open, b'{', b'}');
+    let Some(other) = code[close..].trim_start().strip_prefix("else").map(str::trim_start) else { return false };
+    if !alone || !other.starts_with('{') {
+        return false;
+    }
+    let open_else = code.len() - other.len();
+    let close_else = scan::matching(code.as_bytes(), open_else, b'{', b'}');
+    let inside = |open: usize, close: usize| code.get(open + 1..close.saturating_sub(1)).unwrap_or("");
+    scan::one_expression(inside(open, close)) && scan::one_expression(inside(open_else, close_else))
 }
 
 /// The starts of `name` in `code` as a whole word with a number in the brackets after it.

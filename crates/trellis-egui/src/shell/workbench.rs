@@ -8,10 +8,11 @@
 use egui::{Frame, Id, Ui};
 
 use crate::layout::{Side, Splitter};
-use crate::look::{
-    ACTIVITY_SIZE, AUXILIARY_MIN_WIDTH, AUXILIARY_WIDTH, EDITOR_MIN_WIDTH, PANEL_HEIGHT, PANEL_MARGIN,
-    PANEL_MIN_HEIGHT, Palette, SIDE_BAR_MIN_WIDTH, SIDE_BAR_WIDTH, SPACE_XXS, STATUS_BAR_HEIGHT, TAB_HEIGHT,
+use crate::look::shell::{
+    AUXILIARY_MIN_WIDTH, AUXILIARY_WIDTH, EDITOR_MIN_WIDTH, PANEL_HEIGHT, PANEL_MARGIN, PANEL_MIN_HEIGHT,
+    SIDE_BAR_MIN_WIDTH, SIDE_BAR_WIDTH, STATUS_BAR_HEIGHT,
 };
+use crate::look::{ACTIVITY_SIZE, Palette, SPACE_XXS, TAB_HEIGHT};
 
 /// A part of the workbench the program fills.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

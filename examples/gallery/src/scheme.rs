@@ -1,7 +1,7 @@
 //! The gallery's colour scheme: its own colours (`colours.toml`), and the brand's palette
 //! (`brand.toml`) the look page switches on, the accent and the page made the brand's.
 
-use trellis::egui::look::{self, BorderColour, DataHue, FillColour, Handle, Scheme, SchemeErrors, TextColour};
+use trellis::egui::look::{BorderColour, DataHue, FillColour, Handle, Scheme, SchemeErrors, TextColour};
 
 /// The gallery's own colours.
 const COLOURS: &str = include_str!("colours.toml");
@@ -33,7 +33,7 @@ pub fn scheme(brand: bool) -> Result<Scheme, SchemeErrors> {
 /// read leaves the one installed and says why on the standard error (the tests read both).
 pub fn install(ctx: &egui::Context, brand: bool) {
     match scheme(brand) {
-        Ok(scheme) => look::install_scheme(ctx, scheme),
+        Ok(scheme) => scheme.install(ctx),
         Err(errors) => eprintln!("trellis-gallery: the colour scheme does not read:\n{errors}"),
     }
 }

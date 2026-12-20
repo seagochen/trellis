@@ -7,8 +7,8 @@ use egui::{Align2, Pos2, Rect, Ui, Vec2};
 use trellis::annotate::geometry::Geometry;
 use trellis::annotate::paint::{Emphasis, paint_shape};
 use trellis::egui::canvas::{self, Canvas, Fit, IMAGE_ZOOMS, ViewBar};
-use trellis::egui::look::chart::{ClassColour, data_colour};
 use trellis::egui::look::{self as tokens, Ink};
+use trellis::egui::look::{ClassColour, data_colour};
 
 use super::{boxed, caption, group};
 

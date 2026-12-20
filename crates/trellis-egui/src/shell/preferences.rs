@@ -5,7 +5,8 @@
 
 use egui::{Id, Ui, Vec2};
 
-use crate::look::{DIALOG_CLEARANCE, PREFERENCES_SIZE, SPACE_S};
+use crate::look::shell::PREFERENCES_SIZE;
+use crate::look::{DIALOG_CLEARANCE, SPACE_S};
 
 /// The preferences window, titled `title`, kept under `id`, `body` drawing the settings
 /// (as tall as they are, scrolled past [`PREFERENCES_SIZE`]). Whether it stays open: its close button, or Escape
