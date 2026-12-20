@@ -47,6 +47,35 @@ fn area_bounds_and_turning_follow_the_screen() {
 }
 
 #[test]
+fn a_box_area_is_finite_and_never_negative() {
+    let inverted = Rect { min: pos2(10.0, 0.0), max: pos2(0.0, 10.0) };
+    assert_eq!(Geometry::Rect(inverted).area(), 100.0);
+    assert_eq!(Geometry::Rotated { rect: inverted, angle: 30.0 }.area(), 100.0);
+    let huge = Geometry::Rect(Rect::from_min_max(Pos2::ZERO, pos2(1e20, 1e20)));
+    assert!(huge.area().is_finite() && huge.area() > 0.0, "{}", huge.area());
+    let widest = Geometry::Rect(Rect::from_min_max(pos2(-f32::MAX, -f32::MAX), pos2(f32::MAX, f32::MAX)));
+    assert!(widest.area().is_finite() && widest.area() > 0.0, "{}", widest.area());
+}
+
+#[test]
+fn an_angle_that_is_no_number_is_upright() {
+    for degrees in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+        assert_eq!(normal_degrees(degrees), 0.0, "{degrees}");
+    }
+    let rect = Rect::from_min_size(Pos2::ZERO, vec2(4.0, 5.0));
+    assert_eq!(box_at_angle(rect, f32::NAN), Geometry::Rect(rect));
+}
+
+#[test]
+fn a_dragged_edge_stops_at_the_opposite_one() {
+    let rect = Rect::from_min_max(pos2(40.0, 40.0), pos2(60.0, 50.0));
+    let past = resized_edges(rect, 0.0, Edges::of([true, false, false, false]), pos2(90.0, 45.0));
+    assert_eq!((past.min.x, past.max.x, past.width()), (60.0, 60.0, 0.0), "no size floor of its own");
+    let corner = resized_from_corner(rect, 30.0, 2, rotated_corners(rect, 30.0)[0]);
+    assert!(corner.width().abs() < 1e-3 && corner.height().abs() < 1e-3, "{corner:?}");
+}
+
+#[test]
 fn a_bow_tie_is_not_simple() {
     assert!(is_simple(&square()));
     assert!(!is_simple(&[pos2(0.0, 0.0), pos2(10.0, 10.0), pos2(10.0, 0.0), pos2(0.0, 10.0)]));

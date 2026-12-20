@@ -8,6 +8,7 @@ use crate::geometry::{Edges, Geometry, box_handles, rotated_corners};
 use crate::hit::Handles;
 
 mod sequences;
+mod shared_rules;
 
 /// Content 200 × 100 at zoom 2, its origin at the screen's (100, 50).
 fn view() -> View {
@@ -145,9 +146,11 @@ fn points_are_dragged_picked_deleted_and_inserted_before_closing() {
 fn a_box_is_dragged_out_and_a_slip_makes_nothing() {
     let mut tool = RectTool::default();
     let said = drag(|event| tool.event(&view(), event), at(20.0, 10.0), at(60.0, 40.0));
-    assert_eq!(said[0], Edit::Started);
+    assert_eq!(said[..2], [Edit::Nothing, Edit::Started], "started once the pointer moved");
     assert_eq!(said.last(), Some(&Edit::Done(Geometry::Rect(Rect::from_min_max(pos2(20.0, 10.0), pos2(60.0, 40.0))))));
     let said = drag(|event| tool.event(&view(), event), at(20.0, 10.0), at(20.5, 10.5));
+    assert!(said.iter().all(|edit| *edit == Edit::Nothing), "a click, not a drag: {said:?}");
+    let said = drag(|event| tool.event(&view(), event), at(20.0, 10.0), at(40.0, 10.5));
     assert_eq!(said.last(), Some(&Edit::Cancelled), "under the least size on the screen");
     tool.event(&view(), &press(at(20.0, 10.0)));
     tool.event(&view(), &moved(at(80.0, 80.0)));

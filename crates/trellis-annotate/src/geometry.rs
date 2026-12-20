@@ -75,10 +75,14 @@ impl Geometry {
         }
     }
 
-    /// The area it encloses (a point's is 0).
+    /// The area it encloses (a point's is 0), never negative: a box's corners out of order
+    /// span as much, and it is worked in f64 so a box past f32's range is not infinite.
     pub fn area(&self) -> f64 {
         match self {
-            Geometry::Rect(rect) | Geometry::Rotated { rect, .. } => f64::from(rect.width() * rect.height()),
+            Geometry::Rect(rect) | Geometry::Rotated { rect, .. } => {
+                let span = |low: f32, high: f32| (f64::from(high) - f64::from(low)).abs();
+                span(rect.min.x, rect.max.x) * span(rect.min.y, rect.max.y)
+            }
             Geometry::Point(_) => 0.0,
             _ => area(&self.points()),
         }
@@ -224,17 +228,21 @@ pub fn rotated_corners(rect: Rect, degrees: f32) -> [Pos2; 4] {
 }
 
 /// A turned box with corner `index` dragged to `to`: the opposite corner stays where it is,
-/// the box keeps its angle, and its size is what the two corners span along its own axes (at
-/// least a unit each way).
+/// the box keeps its angle, and its size is what the two corners span along its own axes
+/// (none when they meet: whether a box is big enough is the tools' rule).
 pub fn resized_from_corner(rect: Rect, degrees: f32, index: usize, to: Pos2) -> Rect {
     let fixed = rotated_corners(rect, degrees)[(index + 2) % 4];
     let span = turned(to, fixed, -degrees) - fixed;
-    let size = Vec2::new(span.x.abs().max(1.0), span.y.abs().max(1.0));
+    let size = Vec2::new(span.x.abs(), span.y.abs());
     Rect::from_center_size(fixed + (to - fixed) / 2.0, size)
 }
 
-/// `degrees` in (-180, 180], and 0 for what is upright within rounding.
+/// `degrees` in (-180, 180], and 0 for what is upright within rounding or not a number of
+/// degrees at all (NaN, infinite).
 pub fn normal_degrees(degrees: f32) -> f32 {
+    if !degrees.is_finite() {
+        return 0.0;
+    }
     let turned = (degrees + 180.0).rem_euclid(360.0) - 180.0;
     let angle = if turned <= -180.0 { turned + 360.0 } else { turned };
     if angle.abs() < 1e-4 { 0.0 } else { angle }
@@ -312,22 +320,23 @@ pub fn box_handles(rect: Rect, degrees: f32) -> [Handle; 8] {
 }
 
 /// `rect` turned `degrees` with the `edges` a handle moves brought to `to` along the box's
-/// own axes; the other edges stay where they are. At least a unit each way.
+/// own axes; the other edges stay where they are. An edge stops at the opposite one (whether
+/// the box is big enough is the tools' rule).
 pub fn resized_edges(rect: Rect, degrees: f32, edges: Edges, to: Pos2) -> Rect {
     let centre = rect.center();
     let local = turned(to, centre, -degrees);
     let mut box_rect = rect;
     if edges.left {
-        box_rect.min.x = local.x.min(box_rect.max.x - 1.0);
+        box_rect.min.x = local.x.min(box_rect.max.x);
     }
     if edges.right {
-        box_rect.max.x = local.x.max(box_rect.min.x + 1.0);
+        box_rect.max.x = local.x.max(box_rect.min.x);
     }
     if edges.top {
-        box_rect.min.y = local.y.min(box_rect.max.y - 1.0);
+        box_rect.min.y = local.y.min(box_rect.max.y);
     }
     if edges.bottom {
-        box_rect.max.y = local.y.max(box_rect.min.y + 1.0);
+        box_rect.max.y = local.y.max(box_rect.min.y);
     }
     Rect::from_center_size(turned(box_rect.center(), centre, degrees), box_rect.size())
 }

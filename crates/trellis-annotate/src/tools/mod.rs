@@ -31,6 +31,7 @@
 //! [`PolygonTool`] and [`RectTool`] keep only points of their own and add a new shape, so the
 //! program's changes never reach them; [`SelectTool`] keeps the shape it was pressed on.
 
+mod gesture;
 mod polygon;
 mod rect;
 mod select;

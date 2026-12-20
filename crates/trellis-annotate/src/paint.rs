@@ -174,7 +174,7 @@ pub fn paint_selection_marks(painter: &Painter, view: &View, tool: &SelectTool, 
         },
     };
     paint_handles(painter, view, geometry, tool.handles());
-    if let Some(point) = tool.picked_vertex().and_then(|vertex| geometry.points().get(vertex).copied()) {
+    if let Some(point) = tool.picked_point(shapes) {
         paint_ring(painter, view.to_screen(point));
     }
 }
