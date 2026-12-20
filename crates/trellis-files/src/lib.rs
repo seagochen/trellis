@@ -293,8 +293,10 @@ pub fn open_with(ctx: &egui::Context, id: egui::Id, answer: Answer) -> bool {
 
 /// Start the answer `show` makes (which may show a panel at once), for the
 /// caller `id`, and poll it once: on Windows and Linux the panel comes up
-/// only then.
+/// only then. The dialog open is polled first: one that has answered, though
+/// no frame has polled it yet, is no longer open and does not refuse this one.
 fn start(ctx: &egui::Context, id: egui::Id, show: impl FnOnce() -> Answer) -> bool {
+    poll(ctx);
     let shared = shared(ctx);
     {
         let mut state = lock(&shared);
@@ -579,5 +581,19 @@ mod tests {
         let field = id("field");
         assert_eq!(beside(field), field.with("browse"));
         assert_ne!(beside(field), beside(id("another")));
+    }
+
+    /// A dialog that answered between two frames is over: the next click opens another.
+    #[test]
+    fn a_dialog_answered_but_not_yet_polled_does_not_refuse_the_next() {
+        let (ctx, _) = context();
+        let first = Fake::default();
+        assert!(start(&ctx, id("first"), || first.answer()));
+        first.give(Chosen::Cancelled);
+        let second = Fake::default();
+        assert!(start(&ctx, id("second"), || second.answer()), "the first had answered");
+        assert_eq!(take(&ctx, id("first")), None, "its answer is superseded");
+        second.give(Chosen::One(PathBuf::from("b")));
+        assert_eq!(take(&ctx, id("second")), Some(Chosen::One(PathBuf::from("b"))));
     }
 }

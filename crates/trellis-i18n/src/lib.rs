@@ -166,10 +166,11 @@ pub fn system_language() -> &'static str {
     language_for(&sys_locale::get_locale().unwrap_or_default())
 }
 
-/// The language a saved setting asks for: `saved` itself, or the system's
-/// ([`system_language`]) when it is empty.
-pub fn language_or_system(saved: &str) -> &str {
-    if saved.is_empty() { system_language() } else { saved }
+/// The language a saved setting asks for: `saved` itself when it is one of [`LANGUAGES`],
+/// else the system's ([`system_language`]): when nothing was saved, and when what was saved
+/// is no language Trellis has (an older version's code, a hand-edited setting).
+pub fn language_or_system(saved: &str) -> &'static str {
+    known(saved).unwrap_or_else(system_language)
 }
 
 /// An argument of a message (`{ $name }`): a text or a number, which Fluent's plural rules
@@ -688,6 +689,15 @@ mod tests {
         assert_eq!(language_or_system("ja"), "ja");
         assert_eq!(language_or_system(""), system_language());
         assert!(LANGUAGES.contains(&system_language()));
+    }
+
+    /// A saved code Trellis has no language for (an older version's) is not kept: the
+    /// interface would stay in the language it started in.
+    #[test]
+    fn a_saved_language_that_is_none_gives_way_to_the_system_s() {
+        for saved in ["xx-OLD", "zh", "JA", " ja"] {
+            assert_eq!(language_or_system(saved), system_language(), "{saved:?}");
+        }
     }
 
     #[test]

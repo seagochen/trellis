@@ -18,7 +18,7 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 /// What a program asks for: the interface `language`, a CJK font file to
 /// try first (`named`, the program's own setting), the general CJK fonts to
@@ -74,34 +74,36 @@ pub const CODE: &[&str] = &[
     "/usr/share/fonts/truetype/ubuntu/UbuntuMono-R.ttf",
 ];
 
-/// The fonts a language's own script is drawn best with; on macOS 15 and
-/// later PingFang is a downloaded asset, not a system font ([`mac_font_asset`]).
+/// The fonts a language's own script is drawn best with: its system fonts, then where
+/// macOS 15 and later keeps the one it downloads on demand ([`mac_font_asset`]). PingFang,
+/// Chinese's font on macOS, is such an asset there, for Traditional and Simplified Chinese
+/// and the general list (`""`) alike; Japanese and Korean keep theirs as system fonts.
 #[rustfmt::skip] // One font a line reads as the list it is.
 fn preferred(language: &str, files: &dyn FontFiles) -> Vec<PathBuf> {
-    let paths: &[&str] = match language {
-        "ja" => &[
+    let (paths, asset): (&[&str], Option<&str>) = match language {
+        "ja" => (&[
             "C:/Windows/Fonts/YuGothR.ttc",
             "C:/Windows/Fonts/YuGothM.ttc",
             "C:/Windows/Fonts/meiryo.ttc",
             "/System/Library/Fonts/ヒラギノ角ゴシック W3.ttc",
             "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
-        ],
-        "ko" => &[
+        ], None),
+        "ko" => (&[
             "C:/Windows/Fonts/malgun.ttf",
             "/System/Library/Fonts/AppleSDGothicNeo.ttc",
             "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
-        ],
-        "zh-Hant-TW" => &[
+        ], None),
+        "zh-Hant-TW" => (&[
             "C:/Windows/Fonts/msjh.ttc",
             "C:/Windows/Fonts/mingliu.ttc",
             "/System/Library/Fonts/PingFang.ttc",
-        ],
-        _ => &[],
+        ], Some("PingFang.ttc")),
+        // Simplified Chinese, the general list and the other languages, whose CJK font is
+        // the general list's: its own system fonts come there.
+        _ => (&[], Some("PingFang.ttc")),
     };
     let mut paths: Vec<PathBuf> = paths.iter().map(PathBuf::from).collect();
-    if language == "zh-Hant-TW" {
-        paths.extend(mac_font_asset("PingFang.ttc", files));
-    }
+    paths.extend(asset.into_iter().flat_map(|file| mac_font_asset(file, files)));
     paths
 }
 
@@ -251,22 +253,33 @@ pub fn baseline_shift(primary: (f32, f32), fallback: (f32, f32)) -> f32 {
 }
 
 /// The files of this computer, read with the standard library: what a program passes as
-/// [`Choice::files`] to read the system's fonts from disk. The files it has read are kept
-/// for the whole process, shared by every caller.
+/// [`Choice::files`] to read the system's fonts from disk. It reads only fonts: a file
+/// that is none (empty, damaged, truncated, a web font) reads as `None`. The fonts it has
+/// read are kept for the whole process, shared by every caller.
 pub struct LocalFiles;
 
-/// The files [`LocalFiles`] has read: each once, however often the language changes.
+/// The fonts [`LocalFiles`] has read: each once, however often the language changes.
 static READ: Mutex<BTreeMap<PathBuf, &'static [u8]>> = Mutex::new(BTreeMap::new());
 
+/// The fonts [`LocalFiles`] has read, locked; a lock poisoned by a panic elsewhere is still
+/// the map, to which an entry is only ever added whole.
+fn read_fonts() -> MutexGuard<'static, BTreeMap<PathBuf, &'static [u8]>> {
+    READ.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 impl FontFiles for LocalFiles {
+    /// The file at `path` when it is a font to draw with: read without holding the other
+    /// callers back, and kept for the process only once it is known to be a font (a file
+    /// that is none is read again if asked for again, and nothing of it is kept).
     fn read(&self, path: &Path) -> Option<&'static [u8]> {
-        let mut read = READ.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(bytes) = read.get(path) {
+        if let Some(bytes) = read_fonts().get(path) {
             return Some(bytes);
         }
-        let bytes: &'static [u8] = Box::leak(std::fs::read(path).ok()?.into_boxed_slice());
-        read.insert(path.to_path_buf(), bytes);
-        Some(bytes)
+        let bytes = std::fs::read(path).ok()?;
+        font_at(&bytes, 0)?;
+        // Another caller may have read it meanwhile: its copy is kept, this one dropped.
+        let mut read = read_fonts();
+        Some(*read.entry(path.to_path_buf()).or_insert_with(|| Box::leak(bytes.into_boxed_slice())))
     }
 
     fn list(&self, dir: &Path) -> Vec<PathBuf> {
@@ -506,5 +519,59 @@ mod tests {
             let only_bad = Files(files.0.iter().copied().filter(|(_, bytes)| *bytes == bad).collect());
             assert_eq!(resolve(&Choice { files: &only_bad, ..choice }), Resolved::default(), "{what}");
         }
+    }
+
+    /// A Mac whose PingFang is a downloaded asset (macOS 15 and later): two font sets, the
+    /// newer holding it, and an unrelated set.
+    struct AssetMac;
+
+    /// Where [`AssetMac`] keeps PingFang.
+    const ASSET: &str = "/System/Library/AssetsV2/com_apple_MobileAsset_Font8/b2.asset/AssetData/PingFang.ttc";
+
+    impl FontFiles for AssetMac {
+        fn read(&self, _path: &Path) -> Option<&'static [u8]> {
+            None
+        }
+        fn list(&self, dir: &Path) -> Vec<PathBuf> {
+            let under = |names: &[&str]| names.iter().map(|name| dir.join(name)).collect();
+            match dir.to_str() {
+                Some("/System/Library/AssetsV2") => under(&[
+                    "com_apple_MobileAsset_Font7",
+                    "com_apple_MobileAsset_Font8",
+                    "com_apple_MobileAsset_Other",
+                ]),
+                Some("/System/Library/AssetsV2/com_apple_MobileAsset_Font8") => under(&["b2.asset"]),
+                _ => Vec::new(),
+            }
+        }
+    }
+
+    /// Every Chinese list tries PingFang's asset, Simplified and the general one too, and
+    /// before the macOS fonts that would otherwise draw it (Hiragino Sans GB).
+    #[test]
+    fn pingfang_s_asset_is_tried_for_every_chinese_list() {
+        let choice = |language| Choice { files: &AssetMac, ..editor(language) };
+        let at = |paths: &[PathBuf], file: &str| paths.iter().position(|path| path == Path::new(file));
+        let hiragino = "/System/Library/Fonts/Hiragino Sans GB.ttc";
+        for language in ["zh-Hans", "zh-Hant-TW", "en"] {
+            let plan = fallbacks(&choice(language));
+            for (name, paths, _) in [&plan[0], &plan[1]] {
+                let asset = at(paths, ASSET);
+                assert!(asset.is_some(), "{language} {name}: {paths:?}");
+                assert!(asset < at(paths, hiragino), "{language} {name}: before Hiragino Sans GB");
+            }
+        }
+        let japanese = &fallbacks(&choice("ja"))[2].1;
+        assert_eq!(at(japanese, ASSET), None, "Japanese keeps its system font: {japanese:?}");
+    }
+
+    /// The computer's own files: one that is no font (this crate's manifest) reads as none and
+    /// is not kept for the process.
+    #[test]
+    fn a_local_file_that_is_no_font_is_not_kept() {
+        let manifest = Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
+        assert!(std::fs::read(&manifest).is_ok_and(|bytes| !bytes.is_empty()));
+        assert_eq!(LocalFiles.read(&manifest), None);
+        assert!(!read_fonts().contains_key(&manifest), "nothing of it is kept");
     }
 }
