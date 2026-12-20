@@ -27,7 +27,7 @@ fn chip_ink(ui: &Ui, colour: Color32) -> Color32 {
     Palette::of(ui).tag_ink(colour)
 }
 
-/// The frame of a small tag filled with `fill` in the theme `ui` is drawn in: a [`chip`], a
+/// The frame of a small tag filled with `fill` in the theme `ui` is drawn in: a [`Chip`], a
 /// key cap.
 pub fn tag_frame(ui: &Ui, fill: Fill) -> egui::Frame {
     tag_frame_raw(fill.resolve(ui))
@@ -42,57 +42,77 @@ fn tag_frame_raw(fill: Color32) -> egui::Frame {
     egui::Frame::new().fill(fill).corner_radius(CHIP_RADIUS).inner_margin(TAG_MARGIN)
 }
 
-/// A small rounded tag, tinted with `ink` as a hue ([`Ink::hue`]), with `icon` before its text: as tall as its
-/// caption wherever it sits (a title bar's row included), never broken over lines (in a
-/// narrow row it goes to the next one whole), read out as its text.
-pub fn chip(ui: &mut Ui, text: impl Into<String>, ink: Ink, icon: Option<ImageSource<'_>>) -> Response {
-    let colour = ink.hue(ui);
-    let text = text.into();
-    let font = egui::TextStyle::Small.resolve(ui.style());
-    let galley = ui.painter().layout_no_wrap(text.clone(), font, chip_ink(ui, colour));
-    let response = paint_bounded(ui, galley, colour, icon, f32::INFINITY);
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, ui.is_enabled(), &text));
+/// A small rounded tag, tinted with an [`Ink`] as a hue ([`Ink::hue`]), set up and then
+/// shown ([`Chip::show`]): an icon before its text, bounded to a width with its caption cut
+/// short or wrapped. As tall as its caption wherever it sits (a title bar's row included),
+/// never broken over lines unless asked (in a narrow row it goes to the next one whole), read
+/// out as its text.
+///
+/// ```no_run
+/// # fn draw(ui: &mut egui::Ui) {
+/// use trellis_egui::controls::Chip;
+/// use trellis_egui::look::{Ink, Tone};
+/// Chip::new("needs review", Ink::Tone(Tone::Warning)).max_width(140.0).show(ui);
+/// # }
+/// ```
+#[must_use = "a chip shows nothing until `show`"]
+pub struct Chip<'a> {
+    text: String,
+    ink: Ink,
+    icon: Option<ImageSource<'a>>,
+    max_width: f32,
+    wrap: bool,
+}
+
+impl<'a> Chip<'a> {
+    /// A chip saying `text`, tinted with `ink`.
+    pub fn new(text: impl Into<String>, ink: Ink) -> Self {
+        Self { text: text.into(), ink, icon: None, max_width: f32::INFINITY, wrap: false }
+    }
+
+    /// With `icon` before its text, in its ink.
+    pub fn icon(self, icon: impl Into<ImageSource<'a>>) -> Self {
+        Self { icon: Some(icon.into()), ..self }
+    }
+
+    /// At most `max_width` wide: its caption cut short with an ellipsis and shown whole on
+    /// hover when it does not fit, or wrapped inside the width ([`Chip::wrap`]).
+    pub fn max_width(self, max_width: f32) -> Self {
+        Self { max_width: max_width.max(0.0), ..self }
+    }
+
+    /// Its caption wraps inside its [`Chip::max_width`] instead of being cut, so a long one is
+    /// never clipped at a narrow container's edge.
+    pub fn wrap(self) -> Self {
+        Self { wrap: true, ..self }
+    }
+
+    /// Add it to `ui`. Its response senses hovering.
+    pub fn show(self, ui: &mut Ui) -> Response {
+        let Self { text, ink, icon, max_width, wrap } = self;
+        let colour = ink.hue(ui);
+        let font = egui::TextStyle::Small.resolve(ui.style());
+        let ink = chip_ink(ui, colour);
+        let max_text = (max_width - CHIP_PAD_X - icon_space(icon.is_some())).max(0.0);
+        if wrap {
+            let job = egui::text::LayoutJob::simple(text.clone(), font, ink, max_text);
+            let galley = ui.painter().layout_job(job);
+            let response = paint_bounded(ui, galley, colour, icon, max_width);
+            return labelled(ui, response, &text);
+        }
+        let natural = ui.painter().layout_no_wrap(text.clone(), font.clone(), ink);
+        let truncated = natural.size().x > max_text + 0.5;
+        let galley = if truncated { elided_galley_raw(ui.painter(), &text, max_text, font, ink) } else { natural };
+        let response = paint_bounded(ui, galley, colour, icon, max_width);
+        let response = labelled(ui, response, &text);
+        if truncated { response.on_hover_text(text) } else { response }
+    }
+}
+
+/// `response`, read out as `text`.
+fn labelled(ui: &Ui, response: Response, text: &str) -> Response {
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, ui.is_enabled(), text));
     response
-}
-
-/// A [`chip`] bounded to `max_width`, its caption cut short with an ellipsis and shown whole on
-/// hover when it does not fit.
-pub fn chip_fitted(
-    ui: &mut Ui,
-    text: impl Into<String>,
-    ink: Ink,
-    icon: Option<ImageSource<'_>>,
-    max_width: f32,
-) -> Response {
-    let colour = ink.hue(ui);
-    let text = text.into();
-    let max_width = max_width.max(0.0);
-    let font = egui::TextStyle::Small.resolve(ui.style());
-    let ink = chip_ink(ui, colour);
-    let natural = ui.painter().layout_no_wrap(text.clone(), font.clone(), ink);
-    let max_text = (max_width - CHIP_PAD_X - icon_space(icon.is_some())).max(0.0);
-    let truncated = natural.size().x > max_text + 0.5;
-    let galley = if truncated { elided_galley_raw(ui.painter(), &text, max_text, font, ink) } else { natural };
-    let response = paint_bounded(ui, galley, colour, icon, max_width);
-    if truncated { response.on_hover_text(text) } else { response }
-}
-
-/// A [`chip`] whose caption wraps inside `max_width`, so a long one is never clipped at a
-/// narrow container's edge.
-pub fn chip_wrapped(
-    ui: &mut Ui,
-    text: impl Into<String>,
-    ink: Ink,
-    icon: Option<ImageSource<'_>>,
-    max_width: f32,
-) -> Response {
-    let colour = ink.hue(ui);
-    let max_width = max_width.max(0.0);
-    let font = egui::TextStyle::Small.resolve(ui.style());
-    let text_width = (max_width - CHIP_PAD_X - icon_space(icon.is_some())).max(0.0);
-    let job = egui::text::LayoutJob::simple(text.into(), font, chip_ink(ui, colour), text_width);
-    let galley = ui.painter().layout_job(job);
-    paint_bounded(ui, galley, colour, icon, max_width)
 }
 
 /// The width a leading icon and its gap take.
@@ -101,7 +121,7 @@ fn icon_space(icon: bool) -> f32 {
 }
 
 /// A chip painted with `painter` alone, where no widget is laid out: over a drawing, in a row
-/// painted by hand, in a button's corner. Tinted with `ink` as a [`chip`] is and outlined in
+/// painted by hand, in a button's corner. Tinted with `ink` as a [`Chip`] is and outlined in
 /// its ink, `icon` before its caption, it is placed inside `room` as `align` says (its left
 /// middle for a row of tags, its bottom right for a corner) and is at most as wide as `room`,
 /// the caption cut short with an ellipsis beyond. Its colours follow the theme of the
@@ -196,13 +216,13 @@ mod tests {
             let ctx = crate::testing::in_theme(theme);
             crate::testing::frame_ctx(&ctx, Vec::new(), |ui| {
                 let long = "A caption far too long for the narrow column it sits in";
-                let fitted = chip_fitted(ui, long, RED, Some(icon()), 80.0);
+                let fitted = Chip::new(long, RED).icon(icon()).max_width(80.0).show(ui);
                 assert!(fitted.rect.width() <= 80.0 + 0.5);
                 let one_line = fitted.rect.height();
-                let wrapped = chip_wrapped(ui, long, RED, None, 80.0);
+                let wrapped = Chip::new(long, RED).max_width(80.0).wrap().show(ui);
                 assert!(wrapped.rect.width() <= 80.0 + 0.5);
                 assert!(wrapped.rect.height() > one_line, "wrapped over lines");
-                let short = chip_fitted(ui, "ok", RED, None, 80.0);
+                let short = Chip::new("ok", RED).max_width(80.0).show(ui);
                 assert!(short.rect.width() < 80.0, "a short one keeps its size");
                 let frame = tag_frame(ui, Fill::Muted);
                 assert_eq!(frame.inner_margin, TAG_MARGIN);
@@ -218,14 +238,14 @@ mod tests {
             let dark = theme.dark;
             let ctx = crate::testing::in_theme(theme);
             crate::testing::frame_ctx(&ctx, Vec::new(), |ui| {
-                let plain = chip(ui, "Object detection", RED, None);
-                let bounded = chip_fitted(ui, "Object detection", RED, None, 400.0);
+                let plain = Chip::new("Object detection", RED).show(ui);
+                let bounded = Chip::new("Object detection", RED).max_width(400.0).show(ui);
                 assert!((plain.rect.height() - bounded.rect.height()).abs() < 0.5, "{plain:?} / {bounded:?}");
                 assert!(plain.rect.height() < crate::look::CONTROL_HEIGHT, "dark {dark}: {:?}", plain.rect);
                 // Centred on a row of controls, as in a title bar.
                 ui.horizontal(|ui| {
                     let control = crate::controls::secondary_button(ui, "Name");
-                    let tag = chip(ui, "Object detection", RED, None);
+                    let tag = Chip::new("Object detection", RED).show(ui);
                     assert!((control.rect.center().y - tag.rect.center().y).abs() < 0.5, "{control:?} / {tag:?}");
                 });
             });
@@ -245,7 +265,7 @@ mod tests {
             for colour in [Ink::Accent].into_iter().chain(tones).chain([class]) {
                 let mut tag = Rect::NOTHING;
                 let output = crate::testing::frame_ctx(&ctx, Vec::new(), |ui| {
-                    tag = chip(ui, "needs review", colour, Some(icon())).rect;
+                    tag = Chip::new("needs review", colour).icon(icon()).show(ui).rect;
                 });
                 let painted = crate::testing::shapes(&output.shapes);
                 let fills = crate::testing::fills(&output.shapes);
@@ -334,8 +354,8 @@ mod tests {
                 let ink = Ink::Data(ClassColour::rgb(255, 255, 255));
                 assert_eq!(chip_fill(ui, ink.hue(ui)), Palette::of(ui).tint(Color32::WHITE));
                 ui.horizontal(|ui| {
-                    let plain = chip(ui, "A", ink, None);
-                    let with_icon = chip(ui, "A", ink, Some(icon()));
+                    let plain = Chip::new("A", ink).show(ui);
+                    let with_icon = Chip::new("A", ink).icon(icon()).show(ui);
                     assert!((with_icon.rect.width() - plain.rect.width() - CHIP_ICON_SIZE - CHIP_ICON_GAP).abs() < 0.5);
                 });
             }

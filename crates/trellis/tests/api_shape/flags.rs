@@ -22,7 +22,7 @@ const OPTIONAL_TEXTS: &[&str] = &["hint", "subtitle", "summary", "detail"];
 
 /// Functions whose hint, subtitle, summary or detail is a `&str` all the same, each with why.
 const REQUIRED_TEXTS_ALLOWED: &[(&str, &str)] = &[
-    ("controls/button.rs::tool_button", "the hint is the button's name and tooltip: an icon alone says nothing"),
+    ("feedback/mod.rs::detail", "Toast's setter: calling it is what gives the toast its optional detail"),
     ("controls/button.rs::dismiss_button", "the hint is the ×'s name and tooltip: an icon alone says nothing"),
     ("controls/field.rs::field_hint", "the hint is what the line says: it is the whole widget"),
     ("controls/field.rs::path_field", "the hint is the empty field's placeholder, always given"),

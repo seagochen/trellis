@@ -370,7 +370,7 @@ fn the_panel_folds_to_its_tab_row_and_maximizes_to_all_but_one() {
 /// that parts two messages.
 #[test]
 fn the_lowest_floating_message_stands_clear_of_the_status_bar() {
-    use crate::feedback::{Floor, bottom_message, toast};
+    use crate::feedback::{Floor, Toast, bottom_message};
     for theme in crate::look::Theme::ALL {
         let ctx = crate::testing::in_theme(theme);
         let bench = Workbench::new("bench").status_bar(StatusTone::Plain);
@@ -383,7 +383,7 @@ fn the_lowest_floating_message_stands_clear_of_the_status_bar() {
                     }
                 });
                 message = bottom_message(ui.ctx(), Floor::Status, false, |ui| {
-                    toast(ui, crate::look::Tone::Muted, "Copying", false, |_| ());
+                    Toast::new(crate::look::Tone::Muted, "Copying").show(ui, |_| ());
                     ui.min_rect()
                 });
             });

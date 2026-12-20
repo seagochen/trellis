@@ -17,7 +17,7 @@ use super::{Look, Palette, SCHEME_STEPS, Theme, Tone, least_contrast, opaque};
 
 /// A colour the program's data gives (RGBA, not premultiplied), as egui paints it: one a
 /// colour map computes, or a class's colour (an annotation's shapes, a canvas label, a
-/// [`chip`](crate::controls::chip())). The one door from data's numbers into the painter: a
+/// [`Chip`](crate::controls::Chip)). The one door from data's numbers into the painter: a
 /// part that shows data in the data's colours makes no colour of its own, and no control's
 /// look comes through here.
 #[expect(clippy::disallowed_methods, reason = "the one door from the data's colours into the painter")]
@@ -26,7 +26,7 @@ pub fn data_colour([r, g, b, a]: [u8; 4]) -> Color32 {
 }
 
 /// A colour the program's data gives, as the data says it (a class's colour, an
-/// annotation's shapes', a canvas label's, a [`chip`](crate::controls::chip())'s): red, green,
+/// annotation's shapes', a canvas label's, a [`Chip`](crate::controls::Chip)'s): red, green,
 /// blue and alpha, not premultiplied. It is data, not a look: chosen by whoever defines the
 /// classes, it travels with the labels the way a colour map's colours travel with a heat map.
 /// So it is the type a colour from outside the look comes in as; the look decides how it is
@@ -94,7 +94,7 @@ impl ClassColour {
 ///
 /// ```compile_fail,E0308
 /// # fn draw(ui: &mut egui::Ui) {
-/// trellis_egui::controls::chip(ui, "tag", egui::Color32::RED, None);
+/// trellis_egui::controls::Chip::new("tag", egui::Color32::RED).show(ui);
 /// # }
 /// ```
 ///

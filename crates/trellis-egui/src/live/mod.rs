@@ -329,10 +329,10 @@ impl Live {
         }
         let figures = self.figures(dropped, now);
         if self.status_badge {
-            overlay_badge(ui, rect, OverlayCorner::TopLeft, &self.status.word(), self.status.tone());
+            overlay_badge(ui, rect, OverlayCorner::TopLeft, &self.status.word(), self.status.tone(), None);
         }
         if let Some(figures) = &figures {
-            overlay_badge(ui, rect, OverlayCorner::TopRight, figures, Tone::Muted);
+            overlay_badge(ui, rect, OverlayCorner::TopRight, figures, Tone::Muted, None);
         }
         self.describe(ui, &response, figures.as_deref());
         if self.pace == Pace::Continuous {

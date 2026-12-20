@@ -174,19 +174,20 @@ mod tests {
         ("primary_button", |ui| controls::primary_button(ui, "Save")),
         ("secondary_button", |ui| controls::secondary_button(ui, "Cancel")),
         ("danger_button", |ui| controls::danger_button(ui, "Delete")),
-        ("compact_button", |ui| controls::compact_button(ui, "Apply", ButtonVariant::Secondary)),
-        ("compact_icon_text_button", |ui| {
-            controls::compact_icon_text_button(ui, icon(), "Add row", ButtonVariant::Secondary)
-        }),
-        ("icon_text_button", |ui| controls::icon_text_button(ui, icon(), "Run", ButtonVariant::Primary)),
-        ("icon_button", |ui| {
-            controls::icon_button(ui, icon(), "Play", ButtonVariant::Secondary, egui::vec2(28.0, 28.0))
-        }),
+        ("compact_button", |ui| controls::Button::new("Apply").compact().show(ui)),
+        ("compact_icon_text_button", |ui| controls::Button::new("Add row").icon(icon()).compact().show(ui)),
+        ("icon_text_button", |ui| controls::Button::new("Run").icon(icon()).variant(ButtonVariant::Primary).show(ui)),
+        ("icon_button", |ui| controls::Button::icon_only(icon(), "Play").min_size(egui::vec2(28.0, 28.0)).show(ui)),
         ("icon_action", |ui| controls::icon_action(ui, icon(), "Copy")),
-        ("counted_action", |ui| controls::counted_action(ui, icon(), "Sync", "1")),
+        ("counted_action", |ui| controls::IconAction::new(icon(), "Sync").counts("1").show(ui)),
         ("close_action", |ui| controls::close_action(ui, "Close")),
         ("more_action", |ui| controls::more_action(ui, "More")),
-        ("refresh", |ui| controls::refresh(ui, icon(), "Refresh", 28.0)),
+        ("refresh", |ui| {
+            controls::Button::icon_only(icon(), "Refresh")
+                .min_size(egui::Vec2::splat(28.0))
+                .show(ui)
+                .on_hover_text("Refresh")
+        }),
         ("text_link", |ui| controls::text_link(ui, "A link")),
         ("icon_link", |ui| controls::icon_link(ui, icon(), "New file")),
         ("slider", |ui| {
@@ -221,8 +222,8 @@ mod tests {
         ("menu_item", |ui| nav::menu_item(ui, "Open")),
         ("welcome::link", |ui| welcome::link(ui, icon(), "New file", None)),
         ("welcome::recent", |ui| welcome::recent(ui, "trellis", "~/p")),
-        ("icon_action_lit", |ui| controls::icon_action_lit(ui, icon(), "Wrap", true)),
-        ("tool_button", |ui| controls::tool_button(ui, icon(), "Cut")),
+        ("icon_action_lit", |ui| controls::IconAction::new(icon(), "Wrap").selected(true).show(ui)),
+        ("tool_button", |ui| controls::IconAction::new(icon(), "Cut").tooltip().show(ui)),
         ("tree_row", |ui| {
             let row = nav::TreeRow {
                 depth: 0,

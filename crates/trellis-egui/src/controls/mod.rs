@@ -2,7 +2,8 @@
 //! action's appearance and gives its words and icons; the states, sizes, focus ring and
 //! accessible names are drawn here.
 //!
-//! - [`button`](mod@button): buttons by appearance, icon and tool buttons, the × that dismisses;
+//! - [`button`](mod@button): buttons by appearance ([`Button`]), frameless tool buttons
+//!   ([`IconAction`]), the × that dismisses;
 //! - [`link`]: links, alone or after an icon, the one way Trellis draws a link;
 //! - [`combo`]: combo boxes, the one drop-down that picks a value, kept whole in a wrapping
 //!   row, their lists made of menu items;
@@ -21,11 +22,10 @@ pub mod link;
 pub mod number;
 
 pub use button::{
-    ButtonVariant, button, close_action, compact_button, compact_icon_text_button, counted_action,
-    counted_action_width, danger_button, dismiss_button, icon_action, icon_action_lit, icon_button, icon_text_button,
-    more_action, primary_button, refresh, secondary_button, styled, tool_button, wrap_before,
+    Button, ButtonVariant, IconAction, close_action, counted_action_width, danger_button, dismiss_button, icon_action,
+    more_action, primary_button, secondary_button, wrap_before,
 };
-pub use chip::{chip, chip_fitted, chip_wrapped, paint_chip, tag_frame};
+pub use chip::{Chip, paint_chip, tag_frame};
 pub use choice::{Suggestion, slider, suggestions, text_menu_button, toggle};
 pub use combo::{ComboBox, combo_box, combo_option};
 pub use field::{

@@ -176,97 +176,154 @@ pub fn toast_frame(ui: &Ui) -> Frame {
         .inner_margin(BANNER_MARGIN)
 }
 
-/// A floating notice: a dot in `tone`'s ink (its icon under high contrast), `text`, then `actions` (buttons) and, when
-/// `dismissable`, a ×. True when the × was clicked.
-pub fn toast(ui: &mut Ui, tone: Tone, text: &str, dismissable: bool, actions: impl FnOnce(&mut Ui)) -> bool {
-    toast_detailed(ui, tone, text, None, dismissable, actions)
+/// A floating notice, set up and then shown ([`Toast::show`]): a dot in its tone's ink (its
+/// icon under high contrast), its text, a small muted detail line under it, then the caller's
+/// actions (buttons) and, when dismissable, a ×.
+///
+/// ```no_run
+/// # fn draw(ui: &mut egui::Ui) {
+/// use trellis_egui::feedback::Toast;
+/// use trellis_egui::look::Tone;
+/// let closed = Toast::new(Tone::Danger, "Export failed").detail("Disk full").dismissable(true).show(ui, |_| {});
+/// # }
+/// ```
+#[must_use = "a toast shows nothing until `show`"]
+pub struct Toast<'a> {
+    tone: Tone,
+    text: &'a str,
+    detail: Option<&'a str>,
+    dismissable: bool,
 }
 
-/// A [`toast`] with a small muted `detail` line under its text (the file being copied), cut to
-/// one line and shown whole on hover.
-pub fn toast_detailed(
-    ui: &mut Ui,
-    tone: Tone,
-    text: &str,
-    detail: Option<&str>,
-    dismissable: bool,
-    actions: impl FnOnce(&mut Ui),
-) -> bool {
-    let palette = Palette::of(ui);
-    let mut dismissed = false;
-    toast_frame(ui).show(ui, |ui| {
-        ui.set_max_width(TOAST_MAX_WIDTH);
-        ui.horizontal(|ui| {
-            if let Some(mark) = tone_mark(&palette, tone) {
-                ui.add(mark);
-            } else {
-                let (dot, _) = ui.allocate_exact_size(egui::Vec2::splat(TOAST_DOT), egui::Sense::hover());
-                ui.painter().circle_filled(dot.center(), TOAST_DOT / 2.0, tone.ink(&palette));
-            }
-            match detail {
-                None => {
-                    ui.add(egui::Label::new(RichText::new(text).color(palette.text)).wrap());
-                }
-                Some(detail) => {
-                    ui.vertical(|ui| {
-                        ui.add(egui::Label::new(RichText::new(text).color(palette.text)).wrap());
-                        ui.add(egui::Label::new(RichText::new(detail).small().color(palette.text_muted)).truncate())
-                            .on_hover_text(detail);
-                    });
-                }
-            }
-            actions(ui);
-            if dismissable {
-                dismissed = crate::controls::dismiss_button(ui, &crate::words().text("trellis-close")).clicked();
-            }
-        });
-    });
-    dismissed
-}
+impl<'a> Toast<'a> {
+    /// A toast in `tone` saying `text`.
+    pub fn new(tone: Tone, text: &'a str) -> Self {
+        Self { tone, text, detail: None, dismissable: false }
+    }
 
-/// A strip across the page or dialog in `tone`'s soft fill (marked under high contrast, see the
-/// module): `text` in its ink (pass `Some(RichText::new(..).strong())` for a strong one;
-/// `None::<&str>` for none), then `actions` in the same wrapped row and, when `dismissable`,
-/// a × at the right end. True when the × was clicked.
-pub fn banner(
-    ui: &mut Ui,
-    tone: Tone,
-    text: Option<impl Into<RichText>>,
-    dismissable: bool,
-    actions: impl FnOnce(&mut Ui),
-) -> bool {
-    use egui::{Align, Layout};
-    let text = text.map(Into::into);
-    let palette = Palette::of(ui);
-    let ink = tone.ink(&palette);
-    let mark = tone_mark(&palette, tone);
-    crate::layout::framed(ui, tone_frame(&palette, tone), |ui| {
-        let line = |ui: &Ui| egui::vec2(ui.available_width(), ui.spacing().interact_size.y);
-        // Reserve the right edge for the × before measuring the rest of the row.
-        let row = |ui: &mut Ui| {
-            ui.allocate_ui_with_layout(line(ui), Layout::left_to_right(Align::Center).with_main_wrap(true), |ui| {
-                if let Some(mark) = mark {
+    /// With a small muted `detail` line under its text (the file being copied), cut to one
+    /// line and shown whole on hover.
+    pub fn detail(self, detail: &'a str) -> Self {
+        Self { detail: Some(detail), ..self }
+    }
+
+    /// With a × at its end when `dismissable`.
+    pub fn dismissable(self, dismissable: bool) -> Self {
+        Self { dismissable, ..self }
+    }
+
+    /// Show it in `ui`, `actions` adding its buttons after its text. True when the × was
+    /// clicked.
+    pub fn show(self, ui: &mut Ui, actions: impl FnOnce(&mut Ui)) -> bool {
+        let Self { tone, text, detail, dismissable } = self;
+        let palette = Palette::of(ui);
+        let mut dismissed = false;
+        toast_frame(ui).show(ui, |ui| {
+            ui.set_max_width(TOAST_MAX_WIDTH);
+            ui.horizontal(|ui| {
+                if let Some(mark) = tone_mark(&palette, tone) {
                     ui.add(mark);
+                } else {
+                    let (dot, _) = ui.allocate_exact_size(egui::Vec2::splat(TOAST_DOT), egui::Sense::hover());
+                    ui.painter().circle_filled(dot.center(), TOAST_DOT / 2.0, tone.ink(&palette));
                 }
-                if let Some(text) = text {
-                    ui.add(egui::Label::new(text.color(ink)).wrap());
-                }
+                toast_text(ui, &palette, text, detail);
                 actions(ui);
+                if dismissable {
+                    dismissed = crate::controls::dismiss_button(ui, &crate::words().text("trellis-close")).clicked();
+                }
             });
-        };
-        if dismissable {
-            ui.allocate_ui_with_layout(line(ui), Layout::right_to_left(Align::Center), |ui| {
-                let clicked = crate::controls::dismiss_button(ui, &crate::words().text("trellis-close")).clicked();
-                row(ui);
-                clicked
-            })
-            .inner
-        } else {
-            row(ui);
-            false
+        });
+        dismissed
+    }
+}
+
+/// A toast's `text` and, under it, its `detail` cut to one line.
+fn toast_text(ui: &mut Ui, palette: &Palette, text: &str, detail: Option<&str>) {
+    match detail {
+        None => {
+            ui.add(egui::Label::new(RichText::new(text).color(palette.text)).wrap());
         }
-    })
-    .inner
+        Some(detail) => {
+            ui.vertical(|ui| {
+                ui.add(egui::Label::new(RichText::new(text).color(palette.text)).wrap());
+                ui.add(egui::Label::new(RichText::new(detail).small().color(palette.text_muted)).truncate())
+                    .on_hover_text(detail);
+            });
+        }
+    }
+}
+
+/// A strip across the page or dialog in its tone's soft fill (marked under high contrast, see
+/// the module), set up and then shown ([`Banner::show`]): its title in the tone's ink, then
+/// the caller's actions in the same wrapped row and, when dismissable, a × at the right end.
+///
+/// ```no_run
+/// # fn draw(ui: &mut egui::Ui) {
+/// use trellis_egui::feedback::Banner;
+/// use trellis_egui::look::Tone;
+/// Banner::new(Tone::Warning).title(egui::RichText::new("Offline").strong()).show(ui, |_| {});
+/// # }
+/// ```
+#[must_use = "a banner shows nothing until `show`"]
+pub struct Banner {
+    tone: Tone,
+    title: Option<RichText>,
+    dismissable: bool,
+}
+
+impl Banner {
+    /// A banner in `tone`, saying nothing until given a title.
+    pub fn new(tone: Tone) -> Self {
+        Self { tone, title: None, dismissable: false }
+    }
+
+    /// Saying `title`, wrapped (pass `RichText::new(..).strong()` for a strong one).
+    pub fn title(self, title: impl Into<RichText>) -> Self {
+        Self { title: Some(title.into()), ..self }
+    }
+
+    /// With a × at its right end when `dismissable`.
+    pub fn dismissable(self, dismissable: bool) -> Self {
+        Self { dismissable, ..self }
+    }
+
+    /// Show it in `ui`, `actions` adding its buttons after its title. True when the × was
+    /// clicked.
+    pub fn show(self, ui: &mut Ui, actions: impl FnOnce(&mut Ui)) -> bool {
+        use egui::{Align, Layout};
+        let Self { tone, title, dismissable } = self;
+        let palette = Palette::of(ui);
+        let ink = tone.ink(&palette);
+        let mark = tone_mark(&palette, tone);
+        crate::layout::framed(ui, tone_frame(&palette, tone), |ui| {
+            let line = |ui: &Ui| egui::vec2(ui.available_width(), ui.spacing().interact_size.y);
+            // Reserve the right edge for the × before measuring the rest of the row.
+            let row = |ui: &mut Ui| {
+                ui.allocate_ui_with_layout(line(ui), Layout::left_to_right(Align::Center).with_main_wrap(true), |ui| {
+                    if let Some(mark) = mark {
+                        ui.add(mark);
+                    }
+                    if let Some(title) = title {
+                        ui.add(egui::Label::new(title.color(ink)).wrap());
+                    }
+                    actions(ui);
+                });
+            };
+            if dismissable {
+                ui.allocate_ui_with_layout(line(ui), Layout::right_to_left(Align::Center), |ui| {
+                    let clicked = crate::controls::dismiss_button(ui, &crate::words().text("trellis-close")).clicked();
+                    row(ui);
+                    clicked
+                })
+                .inner
+            } else {
+                row(ui);
+                false
+            }
+        })
+        .inner
+    }
 }
 
 /// A full-width box in `tone`'s soft fill around `add_contents` (marked under high contrast,

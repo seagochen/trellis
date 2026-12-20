@@ -55,7 +55,7 @@ pub fn show(ui: &mut Ui, state: &mut State) {
             if redo.on_hover_text("Redo").clicked() {
                 state.history.redo(&mut state.shapes);
             }
-            if controls::compact_button(ui, "Clear history", ButtonVariant::DangerGhost).clicked() {
+            if controls::Button::new("Clear history").variant(ButtonVariant::DangerGhost).compact().show(ui).clicked() {
                 state.history.clear();
             }
         });
@@ -63,7 +63,7 @@ pub fn show(ui: &mut Ui, state: &mut State) {
         ui.horizontal_wrapped(|ui| {
             ui.label("Now:");
             for shape in &state.shapes {
-                controls::chip(ui, shape.as_str(), Ink::Accent, None);
+                controls::Chip::new(shape.as_str(), Ink::Accent).show(ui);
             }
         });
         ui.add_space(tokens::SPACE_S);

@@ -5,7 +5,7 @@
 use crate::look::{FIELD_MARGIN, ICON_SIZE, INFO_BOX, Palette, RADIUS, SEARCH_MARGIN, SPACE_XXS};
 use egui::{ImageSource, Response, RichText, TextBuffer, TextEdit, Ui, Vec2};
 
-use super::button::{ButtonVariant, icon_button};
+use super::button::{Button, ButtonVariant};
 use crate::icons::Icon;
 
 /// A single-line text field with the look's margin.
@@ -112,10 +112,22 @@ pub fn path_field(
         } else if browsable {
             let words = crate::words();
             let (keep, back) = (words.text("trellis-ok"), words.text("trellis-cancel"));
-            if icon_button(ui, Icon::Check, &keep, ButtonVariant::Success, size).on_hover_text(&keep).clicked() {
+            if Button::icon_only(Icon::Check, &keep)
+                .variant(ButtonVariant::Success)
+                .min_size(size)
+                .show(ui)
+                .on_hover_text(&keep)
+                .clicked()
+            {
                 action = Some(PathAction::Confirm);
             }
-            if icon_button(ui, Icon::Close, &back, ButtonVariant::Danger, size).on_hover_text(&back).clicked() {
+            if Button::icon_only(Icon::Close, &back)
+                .variant(ButtonVariant::Danger)
+                .min_size(size)
+                .show(ui)
+                .on_hover_text(&back)
+                .clicked()
+            {
                 action = Some(PathAction::Cancel);
             }
         }
@@ -166,7 +178,7 @@ fn path_row<R>(
 
 /// The … button of a path field, saying `browse` (accessible name and tooltip).
 fn browse_button(ui: &mut Ui, browse: &str, size: Vec2) -> Response {
-    icon_button(ui, Icon::Folder, browse, ButtonVariant::Secondary, size).on_hover_text(browse)
+    Button::icon_only(Icon::Folder, browse).min_size(size).show(ui).on_hover_text(browse)
 }
 
 #[cfg(test)]

@@ -98,7 +98,11 @@ fn builder(ctx: &egui::Context, state: &mut State) {
                     ui,
                     ready,
                     enter,
-                    |ui| controls::button(ui, trellis.text("trellis-save"), controls::ButtonVariant::Primary),
+                    |ui| {
+                        controls::Button::new(trellis.text("trellis-save"))
+                            .variant(controls::ButtonVariant::Primary)
+                            .show(ui)
+                    },
                     |ui| controls::secondary_button(ui, trellis.text("trellis-cancel")),
                 )
             })

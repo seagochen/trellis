@@ -10,10 +10,10 @@
 //!
 //! ```toml
 //! disallowed-methods = [
-//!     { path = "egui::Button::new", reason = "use a trellis_egui::controls button" },
-//!     { path = "egui::Button::image", reason = "use controls::icon_button" },
-//!     { path = "egui::Button::image_and_text", reason = "use controls::icon_text_button" },
-//!     { path = "egui::Button::opt_image_and_text", reason = "use a trellis_egui::controls button" },
+//!     { path = "egui::Button::new", reason = "use controls::Button" },
+//!     { path = "egui::Button::image", reason = "use controls::Button::icon_only" },
+//!     { path = "egui::Button::image_and_text", reason = "use controls::Button with an icon" },
+//!     { path = "egui::Button::opt_image_and_text", reason = "use controls::Button" },
 //!     { path = "egui::Button::selectable", reason = "use a trellis_egui::nav row or tab" },
 //!     { path = "egui::Frame::new", reason = "use a trellis_egui::layout surface or card" },
 //!     { path = "egui::ComboBox::from_id_salt", reason = "use controls::combo_box" },
@@ -22,8 +22,8 @@
 //!     { path = "egui::CollapsingHeader::new", reason = "use layout::collapsing" },
 //!     { path = "egui::Ui::selectable_value", reason = "use ComboBox::choose, combo_option or nav::MenuItem" },
 //!     { path = "egui::Ui::selectable_label", reason = "use ComboBox::choose, combo_option or nav::MenuItem" },
-//!     { path = "egui::Ui::button", reason = "use a trellis_egui::controls button" },
-//!     { path = "egui::Ui::small_button", reason = "use controls::compact_button" },
+//!     { path = "egui::Ui::button", reason = "use controls::Button" },
+//!     { path = "egui::Ui::small_button", reason = "use controls::Button, compact" },
 //!     { path = "egui::Ui::checkbox", reason = "use controls::toggle" },
 //!     { path = "egui::Ui::link", reason = "use controls::text_link" },
 //!     { path = "egui::Popup::menu", reason = "use nav::menu_popup" },

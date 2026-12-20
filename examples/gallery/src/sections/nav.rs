@@ -101,7 +101,7 @@ fn tabs(ui: &mut Ui, state: &mut State) {
         let steps = [(0, "Source"), (1, "Classes"), (2, "Split"), (3, "Review")];
         let at = state.step;
         nav::steps(ui, state.step, &steps, |step| step > at);
-        if controls::compact_button(ui, "Next step", controls::ButtonVariant::Secondary).clicked() {
+        if controls::Button::new("Next step").compact().show(ui).clicked() {
             state.step = (state.step + 1) % steps.len();
         }
     });

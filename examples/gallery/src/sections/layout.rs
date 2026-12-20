@@ -83,7 +83,7 @@ pub fn show(ui: &mut Ui, state: &mut State) {
                 Some("No images yet"),
                 "Import a folder of images to begin.",
                 |ui| {
-                    controls::icon_text_button(ui, Icon::Import, "Import", ButtonVariant::Primary);
+                    controls::Button::new("Import").icon(Icon::Import).variant(ButtonVariant::Primary).show(ui);
                 },
             );
         });
@@ -238,18 +238,11 @@ fn overlays(ui: &mut Ui) {
             painter.rect_filled(rect, tokens::RADIUS_SMALL, palette.canvas);
             painter.circle_filled(rect.center(), rect.height() / 4.0, palette.overlay_neutral);
             if at == 0 {
-                layout::overlay_badge(ui, rect, OverlayCorner::TopLeft, "Reviewed", Tone::Success);
-                layout::overlay_badge_with_icon(
-                    ui,
-                    rect,
-                    OverlayCorner::TopRight,
-                    "3",
-                    Tone::Info,
-                    Some(Icon::Tag.into()),
-                );
+                layout::overlay_badge(ui, rect, OverlayCorner::TopLeft, "Reviewed", Tone::Success, None);
+                layout::overlay_badge(ui, rect, OverlayCorner::TopRight, "3", Tone::Info, Some(Icon::Tag.into()));
                 layout::paint_overlay_bar(&painter, rect, "IMG_0042.jpg");
             } else if at == 1 {
-                layout::overlay_badge(ui, rect, OverlayCorner::TopLeft, "Rejected", Tone::Danger);
+                layout::overlay_badge(ui, rect, OverlayCorner::TopLeft, "Rejected", Tone::Danger, None);
                 let action = OverlayBarAction {
                     id: Id::new("gallery-overlay-action"),
                     text: "Use",
@@ -258,7 +251,7 @@ fn overlays(ui: &mut Ui) {
                 };
                 layout::overlay_action_bar(ui, rect, "Candidate 2 of 4", Some(action));
             } else {
-                layout::overlay_badge(ui, rect, OverlayCorner::TopRight, "Muted", Tone::Muted);
+                layout::overlay_badge(ui, rect, OverlayCorner::TopRight, "Muted", Tone::Muted, None);
                 layout::paint_overlay_caption(
                     &painter,
                     rect,

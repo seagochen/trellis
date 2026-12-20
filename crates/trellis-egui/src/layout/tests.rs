@@ -3,7 +3,7 @@
 
 use egui::{Color32, Context, Event, Id, Pos2, RawInput, Rect, Shape, Vec2, pos2, vec2};
 
-use super::overlay::{overlay_badge, overlay_badge_with_icon};
+use super::overlay::overlay_badge;
 use super::*;
 use crate::look::{
     DARK, LIGHT, OVERLAY_BACKDROP, OVERLAY_BAR_HEIGHT, OVERLAY_SIZE, PROGRESS_HEIGHT, Palette, SPACE_L, SPACE_XS, Tone,
@@ -126,14 +126,15 @@ fn badges_sit_in_their_corner_and_stay_within_the_picture() {
     let picture = Rect::from_min_size(Pos2::new(20.0, 20.0), Vec2::new(180.0, 135.0));
     let mut rects = (Rect::NOTHING, Rect::NOTHING, Rect::NOTHING);
     frame_ctx(&ctx, Vec::new(), |ui| {
-        rects.0 = overlay_badge(ui, picture, OverlayCorner::TopLeft, "OK", Tone::Success);
-        rects.1 = overlay_badge(ui, picture, OverlayCorner::TopRight, "Failed", Tone::Danger);
+        rects.0 = overlay_badge(ui, picture, OverlayCorner::TopLeft, "OK", Tone::Success, None);
+        rects.1 = overlay_badge(ui, picture, OverlayCorner::TopRight, "Failed", Tone::Danger, None);
         rects.2 = overlay_badge(
             ui,
             picture,
             OverlayCorner::TopRight,
             "A very long status badge label that would overflow a thumbnail",
             Tone::Warning,
+            None,
         );
     });
     assert_eq!(rects.0.min, picture.min + Vec2::splat(SPACE_XS));
@@ -151,8 +152,8 @@ fn an_icon_badge_makes_room_for_its_icon() {
         let ctx = crate::testing::in_theme(theme);
         let (mut plain, mut with_icon) = (Rect::NOTHING, Rect::NOTHING);
         let output = frame_ctx(&ctx, Vec::new(), |ui| {
-            plain = overlay_badge(ui, picture, OverlayCorner::TopRight, "Pro", Tone::Info);
-            with_icon = overlay_badge_with_icon(ui, picture, OverlayCorner::TopRight, "Pro", Tone::Info, Some(icon()));
+            plain = overlay_badge(ui, picture, OverlayCorner::TopRight, "Pro", Tone::Info, None);
+            with_icon = overlay_badge(ui, picture, OverlayCorner::TopRight, "Pro", Tone::Info, Some(icon()));
         });
         let palette = theme.palette();
         assert!(fills(&output.shapes).iter().any(|(rect, fill)| *rect == with_icon && *fill == palette.accent_solid));
@@ -205,7 +206,7 @@ fn overlay_text_cut_short_ends_between_graphemes() {
             let picture = Rect::from_min_size(Pos2::new(10.0, 10.0), Vec2::new(width as f32, 120.0));
             let output = frame_ctx(&ctx, Vec::new(), |ui| {
                 paint_overlay_bar(ui.painter(), picture, text);
-                overlay_badge(ui, picture, OverlayCorner::TopLeft, text, Tone::Info);
+                overlay_badge(ui, picture, OverlayCorner::TopLeft, text, Tone::Info, None);
             });
             let galleys: Vec<_> = crate::testing::shapes(&output.shapes)
                 .into_iter()

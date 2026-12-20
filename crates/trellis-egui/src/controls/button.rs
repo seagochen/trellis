@@ -5,11 +5,11 @@
 
 use crate::icons::{self, Icon};
 use crate::look::{
-    ACTION_SIZE, CONTROL_HEIGHT, COUNTED_OVERLAP, COUNTED_PADDING, DISMISS_SIZE, ICON_SIZE, ICON_SMALL, Ink,
+    ACTION_SIZE, CONTROL_HEIGHT, COUNTED_OVERLAP, COUNTED_PADDING, DISMISS_SIZE, ICON_SIZE, ICON_SMALL,
     MIX_DISABLED_FILL, MIX_DISABLED_TEXT, MIX_HOVER, MIX_PRESS, MIX_PRESS_STEP, Palette, RADIUS, ROW_HEIGHT,
     SMALL_SIZE, SPACE_XXS, focus_ring_for, mix, press_from,
 };
-use egui::{Color32, ImageSource, Rect, Response, RichText, Sense, Stroke, Ui, Vec2};
+use egui::{Color32, ImageSource, IntoAtoms, Rect, Response, RichText, Sense, Stroke, Ui, Vec2};
 
 /// A button's look.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -129,9 +129,9 @@ pub(crate) fn scoped<R>(ui: &mut Ui, variant: ButtonVariant, add: impl FnOnce(&m
     .inner
 }
 
-/// Add `button` (any egui button: one with an image, a shortcut, a size of its own) in
-/// `variant`'s colours.
-pub fn styled(ui: &mut Ui, button: egui::Button<'_>, variant: ButtonVariant) -> Response {
+/// Add `button` (an egui button made here: words, an icon atom, a size of its own) in
+/// `variant`'s colours, ringed outside when it has the keyboard focus.
+fn styled(ui: &mut Ui, button: egui::Button<'_>, variant: ButtonVariant) -> Response {
     let response = scoped(ui, variant, |ui| ui.add(button));
     ring_outside(ui, &response);
     response
@@ -143,40 +143,159 @@ pub(crate) fn ring_outside(ui: &Ui, response: &Response) {
     focus_ring_for(ui, response, response.rect.expand(SPACE_XXS));
 }
 
-/// A button saying `text` in `variant`, at the controls' height.
+/// What a framed [`Button`] shows: words, with an icon before them or not, or an icon alone
+/// with a name for screen readers.
+enum Face<'a> {
+    Words { text: String, icon: Option<ImageSource<'a>> },
+    Icon { icon: ImageSource<'a>, label: String },
+}
+
+/// A framed button in the look, set up and then shown ([`Button::show`], or `ui.add`):
+/// words in a [`ButtonVariant`] (secondary unless set), an icon before them, compact for a
+/// tool row. The colours of each state, the sizes, the focus ring and the accessible name
+/// are drawn here. The one-word shortcuts are [`primary_button`], [`secondary_button`] and
+/// [`danger_button`]; the frameless buttons of a tool bar are [`IconAction`]s.
+///
+/// Disabled with the `Ui`. In a row that wraps (`horizontal_wrapped`) a compact one goes to
+/// the next line whole when it does not fit ([`wrap_before`]); disable it there with
+/// `ui.add_enabled(enabled, Button::new(..).compact())`, which keeps it in the row:
+/// `ui.add_enabled_ui` gives it a scope of its own, which starts at the row's cursor and
+/// which the row cannot wrap.
+///
+/// ```no_run
+/// # fn draw(ui: &mut egui::Ui) {
+/// use trellis_egui::controls::{Button, ButtonVariant};
+/// use trellis_egui::icons::Icon;
+/// if Button::new("Run").icon(Icon::Play).variant(ButtonVariant::Primary).show(ui).clicked() {
+///     // Run it.
+/// }
+/// ui.add_enabled(false, Button::new("Retry").compact());
+/// # }
+/// ```
+#[must_use = "a button shows nothing until `show`"]
+pub struct Button<'a> {
+    face: Face<'a>,
+    variant: ButtonVariant,
+    compact: bool,
+    min_size: Option<Vec2>,
+}
+
+impl<'a> Button<'a> {
+    /// A button saying `text`, at the controls' height.
+    pub fn new(text: impl Into<String>) -> Self {
+        Self::of(Face::Words { text: text.into(), icon: None })
+    }
+
+    /// A button showing only `icon`, tinted as its variant's text, square at the controls'
+    /// height unless sized; `label` is its accessible name (the caller adds a tooltip).
+    pub fn icon_only(icon: impl Into<ImageSource<'a>>, label: impl Into<String>) -> Self {
+        Self::of(Face::Icon { icon: icon.into(), label: label.into() })
+    }
+
+    fn of(face: Face<'a>) -> Self {
+        Self { face, variant: ButtonVariant::Secondary, compact: false, min_size: None }
+    }
+
+    /// In `variant`'s look.
+    pub fn variant(self, variant: ButtonVariant) -> Self {
+        Self { variant, ..self }
+    }
+
+    /// With `icon` before its words, tinted as they are (a tool bar's Run, a page's New, a
+    /// tool row's Add row, where icons alone would look alike); the icon itself for one
+    /// made by [`Button::icon_only`].
+    pub fn icon(self, icon: impl Into<ImageSource<'a>>) -> Self {
+        let face = match self.face {
+            Face::Words { text, .. } => Face::Words { text, icon: Some(icon.into()) },
+            Face::Icon { label, .. } => Face::Icon { icon: icon.into(), label },
+        };
+        Self { face, ..self }
+    }
+
+    /// Lower, in the small text: for small boxes over a canvas and the rows of a bar. Never
+    /// broken over lines: in a row that wraps, one too long for what is left goes to the next
+    /// line whole ([`wrap_before`]).
+    pub fn compact(self) -> Self {
+        Self { compact: true, ..self }
+    }
+
+    /// At least `size` (the controls' height, or a row's when compact, unless set).
+    pub fn min_size(self, size: Vec2) -> Self {
+        Self { min_size: Some(size), ..self }
+    }
+
+    /// Add it to `ui`. Its response: clicked when pressed.
+    pub fn show(self, ui: &mut Ui) -> Response {
+        let height = if self.compact { ROW_HEIGHT } else { CONTROL_HEIGHT };
+        let icon_alone = matches!(self.face, Face::Icon { .. });
+        let min_size = self.min_size.unwrap_or(if icon_alone { Vec2::splat(height) } else { Vec2::new(0.0, height) });
+        if !self.compact {
+            return self.add(ui, min_size);
+        }
+        let (words, room) = match &self.face {
+            Face::Words { text, icon } => {
+                let room = if icon.is_some() { ICON_SIZE + ui.spacing().icon_spacing } else { 0.0 };
+                (RichText::new(text).size(SMALL_SIZE), room)
+            }
+            Face::Icon { .. } => (RichText::new(""), ICON_SIZE),
+        };
+        compact(ui, &words, room, |ui| self.add(ui, min_size))
+    }
+
+    /// Make the egui button for its face, at least `min_size`, and add it in its colours.
+    fn add(self, ui: &mut Ui, min_size: Vec2) -> Response {
+        let Self { face, variant, compact, .. } = self;
+        let made = |atoms| egui_button(atoms, min_size, compact);
+        match face {
+            Face::Words { text, icon: None } if compact => {
+                styled(ui, made(RichText::new(text).size(SMALL_SIZE).into_atoms()), variant)
+            }
+            Face::Words { text, icon: None } => styled(ui, made(text.into_atoms()), variant),
+            Face::Words { text, icon: Some(icon) } => {
+                let id = ui.id().with((if compact { "trellis-compact-icon-text" } else { "trellis-icon-text" }, &text));
+                let mark = egui::Atom::custom(id, Vec2::splat(ICON_SIZE));
+                let atoms = if compact {
+                    (mark, RichText::new(text).size(SMALL_SIZE)).into_atoms()
+                } else {
+                    (mark, text).into_atoms()
+                };
+                atom_button(ui, made(atoms), id, icon, variant, None)
+            }
+            Face::Icon { icon, label } => {
+                let id = ui.id().with(("trellis-icon-button", &label));
+                let mark = egui::Atom::custom(id, Vec2::splat(ICON_SIZE));
+                atom_button(ui, made(mark.into_atoms()), id, icon, variant, Some(&label))
+            }
+        }
+    }
+}
+
+/// egui's button showing `atoms`, at least `min_size`; never broken over lines when `compact`.
 #[expect(clippy::disallowed_methods, reason = "a Trellis control: egui's Button made here and styled from the look")]
-pub fn button(ui: &mut Ui, text: impl Into<String>, variant: ButtonVariant) -> Response {
-    styled(ui, egui::Button::new(text.into()).min_size(Vec2::new(0.0, CONTROL_HEIGHT)), variant)
+fn egui_button(atoms: egui::Atoms<'_>, min_size: Vec2, compact: bool) -> egui::Button<'_> {
+    let button = egui::Button::new(atoms).min_size(min_size);
+    if compact { button.wrap_mode(egui::TextWrapMode::Extend) } else { button }
+}
+
+impl egui::Widget for Button<'_> {
+    fn ui(self, ui: &mut Ui) -> Response {
+        self.show(ui)
+    }
 }
 
 /// The page's main action, in the accent.
 pub fn primary_button(ui: &mut Ui, text: impl Into<String>) -> Response {
-    button(ui, text, ButtonVariant::Primary)
+    Button::new(text).variant(ButtonVariant::Primary).show(ui)
 }
 
 /// Any other action.
 pub fn secondary_button(ui: &mut Ui, text: impl Into<String>) -> Response {
-    button(ui, text, ButtonVariant::Secondary)
+    Button::new(text).variant(ButtonVariant::Secondary).show(ui)
 }
 
 /// An action that removes or discards, outlined in red.
 pub fn danger_button(ui: &mut Ui, text: impl Into<String>) -> Response {
-    button(ui, text, ButtonVariant::DangerOutline)
-}
-
-/// A [`button`] with `icon` before its text, tinted as the text is (a tool bar's Run, a page's
-/// New).
-#[expect(clippy::disallowed_methods, reason = "a Trellis control: egui's Button made here and styled from the look")]
-pub fn icon_text_button<'a>(
-    ui: &mut Ui,
-    icon: impl Into<ImageSource<'a>>,
-    text: impl Into<String>,
-    variant: ButtonVariant,
-) -> Response {
-    let text = text.into();
-    let id = ui.id().with(("trellis-icon-text", &text));
-    let atoms = (egui::Atom::custom(id, Vec2::splat(ICON_SIZE)), text);
-    atom_button(ui, egui::Button::new(atoms).min_size(Vec2::new(0.0, CONTROL_HEIGHT)), id, icon.into(), variant, None)
+    Button::new(text).variant(ButtonVariant::DangerOutline).show(ui)
 }
 
 /// Add `button` in `variant`'s colours and paint `icon` on its custom atom `id` in the text's
@@ -206,40 +325,6 @@ fn atom_button(
     })
 }
 
-/// A lower button in the small text, for small boxes over a canvas and the rows of a bar.
-/// Never broken over lines: in a row that wraps, one too long for what is left goes to the
-/// next line whole ([`wrap_before`]). Disabled with the `Ui`: in such a row disable it with
-/// `ui.add_enabled(enabled, |ui: &mut Ui| compact_button(..))`, which keeps it in the row
-/// (`add_enabled_ui` gives it a scope of its own, which the row cannot wrap).
-#[expect(clippy::disallowed_methods, reason = "a Trellis control: egui's Button made here and styled from the look")]
-pub fn compact_button(ui: &mut Ui, text: impl Into<String>, variant: ButtonVariant) -> Response {
-    let text = RichText::new(text.into()).size(SMALL_SIZE);
-    compact(ui, &text, 0.0, |ui| {
-        let button = egui::Button::new(text.clone()).wrap_mode(egui::TextWrapMode::Extend);
-        styled(ui, button.min_size(Vec2::new(0.0, ROW_HEIGHT)), variant)
-    })
-}
-
-/// A [`compact_button`] with `icon` before its words, tinted as they are: a tool row's Add row,
-/// Run cell, where icons alone would look alike.
-#[expect(clippy::disallowed_methods, reason = "a Trellis control: egui's Button made here and styled from the look")]
-pub fn compact_icon_text_button<'a>(
-    ui: &mut Ui,
-    icon: impl Into<ImageSource<'a>>,
-    text: impl Into<String>,
-    variant: ButtonVariant,
-) -> Response {
-    let text = RichText::new(text.into()).size(SMALL_SIZE);
-    let id = ui.id().with(("trellis-compact-icon-text", text.text()));
-    let icon = icon.into();
-    let room = ICON_SIZE + ui.spacing().icon_spacing;
-    compact(ui, &text, room, |ui| {
-        let atoms = (egui::Atom::custom(id, Vec2::splat(ICON_SIZE)), text.clone());
-        let button = egui::Button::new(atoms).wrap_mode(egui::TextWrapMode::Extend);
-        atom_button(ui, button.min_size(Vec2::new(0.0, ROW_HEIGHT)), id, icon, variant, None)
-    })
-}
-
 /// Lay out a compact button showing `text` and `room` more (an icon) with `add`: whole on the
 /// next line when the rest of a wrapped row is too short, a row high.
 fn compact(ui: &mut Ui, text: &RichText, room: f32, add: impl FnOnce(&mut Ui) -> Response) -> Response {
@@ -263,27 +348,15 @@ fn compact(ui: &mut Ui, text: &RichText, room: f32, add: impl FnOnce(&mut Ui) ->
 /// In a row that wraps (`horizontal_wrapped`), go to the next line before a control `width`
 /// wide that egui lays out in a scope of its own (a button, a combo box): the row never wraps
 /// such a scope itself, so one too wide for what is left of the line would run past its right
-/// edge. Nothing at the start of a line, or in a row that does not wrap.
+/// edge. Nothing at the start of a line, or in a row that does not wrap. Measured in `ui`
+/// itself: inside a scope of the caller's (`ui.add_enabled_ui`, `ui.scope`) it is always at
+/// the start of a line, and the row around it cannot be wrapped from there; disable a
+/// control in such a row with `ui.add_enabled` instead.
 pub fn wrap_before(ui: &mut Ui, width: f32) {
     let started = ui.cursor().min.x > ui.max_rect().min.x + 0.5;
     if ui.layout().main_wrap && started && ui.available_size_before_wrap().x < width {
         ui.end_row();
     }
-}
-
-/// A framed button `size` showing only `icon`, tinted as `variant`'s text; `label` is its
-/// accessible name (the caller adds a tooltip).
-#[expect(clippy::disallowed_methods, reason = "a Trellis control: egui's Button made here and styled from the look")]
-pub fn icon_button<'a>(
-    ui: &mut Ui,
-    icon: impl Into<ImageSource<'a>>,
-    label: &str,
-    variant: ButtonVariant,
-    size: Vec2,
-) -> Response {
-    let id = ui.id().with(("trellis-icon-button", label));
-    let button = egui::Button::new(egui::Atom::custom(id, Vec2::splat(ICON_SIZE))).min_size(size);
-    atom_button(ui, button, id, icon.into(), variant, Some(label))
 }
 
 /// Describe and paint the frame of a frameless tool button over `rect`: switched on when `on`,
@@ -316,15 +389,70 @@ fn hand(ui: &Ui, response: Response) -> Response {
     if ui.is_enabled() { response.on_hover_cursor(egui::CursorIcon::PointingHand) } else { response }
 }
 
-/// A square, frameless button showing `icon`, filled under the pointer: the small actions of a
-/// tool bar. `label` is its accessible name; the caller adds its tooltip.
-pub fn icon_action<'a>(ui: &mut Ui, icon: impl Into<ImageSource<'a>>, label: &str) -> Response {
-    icon_action_lit(ui, icon, label, false)
+/// A square, frameless button showing an icon, filled under the pointer: the small actions
+/// of a tool bar. Set up, then shown ([`IconAction::show`]): switched on, followed by short
+/// counts, saying its label on hover. The one-word shortcuts are [`icon_action`],
+/// [`close_action`], [`more_action`] and [`dismiss_button`]. Disabled with the `Ui`
+/// (`ui.add_enabled_ui`).
+///
+/// ```no_run
+/// # fn draw(ui: &mut egui::Ui, match_case: bool) {
+/// use trellis_egui::controls::IconAction;
+/// use trellis_egui::icons::Icon;
+/// if IconAction::new(Icon::MatchCase, "Match case").selected(match_case).tooltip().show(ui).clicked() {
+///     // Toggle matching case.
+/// }
+/// # }
+/// ```
+#[must_use = "an icon action shows nothing until `show`"]
+pub struct IconAction<'a> {
+    icon: ImageSource<'a>,
+    label: String,
+    selected: bool,
+    counts: Option<String>,
+    tooltip: bool,
 }
 
-/// An [`icon_action`] drawn as switched on when `on`: a find option (Aa), a panel shown.
-pub fn icon_action_lit<'a>(ui: &mut Ui, icon: impl Into<ImageSource<'a>>, label: &str, on: bool) -> Response {
-    action(ui, icon.into(), label, on, ACTION_SIZE, ICON_SIZE)
+impl<'a> IconAction<'a> {
+    /// An action showing `icon`; `label` is its accessible name (the caller adds its tooltip,
+    /// or asks for one with [`IconAction::tooltip`]).
+    pub fn new(icon: impl Into<ImageSource<'a>>, label: impl Into<String>) -> Self {
+        Self { icon: icon.into(), label: label.into(), selected: false, counts: None, tooltip: false }
+    }
+
+    /// Drawn as switched on when `selected`: a find option (Aa), a panel shown.
+    pub fn selected(self, selected: bool) -> Self {
+        Self { selected, ..self }
+    }
+
+    /// Followed by short `counts` (a sync action's `↑1 ↓2`), as wide as
+    /// [`counted_action_width`] says; its accessible name is its label then `counts`.
+    pub fn counts(self, counts: impl Into<String>) -> Self {
+        Self { counts: Some(counts.into()), ..self }
+    }
+
+    /// Says its label on hover, also while disabled with the `Ui` (`ui.add_enabled_ui`): why
+    /// it does nothing then is the label's to say.
+    pub fn tooltip(self) -> Self {
+        Self { tooltip: true, ..self }
+    }
+
+    /// Add it to `ui`. Its response: clicked when pressed.
+    pub fn show(self, ui: &mut Ui) -> Response {
+        let Self { icon, label, selected, counts, tooltip } = self;
+        let response = match counts {
+            Some(counts) => counted(ui, icon, &label, &counts, selected),
+            None => action(ui, icon, &label, selected, ACTION_SIZE, ICON_SIZE),
+        };
+        if tooltip { response.on_hover_text(&label).on_disabled_hover_text(label) } else { response }
+    }
+}
+
+/// A square, frameless button showing `icon`, filled under the pointer: the small actions of a
+/// tool bar. `label` is its accessible name; the caller adds its tooltip. The rest of its
+/// kind are made with [`IconAction`].
+pub fn icon_action<'a>(ui: &mut Ui, icon: impl Into<ImageSource<'a>>, label: &str) -> Response {
+    action(ui, icon.into(), label, false, ACTION_SIZE, ICON_SIZE)
 }
 
 /// A frameless `icon` `mark` square in a button `side` square, filled under the pointer, lit
@@ -336,28 +464,21 @@ fn action(ui: &mut Ui, icon: ImageSource<'_>, label: &str, on: bool, side: f32, 
     hand(ui, response)
 }
 
-/// An [`icon_action`] that says `hint` on hover, also while disabled with the `Ui`
-/// (`ui.add_enabled_ui`): why it does nothing then is the hint's to say.
-pub fn tool_button<'a>(ui: &mut Ui, icon: impl Into<ImageSource<'a>>, hint: &str) -> Response {
-    icon_action(ui, icon, hint).on_hover_text(hint).on_disabled_hover_text(hint)
-}
-
-/// A [`counted_action`]'s `counts` laid out in `ink`, in the captions' size.
+/// An action's `counts` laid out in `ink`, in the captions' size.
 fn counted_text(ui: &Ui, counts: &str, ink: Color32) -> std::sync::Arc<egui::Galley> {
     ui.painter().layout_no_wrap(counts.to_owned(), egui::FontId::proportional(crate::look::LABEL_SIZE), ink)
 }
 
-/// The width a [`counted_action`] showing `counts` takes.
+/// The width an [`IconAction`] showing `counts` ([`IconAction::counts`]) takes.
 pub fn counted_action_width(ui: &Ui, counts: &str) -> f32 {
     ACTION_SIZE - COUNTED_OVERLAP + counted_text(ui, counts, Color32::PLACEHOLDER).size().x + COUNTED_PADDING
 }
 
-/// An [`icon_action`] followed by short `counts` (a sync action's `↑1 ↓2`). Its accessible
-/// name is `label` then `counts`; the caller adds its tooltip.
-pub fn counted_action<'a>(ui: &mut Ui, icon: impl Into<ImageSource<'a>>, label: &str, counts: &str) -> Response {
+/// A frameless `icon` action followed by `counts`, lit when `on`, saying `label` then `counts`.
+fn counted(ui: &mut Ui, icon: ImageSource<'_>, label: &str, counts: &str, on: bool) -> Response {
     let size = egui::vec2(counted_action_width(ui, counts), ACTION_SIZE);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
-    let ink = paint_action(ui, rect, &response, &format!("{label} {counts}"), false);
+    let ink = paint_action(ui, rect, &response, &format!("{label} {counts}"), on);
     let square = Rect::from_min_size(rect.min, Vec2::splat(ACTION_SIZE));
     icons::paint_raw(ui.painter(), Rect::from_center_size(square.center(), Vec2::splat(ICON_SIZE)), icon, ink);
     let text = counted_text(ui, counts, ink);
@@ -384,22 +505,6 @@ pub fn more_action(ui: &mut Ui, label: &str) -> Response {
 /// when dismissed.
 pub fn dismiss_button(ui: &mut Ui, hint: &str) -> Response {
     action(ui, Icon::Close.source(), hint, false, DISMISS_SIZE, ICON_SMALL).on_hover_text(hint)
-}
-
-/// A square button `height` tall showing `icon` in the muted text colour; `text` says what it
-/// refreshes (tooltip and accessible name).
-#[expect(clippy::disallowed_methods, reason = "a Trellis control: egui's Button made here and styled from the look")]
-pub fn refresh<'a>(ui: &mut Ui, icon: impl Into<ImageSource<'a>>, text: &str, height: f32) -> Response {
-    let id = ui.id().with(("trellis-refresh", text));
-    let shown =
-        egui::Button::new(egui::Atom::custom(id, Vec2::splat(ICON_SIZE))).min_size(Vec2::splat(height)).atom_ui(ui);
-    let mark = shown.rect(id);
-    let response = shown.response;
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), text));
-    if let Some(rect) = mark {
-        icons::paint(ui.painter(), rect, icon, Ink::Muted);
-    }
-    response.on_hover_text(text)
 }
 
 #[cfg(test)]

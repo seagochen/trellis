@@ -4,7 +4,7 @@
 use egui::{Context, Id, Ui};
 
 use super::{Decision, Dialog, DialogKind, DialogWidth, confirm_actions};
-use crate::controls::{ButtonVariant, button, secondary_button};
+use crate::controls::{Button, ButtonVariant, secondary_button};
 
 /// What a [`confirm`] dialog asks: its title, the button that goes ahead (in `variant`: a
 /// danger outline unless the step is not destructive) and its width.
@@ -58,7 +58,7 @@ pub fn confirm(ctx: &Context, id: impl Into<Id>, spec: ConfirmSpec, body: impl F
                 ui,
                 ready,
                 enter,
-                |ui| button(ui, confirm_label, variant),
+                |ui| Button::new(confirm_label).variant(variant).show(ui),
                 |ui| secondary_button(ui, crate::words().text("trellis-cancel")),
             );
         });

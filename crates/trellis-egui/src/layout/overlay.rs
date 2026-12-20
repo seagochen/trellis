@@ -42,17 +42,11 @@ pub struct OverlayBarAction<'a> {
     pub hover_text: Option<&'a str>,
 }
 
-/// Draw a rounded status badge inside `rect` at `corner`, clipped and truncated
-/// with an ellipsis if the text would exceed the image width. Returns the painted
-/// badge rect (or [`Rect::NOTHING`] when empty).
-pub fn overlay_badge(ui: &Ui, rect: Rect, corner: OverlayCorner, text: &str, tone: Tone) -> Rect {
-    overlay_badge_with_icon(ui, rect, corner, text, tone, None)
-}
-
-/// [`overlay_badge`] with an optional `icon` before the text (a padlock on a
-/// plan's badge), drawn [`OVERLAY_SIZE`] square in the tone's ink so it
-/// keeps the badge's contrast.
-pub fn overlay_badge_with_icon(
+/// Draw a rounded status badge inside `rect` at `corner`, with `icon` before the text when
+/// given (a padlock on a plan's badge, drawn [`OVERLAY_SIZE`] square in the tone's ink so it
+/// keeps the badge's contrast), clipped and truncated with an ellipsis if the text would
+/// exceed the image width. Returns the painted badge rect (or [`Rect::NOTHING`] when empty).
+pub fn overlay_badge(
     ui: &Ui,
     rect: Rect,
     corner: OverlayCorner,

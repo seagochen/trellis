@@ -48,8 +48,10 @@ fn toasts_and_banners_are_dismissed_by_their_cross_in_both_themes() {
                 let mut shown = ((egui::Rect::NOTHING, egui::Rect::NOTHING), (false, false));
                 frame_ctx(&ctx, events, |ui| {
                     ui.add_enabled_ui(enabled, |ui| {
-                        let toast = ui.scope(|ui| toast(ui, Tone::Danger, "Disk full", true, |_| ()));
-                        let banner = ui.scope(|ui| banner(ui, Tone::Warning, Some("Offline"), true, |_| ()));
+                        let toast =
+                            ui.scope(|ui| Toast::new(Tone::Danger, "Disk full").dismissable(true).show(ui, |_| ()));
+                        let banner = ui
+                            .scope(|ui| Banner::new(Tone::Warning).title("Offline").dismissable(true).show(ui, |_| ()));
                         shown = ((toast.response.rect, banner.response.rect), (toast.inner, banner.inner));
                     });
                 });
@@ -100,7 +102,7 @@ fn a_toast_with_a_detail_keeps_to_its_width() {
     let ctx = themed(false);
     frame_ctx(&ctx, Vec::new(), |ui| {
         let long = "copying ".repeat(40);
-        let shown = ui.scope(|ui| toast_detailed(ui, Tone::Info, &long, Some(&long), false, |_| ()));
+        let shown = ui.scope(|ui| Toast::new(Tone::Info, &long).detail(&long).show(ui, |_| ()));
         assert!(shown.response.rect.width() <= TOAST_MAX_WIDTH + 2.0 * BANNER_MARGIN.left as f32 + 4.0);
     });
 }
@@ -141,13 +143,13 @@ fn tones_are_marked_by_more_than_colour_under_high_contrast() {
             let edge = palette.line(palette.border_strong);
             let parts: [(&str, Part); 3] = [
                 ("banner", |ui, tone| {
-                    banner(ui, tone, Some("Offline"), false, |_| ());
+                    Banner::new(tone).title("Offline").show(ui, |_| ());
                 }),
                 ("callout", |ui, tone| {
                     callout(ui, tone, |ui| ui.label("Conflict"));
                 }),
                 ("toast", |ui, tone| {
-                    toast(ui, tone, "Saved", false, |_| ());
+                    Toast::new(tone, "Saved").show(ui, |_| ());
                 }),
             ];
             for (what, part) in parts {

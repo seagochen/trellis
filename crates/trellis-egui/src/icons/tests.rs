@@ -170,22 +170,19 @@ fn an_image_is_hidden_from_screen_readers_unless_labelled() {
 
 #[test]
 fn every_icon_control_has_a_name_and_its_icon_none() {
-    use crate::controls::{
-        ButtonVariant, close_action, compact_icon_text_button, counted_action, dismiss_button, icon_action,
-        icon_button, icon_text_button, more_action, refresh, tool_button,
-    };
+    use crate::controls::{Button, ButtonVariant, IconAction, close_action, dismiss_button, icon_action, more_action};
     let harness = egui_kittest::Harness::new_ui(|ui| {
         crate::look::Look::STANDARD.install(ui.ctx());
         icon_action(ui, Icon::Undo, "Undo");
-        ui.add_enabled_ui(false, |ui| tool_button(ui, Icon::Brush, "Brush"));
-        counted_action(ui, Icon::Sync, "Sync", "↑1");
+        ui.add_enabled_ui(false, |ui| IconAction::new(Icon::Brush, "Brush").tooltip().show(ui));
+        IconAction::new(Icon::Sync, "Sync").counts("↑1").show(ui);
         close_action(ui, "Close");
         more_action(ui, "More");
         dismiss_button(ui, "Dismiss");
-        icon_button(ui, Icon::Settings, "Settings", ButtonVariant::Secondary, Vec2::splat(28.0));
-        icon_text_button(ui, Icon::Add, "New", ButtonVariant::Primary);
-        compact_icon_text_button(ui, Icon::RunCell, "Run", ButtonVariant::Secondary);
-        refresh(ui, Icon::Refresh, "Refresh", 28.0);
+        Button::icon_only(Icon::Settings, "Settings").min_size(Vec2::splat(28.0)).show(ui);
+        Button::new("New").icon(Icon::Add).variant(ButtonVariant::Primary).show(ui);
+        Button::new("Run").icon(Icon::RunCell).compact().show(ui);
+        Button::icon_only(Icon::Refresh, "Refresh").min_size(egui::Vec2::splat(28.0)).show(ui).on_hover_text("Refresh");
         crate::nav::nav_item(ui, Icon::Dashboard, "Overview", true);
     });
     let buttons: Vec<String> =

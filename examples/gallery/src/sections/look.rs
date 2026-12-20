@@ -66,7 +66,7 @@ fn colour_scheme(ui: &mut Ui) {
         ui.label(
             RichText::new("Trellis").size(tokens::HEADLINE_SIZE).strong().color(Ink::Custom(BRAND_INK).resolve(ui)),
         );
-        controls::chip(ui, "GPU", Ink::Data(LANE_GPU.colour(ui)), None);
+        controls::Chip::new("GPU", Ink::Data(LANE_GPU.colour(ui))).show(ui);
     });
     outlined_frame(ui, Fill::Custom(BRAND_FILL), Edge::Custom(BRAND_EDGE)).show(ui, |ui| {
         ui.label(RichText::new("A note on the brand's fill, inside the brand's edge.").color(palette.text));

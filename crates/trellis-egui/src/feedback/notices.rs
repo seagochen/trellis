@@ -6,7 +6,7 @@
 
 use std::time::{Duration, Instant};
 
-use super::{Floor, Notice, bottom_message, toast, toast_frame};
+use super::{Floor, Notice, Toast, bottom_message, toast_frame};
 
 /// How long a notice that is not an error stays.
 pub const INFO_FOR: Duration = Duration::from_secs(6);
@@ -89,7 +89,7 @@ impl NoticeSlot {
         bottom_message(ctx, Floor::Notice, error, |ui| {
             ui.vertical(|ui| {
                 if let Some(notice) = notice.as_ref() {
-                    dismissed = toast(ui, notice.tone(), &notice.text, notice.error, |_| ());
+                    dismissed = Toast::new(notice.tone(), &notice.text).dismissable(notice.error).show(ui, |_| ());
                 }
                 if busy {
                     toast_frame(ui).show(ui, super::spinner);

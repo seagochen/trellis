@@ -10,7 +10,7 @@ use super::{
     Chord, Group, Mods, Shortcut, Words, chord_text, conflict_in, is_modifier, keycaps, keys_text, overrides,
     rebindable,
 };
-use crate::controls::{ButtonVariant, button, compact_button};
+use crate::controls::{Button, ButtonVariant};
 use crate::feedback::error_text;
 use crate::look::{
     CONTROL_HEIGHT, Palette, SHORTCUT_ACTION_MIN_WIDTH, SHORTCUT_KEYS_WIDTH, SHORTCUT_RESET_WIDTH, SPACE_S, SPACE_XS,
@@ -107,7 +107,7 @@ pub fn table_ui(
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let reset = trellis.text("trellis-shortcuts-reset-all");
             let any = !overrides.is_empty();
-            if ui.add_enabled_ui(any, |ui| button(ui, reset, ButtonVariant::Secondary)).inner.clicked() {
+            if ui.add_enabled_ui(any, |ui| Button::new(reset).show(ui)).inner.clicked() {
                 overrides.clear();
                 rebinding.refused = None;
                 changed = true;
@@ -206,7 +206,7 @@ fn row_ui(
             } else {
                 (keys_text(shortcut, words), ButtonVariant::Secondary)
             };
-            let key = button(ui, shown, variant);
+            let key = Button::new(shown).variant(variant).show(ui);
             if key.on_hover_text(trellis.text("trellis-shortcut-change")).clicked() {
                 rebinding.recording = if recording { None } else { Some(shortcut.action) };
                 rebinding.refused = None;
@@ -218,7 +218,7 @@ fn row_ui(
             ui.add(egui::Label::new(words(shortcut.action)).wrap());
         });
         let reset = trellis.text("trellis-shortcut-reset");
-        if overrides.contains_key(shortcut.action) && compact_button(ui, reset, ButtonVariant::Secondary).clicked() {
+        if overrides.contains_key(shortcut.action) && Button::new(reset).compact().show(ui).clicked() {
             overrides.remove(shortcut.action);
             changed = true;
         }

@@ -82,25 +82,24 @@ fn buttons(ui: &mut Ui) {
     let trellis = words();
     ui.horizontal_wrapped(|ui| {
         for variant in ButtonVariant::ALL {
-            controls::button(ui, format!("{variant:?}"), variant);
+            controls::Button::new(format!("{variant:?}")).variant(variant).show(ui);
         }
     });
     ui.horizontal_wrapped(|ui| {
         for variant in ButtonVariant::ALL {
-            ui.add_enabled_ui(false, |ui| controls::button(ui, format!("{variant:?}"), variant));
+            ui.add_enabled_ui(false, |ui| controls::Button::new(format!("{variant:?}")).variant(variant).show(ui));
         }
         caption(ui, "disabled");
     });
     ui.horizontal_wrapped(|ui| {
-        controls::icon_text_button(ui, Icon::Add, "New project", ButtonVariant::Primary);
-        controls::icon_text_button(ui, Icon::Import, "Import", ButtonVariant::Secondary);
-        controls::compact_button(ui, trellis.text("trellis-apply"), ButtonVariant::Secondary);
+        controls::Button::new("New project").icon(Icon::Add).variant(ButtonVariant::Primary).show(ui);
+        controls::Button::new("Import").icon(Icon::Import).show(ui);
+        controls::Button::new(trellis.text("trellis-apply")).compact().show(ui);
         // `add_enabled` keeps it in the wrapping row, which a scope of its own would leave.
-        ui.add_enabled(false, |ui: &mut Ui| {
-            controls::compact_button(ui, trellis.text("trellis-retry"), ButtonVariant::Secondary)
-        });
-        controls::compact_icon_text_button(ui, Icon::Undo, trellis.text("trellis-edit"), ButtonVariant::Secondary);
-        controls::refresh(ui, Icon::Refresh, &trellis.text("trellis-refresh"), tokens::CONTROL_HEIGHT);
+        ui.add_enabled(false, controls::Button::new(trellis.text("trellis-retry")).compact());
+        controls::Button::new(trellis.text("trellis-edit")).icon(Icon::Undo).compact().show(ui);
+        let refresh = trellis.text("trellis-refresh");
+        controls::Button::icon_only(Icon::Refresh, &refresh).show(ui).on_hover_text(&refresh);
         controls::text_link(ui, "A text link");
     });
 }
@@ -109,17 +108,22 @@ fn buttons(ui: &mut Ui) {
 fn tools(ui: &mut Ui) {
     ui.horizontal_wrapped(|ui| {
         controls::icon_action(ui, Icon::Copy, "Copy").on_hover_text("icon_action");
-        controls::icon_action_lit(ui, Icon::MatchCase, "Match case", true).on_hover_text("icon_action_lit, on");
-        controls::tool_button(ui, Icon::Filter, "tool_button");
-        ui.add_enabled_ui(false, |ui| controls::tool_button(ui, Icon::Trash, "tool_button, disabled"));
-        controls::counted_action(ui, Icon::Sync, "Sync", "3↓ 1↑");
+        controls::IconAction::new(Icon::MatchCase, "Match case")
+            .selected(true)
+            .show(ui)
+            .on_hover_text("IconAction, selected");
+        controls::IconAction::new(Icon::Filter, "IconAction with a tooltip").tooltip().show(ui);
+        ui.add_enabled_ui(false, |ui| {
+            controls::IconAction::new(Icon::Trash, "IconAction with a tooltip, disabled").tooltip().show(ui)
+        });
+        controls::IconAction::new(Icon::Sync, "Sync").counts("3↓ 1↑").show(ui);
         controls::close_action(ui, "Close");
         controls::more_action(ui, "More");
         controls::dismiss_button(ui, "Dismiss");
         let square = Vec2::splat(tokens::CONTROL_HEIGHT);
-        controls::icon_button(ui, Icon::Play, "Play", ButtonVariant::Secondary, square);
-        controls::icon_button(ui, Icon::Pause, "Pause", ButtonVariant::Primary, square);
-        ui.add_enabled_ui(false, |ui| controls::icon_button(ui, Icon::Stop, "Stop", ButtonVariant::Secondary, square));
+        controls::Button::icon_only(Icon::Play, "Play").min_size(square).show(ui);
+        controls::Button::icon_only(Icon::Pause, "Pause").variant(ButtonVariant::Primary).min_size(square).show(ui);
+        ui.add_enabled_ui(false, |ui| controls::Button::icon_only(Icon::Stop, "Stop").min_size(square).show(ui));
     });
     caption(ui, "Hover a button for its name; every one is named for screen readers, its icon hidden from them.");
 }
@@ -184,20 +188,17 @@ fn suggestions(ui: &mut Ui, state: &mut State, anchor: egui::Rect) -> usize {
 /// Chips of each kind.
 fn chips(ui: &mut Ui) {
     ui.horizontal_wrapped(|ui| {
-        controls::chip(ui, "car", Ink::Accent, None);
-        controls::chip(ui, "person", Ink::Tone(Tone::Success), Some(Icon::Tag.into()));
-        controls::chip(ui, "needs review", Ink::Tone(Tone::Warning), Some(Icon::Warning.into()));
-        controls::chip(ui, "rejected", Ink::Tone(Tone::Danger), None);
-        controls::chip_fitted(ui, "a class name far too long for its chip", Ink::Accent, None, 140.0);
+        controls::Chip::new("car", Ink::Accent).show(ui);
+        controls::Chip::new("person", Ink::Tone(Tone::Success)).icon(Icon::Tag).show(ui);
+        controls::Chip::new("needs review", Ink::Tone(Tone::Warning)).icon(Icon::Warning).show(ui);
+        controls::Chip::new("rejected", Ink::Tone(Tone::Danger)).show(ui);
+        controls::Chip::new("a class name far too long for its chip", Ink::Accent).max_width(140.0).show(ui);
     });
     ui.add_space(tokens::SPACE_S);
-    controls::chip_wrapped(
-        ui,
-        "a chip whose long text wraps onto a second line inside its width",
-        Ink::Tone(Tone::Success),
-        None,
-        220.0,
-    );
+    controls::Chip::new("a chip whose long text wraps onto a second line inside its width", Ink::Tone(Tone::Success))
+        .max_width(220.0)
+        .wrap()
+        .show(ui);
 }
 
 /// Number fields: a whole number in its range, a size with its unit and one decimal, a factor
@@ -242,7 +243,7 @@ fn painted_chips(ui: &mut Ui) {
     }
     ui.horizontal(|ui| {
         let square = Vec2::splat(tokens::ACTIVITY_SIZE);
-        let tool = controls::icon_button(ui, Icon::Polygon, "Polygon", ButtonVariant::Secondary, square);
+        let tool = controls::Button::icon_only(Icon::Polygon, "Polygon").min_size(square).show(ui);
         let corner = tool.rect.shrink(tokens::SPACE_XXS);
         controls::paint_chip(ui.painter(), corner, Align2::RIGHT_BOTTOM, "Pro", Ink::Accent, None);
         caption(ui, "A painted chip in a tool button's corner.");

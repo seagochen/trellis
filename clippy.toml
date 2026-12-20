@@ -7,10 +7,10 @@ allow-panic-in-tests = true
 # raw constructors are wrapped in Trellis's components, colours come from the look. A place
 # that needs one says why there: #[expect(clippy::disallowed_methods, reason = "…")].
 disallowed-methods = [
-    { path = "egui::Button::new", reason = "use a trellis_egui::controls button" },
-    { path = "egui::Button::image", reason = "use controls::icon_button" },
-    { path = "egui::Button::image_and_text", reason = "use controls::icon_text_button" },
-    { path = "egui::Button::opt_image_and_text", reason = "use a trellis_egui::controls button" },
+    { path = "egui::Button::new", reason = "use controls::Button" },
+    { path = "egui::Button::image", reason = "use controls::Button::icon_only" },
+    { path = "egui::Button::image_and_text", reason = "use controls::Button with an icon" },
+    { path = "egui::Button::opt_image_and_text", reason = "use controls::Button" },
     { path = "egui::Button::selectable", reason = "use a trellis_egui::nav row or tab" },
     { path = "egui::Frame::new", reason = "use a trellis_egui::layout surface or card" },
     { path = "egui::ComboBox::from_id_salt", reason = "use controls::combo_box, which gives it the look's chevron" },
@@ -18,8 +18,8 @@ disallowed-methods = [
     { path = "egui::ComboBox::new", reason = "use controls::combo_box, which gives it the look's chevron" },
     { path = "egui::CollapsingHeader::new", reason = "use layout::collapsing, which gives it the look's chevron" },
     { path = "egui::Ui::selectable_value", reason = "use ComboBox::choose, controls::combo_option or nav::MenuItem" },
-    { path = "egui::Ui::button", reason = "use a trellis_egui::controls button" },
-    { path = "egui::Ui::small_button", reason = "use controls::compact_button" },
+    { path = "egui::Ui::button", reason = "use controls::Button" },
+    { path = "egui::Ui::small_button", reason = "use controls::Button, compact" },
     { path = "egui::Ui::checkbox", reason = "use controls::toggle" },
     { path = "egui::Checkbox::new", reason = "use controls::toggle" },
     { path = "egui::Checkbox::without_text", reason = "use controls::toggle" },

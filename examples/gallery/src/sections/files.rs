@@ -2,7 +2,7 @@
 //! blocking the window. Nothing opens until a button is clicked.
 
 use egui::{Id, Ui};
-use trellis::egui::controls::{self, ButtonVariant};
+use trellis::egui::controls;
 use trellis::egui::icons::Icon;
 use trellis::egui::look as tokens;
 use trellis::files::{self, Dialog};
@@ -47,7 +47,7 @@ pub fn show(ui: &mut Ui, state: &mut State) {
             for (key, label) in DIALOGS {
                 let id = Id::new(key);
                 let icon = if key == "gallery-save" { Icon::Export } else { Icon::FolderOpen };
-                if controls::icon_text_button(ui, icon, label, ButtonVariant::Secondary).clicked() {
+                if controls::Button::new(label).icon(icon).show(ui).clicked() {
                     files::open(&ctx, id, dialog(key));
                 }
                 if let Some(chosen) = files::take(&ctx, id) {
