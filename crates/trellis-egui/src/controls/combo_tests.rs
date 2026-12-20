@@ -210,7 +210,7 @@ fn chooser(
         },
         (chosen.to_string(), false),
     );
-    crate::look::install(&harness.ctx);
+    crate::look::Look::STANDARD.install(&harness.ctx);
     harness.run();
     harness
 }
@@ -264,7 +264,7 @@ fn the_list_is_as_wide_as_its_longest_entry() {
         },
         0_u8,
     );
-    crate::look::install(&harness.ctx);
+    crate::look::Look::STANDARD.install(&harness.ctx);
     harness.run();
     let button = harness.get_by_role(Role::ComboBox);
     let button_width = button.rect().width();
@@ -298,7 +298,7 @@ fn the_keyboard_opens_the_list_and_escape_closes_it_before_the_dialog() {
         },
         (String::from("Medium"), false, false),
     );
-    crate::look::install(&harness.ctx);
+    crate::look::Look::STANDARD.install(&harness.ctx);
     harness.run();
     harness.get_by_role(Role::ComboBox).focus();
     harness.run();

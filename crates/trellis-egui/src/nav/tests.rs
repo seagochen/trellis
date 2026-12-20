@@ -703,7 +703,7 @@ fn segments_and_tabs_take_the_keyboard_and_respect_a_disabled_ui() {
         },
         (0, 0, true, 0),
     );
-    crate::look::install(&harness.ctx);
+    crate::look::Look::STANDARD.install(&harness.ctx);
     harness.run();
     let buttons = harness.query_all_by_role_and_label(Role::Button, "List").collect::<Vec<_>>();
     assert_eq!(buttons.len(), 2, "a segment and a tab");
