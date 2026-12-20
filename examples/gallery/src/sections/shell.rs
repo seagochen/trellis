@@ -137,19 +137,7 @@ fn side(ui: &mut Ui) {
         (1, None, Icon::FileCode, "app.rs", false),
         (0, None, Icon::FileText, "README.md", false),
     ] {
-        let row = TreeRow {
-            depth,
-            twistie,
-            icon: icon.into(),
-            tint,
-            text,
-            tone: None,
-            detail: None,
-            hint: None,
-            selected,
-            focused: false,
-        };
-        nav::tree_row(ui, &row);
+        TreeRow::new(icon, tint, text).depth(depth).twistie(twistie).selected(selected).show(ui, |_, _| {});
     }
 }
 

@@ -28,8 +28,8 @@ pub use menu::{
 };
 pub use rows::{
     RowEdit, TREE_ICON_LEFT, TREE_ROW_LEAD, TREE_TWISTIE_LEFT, TreeRow, nav_group, nav_item, part_title, quick_row,
-    row_background, row_fill, section_header, tool_separator, tree_loading_row, tree_name_width, tree_row,
-    tree_row_editing, tree_row_elided_with_trailing, tree_row_trailing_room, tree_row_with_trailing,
+    row_background, row_fill, section_header, tool_separator, tree_loading_row, tree_name_width, tree_row_editing,
+    tree_row_trailing_room,
 };
 pub use tabs::{EditorTab, TabResponse, editor_tab, segmented, steps, tab, tab_bar};
 

@@ -13,6 +13,7 @@ use crate::look::{
 };
 use crate::testing::{click, frame_ctx, key, themed, with_icons};
 use crate::testing::{fills, icon};
+use crate::text::Shorten;
 
 /// Text visible after the painter's clip, paired with its string.
 fn painted_text(output: &egui::FullOutput) -> Vec<(String, Rect)> {
@@ -31,18 +32,7 @@ fn painted_text(output: &egui::FullOutput) -> Vec<(String, Rect)> {
 
 /// A plain file row `depth` deep saying `text`.
 fn file_row<'a>(text: &'a str, depth: usize, detail: Option<&'a str>, hint: Option<&'a str>) -> TreeRow<'a> {
-    TreeRow {
-        depth,
-        twistie: None,
-        icon: icon(),
-        tint: Ink::Text,
-        text,
-        tone: None,
-        detail,
-        hint,
-        selected: false,
-        focused: false,
-    }
+    TreeRow::new(icon(), Ink::Text, text).depth(depth).detail(detail).hint(hint)
 }
 
 #[test]
@@ -55,10 +45,11 @@ fn tree_names_and_directories_never_paint_in_the_trailing_controls() {
             let output = frame_ctx(&ctx, Vec::new(), |ui| {
                 ui.set_width(width);
                 let row = file_row("publication_recovery.rs", depth, Some("中文目录/very/deep/path"), None);
-                row_rect = tree_row_with_trailing(ui, &row, |ui, _| {
-                    action = crate::controls::icon_action(ui, icon(), "stage").rect;
-                })
-                .rect;
+                row_rect = row
+                    .show(ui, |ui, _| {
+                        action = crate::controls::icon_action(ui, icon(), "stage").rect;
+                    })
+                    .rect;
             });
             assert!(action.right() <= row_rect.right());
             for (text, rect) in painted_text(&output) {
@@ -70,6 +61,35 @@ fn tree_names_and_directories_never_paint_in_the_trailing_controls() {
                 assert!(texts.iter().any(|text| text == expected), "{texts:?}");
             }
         }
+    }
+}
+
+/// An elided tree row keeps as much of its name as fits, ending in `…`, and shows its detail
+/// only whole: left out when it does not fit, never abbreviated.
+#[test]
+fn an_elided_tree_row_keeps_its_name_s_start_and_its_detail_whole_or_not_at_all() {
+    for (width, detail_shown) in [(110.0, false), (520.0, true)] {
+        let ctx = egui::Context::default();
+        let output = frame_ctx(&ctx, Vec::new(), |ui| {
+            ui.set_width(width);
+            let row = file_row("publication_recovery.rs", 0, Some("upstream/main"), None);
+            row.shorten(Shorten::Elide).show(ui, |_, _| {});
+        });
+        let texts: Vec<_> = painted_text(&output).into_iter().map(|(text, _)| text).collect();
+        // The name's galley: cut short (elided) when narrow, the glyphs kept and the `…`.
+        let name = output.shapes.iter().find_map(|clipped| match &clipped.shape {
+            Shape::Text(text) if text.galley.job.text == "publication_recovery.rs" => {
+                Some((text.galley.elided, text.galley.rows.first().map_or(0, |row| row.glyphs.len())))
+            }
+            _ => None,
+        });
+        let (elided, glyphs) = name.unwrap_or_default();
+        assert_eq!(elided, !detail_shown, "{width}: {texts:?}");
+        if elided {
+            assert!(glyphs > "pub…".chars().count(), "{width}: {glyphs} glyphs");
+        }
+        assert_eq!(texts.iter().any(|text| text == "upstream/main"), detail_shown, "{width}: {texts:?}");
+        assert!(!texts.iter().any(|text| text.starts_with("ups") && text != "upstream/main"), "{texts:?}");
     }
 }
 
@@ -127,7 +147,7 @@ fn a_shortened_tree_row_says_its_full_name_on_hover() {
         (400.0, Some("a table view"), Some("a table view".to_string())),
     ] {
         let mut harness = egui_kittest::Harness::builder().with_size(egui::vec2(width, 60.0)).build_ui(move |ui| {
-            tree_row(ui, &file_row(NAME, 0, None, hint));
+            file_row(NAME, 0, None, hint).show(ui, |_, _| {});
         });
         harness.ctx.all_styles_mut(|style| style.interaction.tooltip_delay = 0.0);
         harness.get_by_label(NAME).hover();
@@ -151,9 +171,8 @@ fn a_tree_row_s_fill_and_ink_follow_its_list_s_focus_and_tone() {
         for (focused, fill) in [(true, palette.accent_soft), (false, palette.muted)] {
             let ctx = crate::testing::in_theme(theme);
             let output = frame_ctx(&ctx, Vec::new(), |ui| {
-                let row =
-                    TreeRow { selected: true, focused, tone: Some(Tone::Danger), ..file_row("a.rs", 1, None, None) };
-                let response = tree_row(ui, &row);
+                let row = file_row("a.rs", 1, None, None).selected(true).focused(focused).tone(Tone::Danger);
+                let response = row.show(ui, |_, _| {});
                 assert_eq!(response.rect.height(), ROW_HEIGHT);
             });
             assert!(fills(&output.shapes).iter().any(|(_, painted)| *painted == fill), "{dark} {focused}");
@@ -896,7 +915,7 @@ fn a_row_background_marks_the_current_and_hovered_rows() {
 fn focused_rows_tabs_and_tool_buttons_have_one_ring_in_every_theme() {
     for theme in crate::look::Theme::ALL {
         let rings = [
-            ("row", crate::testing::focus_rings(theme, |ui| tree_row(ui, &file_row("a.rs", 0, None, None)))),
+            ("row", crate::testing::focus_rings(theme, |ui| file_row("a.rs", 0, None, None).show(ui, |_, _| {}))),
             ("tab", crate::testing::focus_rings(theme, |ui| tab(ui, "Problems", None, true))),
             ("tool", crate::testing::focus_rings(theme, |ui| crate::controls::icon_action(ui, icon(), "Copy"))),
         ];

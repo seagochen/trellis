@@ -135,25 +135,22 @@ fn side(ui: &mut Ui, state: &mut State) {
 /// Tree rows: a folder, files chosen, muted and in conflict, one loading, one being renamed,
 /// and quick input's rows.
 fn tree(ui: &mut Ui, state: &mut State) {
-    let row = |depth, twistie, icon: Icon, text, tone, detail, selected| TreeRow {
-        depth,
-        twistie,
-        icon: icon.into(),
-        tint: Ink::Muted,
-        text,
-        tone,
-        detail,
-        hint: None,
-        selected,
-        focused: true,
+    let row = |depth, twistie, icon: Icon, text, tone, detail, selected| {
+        TreeRow::new(icon, Ink::Muted, text)
+            .depth(depth)
+            .twistie(twistie)
+            .tone(tone)
+            .detail(detail)
+            .selected(selected)
+            .focused(true)
     };
-    if nav::tree_row(ui, &row(0, Some(state.open_folder), Icon::Folder, "src", None, None, false)).clicked() {
+    if row(0, Some(state.open_folder), Icon::Folder, "src", None, None, false).show(ui, |_, _| {}).clicked() {
         state.open_folder = !state.open_folder;
     }
     if state.open_folder {
-        nav::tree_row(ui, &row(1, None, Icon::FileCode, "main.rs", None, None, true));
-        nav::tree_row(ui, &row(1, None, Icon::FileCode, "lib.rs", Some(Tone::Danger), Some("conflict"), false));
-        nav::tree_row(ui, &row(1, None, Icon::FileText, "target", Some(Tone::Muted), Some("ignored"), false));
+        row(1, None, Icon::FileCode, "main.rs", None, None, true).show(ui, |_, _| {});
+        row(1, None, Icon::FileCode, "lib.rs", Some(Tone::Danger), Some("conflict"), false).show(ui, |_, _| {});
+        row(1, None, Icon::FileText, "target", Some(Tone::Muted), Some("ignored"), false).show(ui, |_, _| {});
         nav::rows::tree_loading_row(ui, 1);
         nav::rows::tree_row_editing(ui, &row(1, None, Icon::NewFile, "", None, None, false), &mut state.editing, false);
     }

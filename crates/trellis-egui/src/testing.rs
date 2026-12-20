@@ -224,21 +224,7 @@ mod tests {
         ("welcome::recent", |ui| welcome::recent(ui, "trellis", "~/p")),
         ("icon_action_lit", |ui| controls::IconAction::new(icon(), "Wrap").selected(true).show(ui)),
         ("tool_button", |ui| controls::IconAction::new(icon(), "Cut").tooltip().show(ui)),
-        ("tree_row", |ui| {
-            let row = nav::TreeRow {
-                depth: 0,
-                twistie: Some(false),
-                icon: icon(),
-                tint: crate::look::Ink::Text,
-                text: "src",
-                tone: None,
-                detail: None,
-                hint: None,
-                selected: false,
-                focused: false,
-            };
-            nav::tree_row(ui, &row)
-        }),
+        ("tree_row", |ui| nav::TreeRow::new(icon(), crate::look::Ink::Text, "src").twistie(false).show(ui, |_, _| {})),
         ("activity_text_item", |ui| nav::activity_text_item(ui, "Ab", "Words", false)),
         ("menu_bar_item", |ui| shell::menu_bar_item(ui, "File")),
         ("command_centre", |ui| shell::command_centre(ui, icon(), "project", 300.0)),
