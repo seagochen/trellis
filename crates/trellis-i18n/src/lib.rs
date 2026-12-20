@@ -316,14 +316,24 @@ impl Catalog {
 
 /// Checks a program runs on its own message files.
 pub mod testing {
-    use fluent_bundle::FluentResource;
+    use fluent_bundle::{FluentError, FluentResource, concurrent::FluentBundle};
 
     use crate::LANGUAGES;
 
-    /// The message ids of a Fluent file, sorted; an error for a syntax error.
+    /// The message ids of a Fluent file, sorted; an error for a syntax error, or naming each
+    /// message or term defined twice (a catalog keeps only the first).
     pub fn message_ids(source: &str) -> Result<Vec<String>, String> {
-        if let Err((_, errors)) = FluentResource::try_new(source.to_string()) {
-            return Err(format!("{errors:?}"));
+        let resource = FluentResource::try_new(source.to_string()).map_err(|(_, errors)| format!("{errors:?}"))?;
+        let mut bundle: FluentBundle<FluentResource> = FluentBundle::new_concurrent(Vec::new());
+        if let Err(errors) = bundle.add_resource(resource) {
+            let twice: Vec<String> = errors
+                .iter()
+                .map(|error| match error {
+                    FluentError::Overriding { kind, id } => format!("{kind} {id} is defined twice"),
+                    other => other.to_string(),
+                })
+                .collect();
+            return Err(twice.join("; "));
         }
         let mut ids: Vec<String> = messages(source).into_iter().map(|(id, _)| id).collect();
         ids.sort();
@@ -354,8 +364,8 @@ pub mod testing {
     }
 
     /// Each message of a Fluent file, by id, with its whole text: the `id = …` line and the
-    /// indented lines that follow it (its variants and attributes such as `.short`). Terms
-    /// (`-term = …`) and comments are left out.
+    /// indented lines that follow it, blank lines between them included (its variants and
+    /// attributes such as `.short`). Terms (`-term = …`) and comments are left out.
     pub fn messages(source: &str) -> Vec<(String, String)> {
         let mut messages: Vec<(String, String)> = Vec::new();
         let mut inside = false;
@@ -367,7 +377,10 @@ pub mod testing {
                 inside = true;
                 continue;
             }
-            let continues = line.starts_with(|first: char| first.is_whitespace() || first == '}');
+            // A message runs to the next entry: a line starting with anything but a space or
+            // the `}` that closes a placeable (a message, a term, a comment).
+            let continues =
+                line.trim().is_empty() || line.starts_with(|first: char| first.is_whitespace() || first == '}');
             inside &= continues;
             if inside
                 && !line.trim().is_empty()
@@ -454,12 +467,16 @@ pub mod testing {
         pub except: &'static [&'static str],
     }
 
-    /// Whether no message of `sources` uses a term of `retired` (outside its exceptions);
-    /// each use found otherwise, one line each.
+    /// Whether no message of `sources` uses a term of `retired` (outside its exceptions), its
+    /// value or any attribute; each use found otherwise, and each term whose language has no
+    /// file in `sources`, one line each.
     pub fn no_retired_terms(sources: &[(&str, &str)], retired: &[Retired]) -> Result<(), String> {
         let mut found = Vec::new();
         for term in retired {
-            let source = sources.iter().find(|(code, _)| *code == term.code).map_or("", |(_, source)| *source);
+            let Some((_, source)) = sources.iter().find(|(code, _)| *code == term.code) else {
+                found.push(format!("{}: no file for the retired term “{}”", term.code, term.term));
+                continue;
+            };
             let lower = term.term.to_lowercase();
             for (id, text) in messages(source) {
                 if !term.except.contains(&id.as_str()) && text.to_lowercase().contains(&lower) {
@@ -468,6 +485,47 @@ pub mod testing {
             }
         }
         if found.is_empty() { Ok(()) } else { Err(found.join("\n")) }
+    }
+
+    #[cfg(test)]
+    mod checks {
+        use super::*;
+
+        /// The same file for every language.
+        fn everywhere(source: &'static str) -> Vec<(&'static str, &'static str)> {
+            LANGUAGES.iter().map(|code| (*code, source)).collect()
+        }
+
+        #[test]
+        fn an_attribute_after_a_blank_line_stays_with_its_message() {
+            let source = "a = A\n\n    .short = BIN\n\n# A comment.\nb = B\n";
+            assert_eq!(message_ids(source), Ok(vec!["a".to_string(), "b".to_string()]));
+            assert_eq!(messages(source), [("a".into(), " A\n    .short = BIN".into()), ("b".into(), " B".into())]);
+            let retired = [Retired { code: "en", term: "bin", instead: "trash", except: &[] }];
+            let found = no_retired_terms(&[("en", source)], &retired).unwrap_err();
+            assert!(found.starts_with("en a:"), "{found}");
+        }
+
+        #[test]
+        fn a_retired_term_of_a_language_without_a_file_is_refused() {
+            let retired = [Retired { code: "EN", term: "bin", instead: "trash", except: &[] }];
+            let found = no_retired_terms(&[("en", "a = Bin\n")], &retired).unwrap_err();
+            assert!(found.starts_with("EN: no file"), "{found}");
+        }
+
+        #[test]
+        fn a_message_defined_twice_is_named_with_its_file() {
+            let twice = message_ids("a = one\nb = B\na = two\n").unwrap_err();
+            assert_eq!(twice, "message a is defined twice");
+            let found = same_messages(&everywhere("a = one\na = two\n")).unwrap_err();
+            assert!(found.starts_with("en: message a is defined twice"), "{found}");
+            let mut sources = everywhere("a = one\n");
+            sources[3].1 = "a = one\na = two\n";
+            let found = same_messages(&sources).unwrap_err();
+            assert_eq!(found, format!("{}: message a is defined twice", LANGUAGES[3]));
+            let term = message_ids("-term = T\n-term = U\na = { -term }\n").unwrap_err();
+            assert!(term.starts_with("term ") && term.ends_with("term is defined twice"), "{term}");
+        }
     }
 }
 
