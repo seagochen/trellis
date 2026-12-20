@@ -1,11 +1,12 @@
 //! Controls: every button variant at rest and disabled, the tool buttons, the fields, number
-//! fields, chips (laid out, and painted where no widget is), toggles, sliders and choice lists.
+//! fields, chips (laid out, and painted where no widget is), toggles, sliders, choice lists
+//! and a caption opening its own menu.
 
 use egui::{Align2, Rect, Sense, Slider, Ui, Vec2};
 use trellis::egui::controls::{self, ButtonVariant, Suggestion};
 use trellis::egui::icons::Icon;
 use trellis::egui::look::{self as tokens, Ink, Tone};
-use trellis::egui::words;
+use trellis::egui::{nav, words};
 
 use super::{caption, group};
 
@@ -20,6 +21,7 @@ pub struct State {
     model: String,
     mode: String,
     size: String,
+    detail: u8,
     suggestion: usize,
     port: u16,
     limit: f64,
@@ -38,6 +40,7 @@ impl Default for State {
             model: String::new(),
             mode: "detect".to_string(),
             size: "Medium".to_string(),
+            detail: 3,
             suggestion: 0,
             port: 8080,
             limit: 12.5,
@@ -250,7 +253,7 @@ fn painted_chips(ui: &mut Ui) {
     });
 }
 
-/// The toggle, sliders and choice menus.
+/// The toggle, sliders, choice menus and a caption opening a slider.
 fn choosing(ui: &mut Ui, state: &mut State) {
     ui.horizontal_wrapped(|ui| {
         controls::toggle(ui, &mut state.on, "Show hidden files");
@@ -264,6 +267,9 @@ fn choosing(ui: &mut Ui, state: &mut State) {
         let choices = choices();
         controls::choice_menu(ui, "gallery-choice", &mut state.model, "Pick a task", &choices);
         controls::text_choice_menu(ui, "gallery-text-choice", &mut state.mode, "Task", &choices);
+        // The same caption opening the program's own menu: here a slider.
+        let detail = controls::text_menu_button(ui, &format!("Detail {}", state.detail), "Detail", true);
+        nav::menu_popup(&detail).show(|ui| controls::slider(ui, Slider::new(&mut state.detail, 1..=9).text("Detail")));
         let sizes = ["Small", "Medium", "Large"].map(|size| (size.to_string(), size));
         controls::combo_box(ui, "gallery-combo", state.size.clone()).choose(ui, &mut state.size, sizes);
     });

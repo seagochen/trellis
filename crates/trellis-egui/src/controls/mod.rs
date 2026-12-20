@@ -9,7 +9,8 @@
 //! - [`number`]: a number typed or dragged, at a control's height;
 //! - [`chip`](mod@chip): small tinted tags, whole, cut or wrapped to a width, or painted where
 //!   no widget is laid out;
-//! - [`choice`]: sliders, toggles, choice lists and suggestion lists.
+//! - [`choice`]: sliders, toggles, choice lists, captions that open a menu, and suggestion
+//!   lists.
 
 pub mod button;
 pub mod chip;
@@ -26,7 +27,8 @@ pub use button::{
 };
 pub use chip::{chip, chip_fitted, chip_wrapped, paint_chip, tag_frame};
 pub use choice::{
-    Suggestion, choice_menu, selection_popup, slider, slider_enabled, suggestions, text_choice_menu, toggle,
+    Suggestion, choice_menu, selection_popup, slider, slider_enabled, suggestions, text_choice_menu, text_menu_button,
+    toggle,
 };
 pub use combo::{ComboBox, combo_box, combo_option};
 pub use field::{

@@ -1,5 +1,6 @@
 //! Controls that pick a value: a slider, a toggle, a button or a caption that opens a list of
-//! choices, and the suggestion list under text being typed.
+//! choices, a caption that opens the program's own menu, and the suggestion list under text
+//! being typed.
 
 use crate::look::{
     BODY_SIZE, CHOICE_ROOM, CONTROL_HEIGHT, ICON_SMALL, Ink, MENU_MAX_HEIGHT, MENU_MAX_WIDTH, MENU_MIN_WIDTH,
@@ -96,17 +97,32 @@ pub fn text_choice_menu(
 ) -> bool {
     ui.push_id(id, |ui| {
         let current = choices.iter().find(|(value, _)| value == selected).map_or(label, |(_, name)| name.as_str());
-        let said = format!("{label}: {current}");
-        let response = ui
-            .add_enabled(
-                !choices.is_empty(),
-                egui::Label::new(RichText::new(current).small()).selectable(false).sense(Sense::click()),
-            )
-            .on_hover_text(&said);
-        response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::ComboBox, ui.is_enabled(), &said));
+        let response = text_menu_button(ui, current, label, !choices.is_empty());
         selection_popup(ui, &response, selected, choices)
     })
     .inner
+}
+
+/// A small caption saying `current`, the trigger of a menu: hovered it explains itself as
+/// "`label`: `current`", and assistive technology hears the same as a combo box. Clicking it
+/// does nothing by itself: the program opens what it chooses under it with
+/// [`crate::nav::menu_popup`] (a slider, a few fields, a list), as [`text_choice_menu`] opens
+/// a list of choices. Takes no clicks unless `enabled`.
+///
+/// ```no_run
+/// # fn draw(ui: &mut egui::Ui, level: &mut u8) {
+/// use trellis_egui::{controls, nav};
+/// let trigger = controls::text_menu_button(ui, &format!("Level {level}"), "Detail", true);
+/// nav::menu_popup(&trigger).show(|ui| controls::slider(ui, egui::Slider::new(level, 1..=9)));
+/// # }
+/// ```
+pub fn text_menu_button(ui: &mut Ui, current: &str, label: &str, enabled: bool) -> Response {
+    let said = format!("{label}: {current}");
+    let response = ui
+        .add_enabled(enabled, egui::Label::new(RichText::new(current).small()).selectable(false).sense(Sense::click()))
+        .on_hover_text(&said);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::ComboBox, response.enabled(), &said));
+    response
 }
 
 /// The list of `choices` opened by `button`: the chosen one checked, as wide as the longest
@@ -308,6 +324,69 @@ mod tests {
             assert!(!choice_menu(ui, "none", &mut selected, "Nothing", &[]));
             assert!(!text_choice_menu(ui, "none2", &mut selected, "Model", &[]));
         });
+    }
+
+    /// The trigger is small text a row's height at most, reading on the page in every theme,
+    /// enabled or not taking clicks.
+    #[test]
+    fn a_text_menu_button_is_small_text_that_reads_in_every_theme() {
+        for theme in crate::look::Theme::ALL {
+            let palette = theme.palette();
+            let ctx = crate::testing::in_theme(theme);
+            let mut rects = [Rect::NOTHING; 2];
+            let output = frame_ctx(&ctx, Vec::new(), |ui| {
+                rects[0] = text_menu_button(ui, "Alpha", "Task", true).rect;
+                rects[1] = text_menu_button(ui, "Beta", "Task", false).rect;
+            });
+            for rect in rects {
+                assert!(rect.height() <= CONTROL_HEIGHT, "{}: {rect:?}", theme.label());
+            }
+            let alpha = crate::testing::shapes(&output.shapes)
+                .into_iter()
+                .find_map(|shape| match shape {
+                    egui::Shape::Text(text) if text.galley.text() == "Alpha" => Some(text),
+                    _ => None,
+                })
+                .expect("the caption");
+            let format = &alpha.galley.job.sections[0].format;
+            assert_eq!(format.font_id.size, crate::look::SMALL_SIZE, "{}", theme.label());
+            let ink = if format.color == egui::Color32::PLACEHOLDER { alpha.fallback_color } else { format.color };
+            let ratio = crate::look::contrast_ratio(ink, palette.page);
+            assert!(ratio >= palette.ink_floor(), "{}: {ratio:.2}", theme.label());
+        }
+    }
+
+    /// Assistive technology hears the trigger as a combo box saying its label and value; a
+    /// click opens what the program put under it with `menu_popup` (here a slider); disabled,
+    /// it says so and opens nothing.
+    #[test]
+    fn a_text_menu_button_is_a_named_combo_box_opening_the_program_s_own_menu() {
+        use egui::accesskit::Role;
+        use egui_kittest::kittest::{NodeT, Queryable};
+        let mut harness = egui_kittest::Harness::builder().build_ui_state(
+            |ui, state: &mut (u8, bool)| {
+                let (level, enabled) = state;
+                let trigger = text_menu_button(ui, &format!("Level {level}"), "Detail", *enabled);
+                crate::nav::menu_popup(&trigger).show(|ui| slider(ui, egui::Slider::new(level, 1..=9)));
+            },
+            (3_u8, true),
+        );
+        harness.run();
+        assert!(harness.query_by_role(Role::Slider).is_none(), "closed at first");
+        let trigger = harness.get_by_role_and_label(Role::ComboBox, "Detail: Level 3");
+        assert!(!trigger.accesskit_node().is_disabled());
+        trigger.click();
+        harness.run();
+        assert!(harness.query_by_role(Role::Slider).is_some(), "the program's slider under it");
+        harness.key_press(egui::Key::Escape);
+        harness.run();
+        harness.state_mut().1 = false;
+        harness.run();
+        let trigger = harness.get_by_role_and_label(Role::ComboBox, "Detail: Level 3");
+        assert!(trigger.accesskit_node().is_disabled());
+        trigger.click();
+        harness.run();
+        assert!(harness.query_by_role(Role::Slider).is_none(), "disabled: nothing opens");
     }
 
     #[test]
