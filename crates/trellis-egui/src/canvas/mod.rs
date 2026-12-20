@@ -10,7 +10,8 @@
 //! - [`Canvas`]: a viewport kept between frames with what the user and the program ask of it
 //!   (a fit, a zoom and centre, a zoom about the middle), shown over the whole area left:
 //!   the wheel zooms about the pointer, the middle or right button drags (or the left with
-//!   Space held, or always when asked), a double click fits;
+//!   Space held, or always when asked), and when the left button pans always (a view
+//!   without a drawing tool) a double click fits;
 //! - [`area`]: a diagram's canvas, for a view that handles its own dragging;
 //! - [`bar`]: the zoom buttons ([`ViewBar::standard`] the icon set's, with the standard
 //!   shortcuts' keys), the bar under a canvas with the program's slots, the navigator;
