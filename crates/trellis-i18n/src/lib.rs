@@ -206,6 +206,22 @@ impl Fitted {
     }
 }
 
+/// A message formatted in one language: its text, and whether it formatted cleanly.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Formatted {
+    /// The message's text, with whatever Fluent wrote in place of what was missing.
+    pub text: String,
+    /// Whether it formatted cleanly: every argument it names given.
+    pub clean: bool,
+}
+
+impl Formatted {
+    /// The text, when it formatted cleanly.
+    fn clean_text(self) -> Option<String> {
+        self.clean.then_some(self.text)
+    }
+}
+
 /// One program's (or crate's) messages in every language it has.
 pub struct Catalog {
     bundles: HashMap<&'static str, FluentBundle<FluentResource>>,
@@ -237,21 +253,20 @@ impl Catalog {
     }
 
     /// Whether language `code` has message `id`.
-    pub fn has(&self, code: &str, id: &str) -> bool {
+    pub fn has_in(&self, code: &str, id: &str) -> bool {
         self.bundles.get(code).is_some_and(|bundle| bundle.has_message(id))
     }
 
     /// Message `id` in language `code` with `args`, and whether it formatted cleanly (every
     /// argument it names given); none when that language lacks it.
-    pub fn format(&self, code: &str, id: &str, args: Option<&FluentArgs<'_>>) -> Option<(String, bool)> {
+    pub fn format_in(&self, code: &str, id: &str, args: Option<&FluentArgs<'_>>) -> Option<Formatted> {
         self.format_part(code, id, None, args)
     }
 
     /// Attribute `attribute` of message `id` (`.short` under `id = …`) in language `code`
     /// with `args`, if it has it and it formats cleanly.
     pub fn attribute_in(&self, code: &str, id: &str, attribute: &str, args: &[(&str, Arg<'_>)]) -> Option<String> {
-        let (text, clean) = self.format_part(code, id, Some(attribute), fluent_args(args).as_ref())?;
-        clean.then_some(text)
+        self.format_part(code, id, Some(attribute), fluent_args(args).as_ref())?.clean_text()
     }
 
     /// Message `id`'s value, or its `attribute` when one is named, in language `code` with
@@ -262,7 +277,7 @@ impl Catalog {
         id: &str,
         attribute: Option<&str>,
         args: Option<&FluentArgs<'_>>,
-    ) -> Option<(String, bool)> {
+    ) -> Option<Formatted> {
         let bundle = self.bundles.get(code)?;
         let message = bundle.get_message(id)?;
         let pattern = match attribute {
@@ -271,14 +286,13 @@ impl Catalog {
         };
         let mut errors = Vec::new();
         let text = bundle.format_pattern(pattern, args, &mut errors).into_owned();
-        Some((text, errors.is_empty()))
+        Some(Formatted { text, clean: errors.is_empty() })
     }
 
     /// Message `id` in language `code` with `args`, if that language has it and it formats
     /// cleanly (every argument it names given).
     pub fn text_in(&self, code: &str, id: &str, args: &[(&str, Arg<'_>)]) -> Option<String> {
-        let (text, clean) = self.format(code, id, fluent_args(args).as_ref())?;
-        clean.then_some(text)
+        self.format_in(code, id, fluent_args(args).as_ref())?.clean_text()
     }
 
     /// Message `id` with `args` in the language in effect, else in English; none when
@@ -572,10 +586,18 @@ mod tests {
     #[test]
     fn a_catalog_keeps_what_it_could_read_and_skips_bad_codes() {
         let catalog = Catalog::parse(&[("en", "a = One { $n }\n!!! junk\nb = Two"), ("not a tag!", "a = x")]);
-        assert!(catalog.has("en", "a") && catalog.has("en", "b") && !catalog.has("not a tag!", "a"));
+        assert!(catalog.has_in("en", "a") && catalog.has_in("en", "b") && !catalog.has_in("not a tag!", "a"));
         set_thread_language(Some("en"));
         assert_eq!(catalog.text_with("a", &[("n", Arg::from(3usize))]), "One 3", "no isolation marks");
-        assert_eq!(catalog.format("en", "a", None).map(|(_, clean)| clean), Some(false), "an argument missing");
+        assert_eq!(
+            catalog.format_in("en", "a", None).map(|formatted| formatted.clean),
+            Some(false),
+            "an argument missing"
+        );
+        let args = fluent_args(&[("n", Arg::from(3usize))]);
+        let formatted = Formatted { text: "One 3".into(), clean: true };
+        assert_eq!(catalog.format_in("en", "a", args.as_ref()), Some(formatted));
+        assert_eq!(catalog.format_in("en", "missing", None), None);
     }
 
     #[test]
