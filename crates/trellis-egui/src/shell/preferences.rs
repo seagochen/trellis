@@ -9,9 +9,11 @@ use crate::look::{DIALOG_CLEARANCE, PREFERENCES_SIZE, SPACE_S};
 
 /// The preferences window, titled `title`, kept under `id`, `body` drawing the settings
 /// (as tall as they are, scrolled past [`PREFERENCES_SIZE`]). Whether it stays open: its close button, or Escape
-/// pressed while no menu is open in it, closes it.
+/// pressed while no menu is open and no dialog is over it, closes it.
 pub fn window(ctx: &egui::Context, id: impl Into<Id>, title: &str, body: impl FnOnce(&mut Ui)) -> bool {
-    let popup_open = egui::Popup::is_any_open(ctx);
+    // Whether keys reach it is read before its body: a menu the body closes on this Escape
+    // was still open.
+    let mut reach = false;
     let mut open = true;
     // Its middle at the window's (as tall as its settings, it is centred by its pivot).
     let at = ctx.content_rect().center() + Vec2::new(0.0, DIALOG_CLEARANCE);
@@ -26,12 +28,13 @@ pub fn window(ctx: &egui::Context, id: impl Into<Id>, title: &str, body: impl Fn
         .pivot(egui::Align2::CENTER_CENTER)
         .default_pos(at)
         .show(ctx, |ui| {
+            reach = crate::input::keys_reach(ctx, ui.layer_id());
             let room = (ctx.content_rect().width() - DIALOG_CLEARANCE).max(0.0);
             if contents(ui, room, title, body) {
                 open = false;
             }
         });
-    if !popup_open && ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+    if reach && ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
         open = false;
     }
     open

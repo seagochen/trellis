@@ -1,15 +1,12 @@
 //! Reading the keys pressed this frame: a shortcut hit, a chord hit, a digit, the arrows'
 //! nudge. No key fires while one is being recorded for a new binding, and keys that do not
-//! fire while typing pause while a text field has the keyboard.
+//! fire while typing pause while a text field has the keyboard
+//! ([`crate::input::text_input_focused`]); a button or view holding focus does not pause them.
 
 use egui::{Key, Ui};
 
 use super::{Chord, Shortcut, effective, recording};
-
-/// True while a text field has keyboard focus (single-key shortcuts pause).
-pub fn typing(ctx: &egui::Context) -> bool {
-    ctx.memory(|memory| memory.focused().is_some())
-}
+use crate::input::text_input_focused;
 
 /// Was `chord` pressed this frame? The presses a held key repeats count too, unless `once`.
 ///
@@ -41,7 +38,7 @@ pub fn hit_once(ui: &Ui, shortcut: &Shortcut) -> bool {
 /// `once`.
 fn hit_as(ui: &Ui, shortcut: &Shortcut, once: bool) -> bool {
     let ctx = ui.ctx();
-    if recording(ctx) || typing(ctx) && !shortcut.while_typing {
+    if recording(ctx) || text_input_focused(ctx) && !shortcut.while_typing {
         return false;
     }
     effective(shortcut).iter().any(|chord| pressed_as(ctx, chord, once))
@@ -58,7 +55,7 @@ pub fn chord_hit(ui: &Ui, chord: &Chord) -> bool {
 /// typing or recording a key.
 pub fn nudge(ui: &Ui) -> Option<egui::Vec2> {
     let ctx = ui.ctx();
-    if recording(ctx) || typing(ctx) {
+    if recording(ctx) || text_input_focused(ctx) {
         return None;
     }
     let mut total = egui::Vec2::ZERO;
@@ -88,7 +85,7 @@ pub fn pick(ui: &Ui, shortcut: &Shortcut, count: usize) -> Option<usize> {
 
 /// The 0-based index of the chord pressed of a shortcut of several (1–9).
 pub fn digit(ui: &Ui, shortcut: &Shortcut) -> Option<usize> {
-    if recording(ui.ctx()) || typing(ui.ctx()) && !shortcut.while_typing {
+    if recording(ui.ctx()) || text_input_focused(ui.ctx()) && !shortcut.while_typing {
         return None;
     }
     shortcut.chords.iter().position(|chord| pressed_as(ui.ctx(), chord, false))

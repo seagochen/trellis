@@ -32,6 +32,7 @@ const PAN: Shortcut = gesture("pan", "Space + drag");
 const OPEN: Shortcut = keys("open", &[plain(Key::Enter)]);
 const DEBUG: Shortcut = keys("debug", &[plain(Key::F5)]);
 const STOP: Shortcut = keys("stop", &[chord(Key::F5, Mods::Shift)]);
+const ZOOM: Shortcut = keys("zoom-in", &[chord(Key::Equals, Mods::Command)]);
 
 const GROUPS: &[Group] = &[
     Group { title: "app", editor: None, page: false, shortcuts: &[&UNDO, &REDO, &SUBMIT] },
@@ -146,6 +147,58 @@ fn single_keys_pause_while_typing_and_every_key_while_one_is_recorded() {
     assert!(harness.state().fired.is_empty(), "recording: nothing fires");
     assert!(harness.state().saved.is_none(), "taken by the table, refused there as undo's");
     use_overrides(&BTreeMap::new());
+}
+
+/// A button reached with Tab, or a view that takes focus when clicked, holds focus but not
+/// the keyboard's text: the shortcuts keep firing. Only a text field pauses them.
+#[test]
+fn shortcuts_fire_while_a_button_or_view_holds_focus_but_not_a_text_field() {
+    let _turn = TURN.lock().expect("no test panics while holding the turn");
+    let zoom = press(Key::Equals, Modifiers::COMMAND, false);
+    let ctx = themed(false);
+    let button = |ui: &mut egui::Ui| {
+        let _ = crate::controls::secondary_button(ui, "plain");
+    };
+    frame_ctx(&ctx, Vec::new(), button);
+    frame_ctx(&ctx, vec![press(Key::Tab, Modifiers::NONE, false)], button);
+    frame_ctx(&ctx, Vec::new(), button);
+    assert!(ctx.memory(|memory| memory.focused().is_some()), "Tab gave the button focus");
+    let mut zoomed = false;
+    frame_ctx(&ctx, vec![zoom.clone()], |ui| {
+        let _ = crate::controls::secondary_button(ui, "plain");
+        zoomed = hit(ui, &ZOOM);
+    });
+    assert!(zoomed, "a button holding focus leaves the shortcuts working");
+    // A view that takes focus when clicked, as a live view does.
+    let ctx = themed(false);
+    let view = |ui: &mut egui::Ui| {
+        let response = ui.allocate_response(egui::vec2(300.0, 200.0), egui::Sense::click());
+        if response.clicked() {
+            response.request_focus();
+        }
+    };
+    frame_ctx(&ctx, Vec::new(), view);
+    for event in crate::testing::click(egui::pos2(100.0, 100.0)) {
+        frame_ctx(&ctx, vec![event], view);
+    }
+    frame_ctx(&ctx, Vec::new(), view);
+    assert!(ctx.memory(|memory| memory.focused().is_some()), "the click gave the view focus");
+    assert!(fired(&ctx, vec![zoom.clone()], |ui| hit(ui, &ZOOM)));
+    assert!(!crate::input::text_input_focused(&ctx));
+    // A text field holding the keyboard pauses them.
+    let ctx = themed(false);
+    let field = |ui: &mut egui::Ui| {
+        let mut text = String::new();
+        ui.text_edit_singleline(&mut text).request_focus();
+    };
+    frame_ctx(&ctx, Vec::new(), field);
+    frame_ctx(&ctx, Vec::new(), field);
+    let mut typed = true;
+    frame_ctx(&ctx, vec![zoom], |ui| {
+        field(ui);
+        typed = hit(ui, &ZOOM);
+    });
+    assert!(!typed, "a field holding the keyboard pauses them");
 }
 
 #[test]

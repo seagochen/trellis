@@ -19,6 +19,7 @@
 use egui::{Align2, FontId, ImageSource, Rect, Sense, Ui, Vec2};
 
 use crate::icons;
+use crate::input;
 use crate::look::{
     BODY_SIZE, ICON_SIZE, Ink, LABEL_SIZE, MENU_MIN_WIDTH, POPUP_MARGIN, Palette, ROW_HEIGHT, SPACE_S, SPACE_XS,
     SPACE_XXS, TABLE_COLUMN_MAX_WIDTH, TABLE_COLUMN_MIN_WIDTH, TABLE_NUMBER_WIDTH, Tone, VEIL_STRIPE,
@@ -313,6 +314,8 @@ pub fn table_ui(
     let rows = model.rows();
     let mut actions = Vec::new();
     let mut sort_clicked = None;
+    let mut holder = None;
+    let was_editing = state.editing();
     let palette = Palette::of(ui);
     egui::ScrollArea::both().id_salt("trellis-table").auto_shrink([false, false]).show_viewport(ui, |ui, viewport| {
         ui.set_min_size(Vec2::new(total_width, ROW_HEIGHT * (rows + 1) as f32));
@@ -333,12 +336,35 @@ pub fn table_ui(
             row_ui(ui, &grid, model, state, shown, &mut actions);
         }
         sort_clicked = header_ui(ui, &grid, model, state);
+        holder = Some(holder_ui(ui, was_editing, state.editing()));
     });
     if let Some(column) = sort_clicked {
         state.sort = next_sort(state.sort, column);
     }
-    keys(ui, model, state);
+    if let Some(holder) = holder {
+        keys(ui, model, state, &holder);
+    }
     actions
+}
+
+/// The table's hold on the keyboard, over its view in `ui`: a click on it while no cell is
+/// being edited (`editing`) gives it focus, as does an edit that just ended (`was_editing`)
+/// while no other widget took the keyboard; holding focus, the arrows stay with it rather
+/// than moving focus on. Reached with Tab too.
+fn holder_ui(ui: &Ui, was_editing: bool, editing: bool) -> egui::Response {
+    let view = ui.clip_rect();
+    let holder = ui.interact(view, ui.id().with("keys"), Sense::focusable_noninteractive());
+    // The click, not the press: the release of a press elsewhere takes focus from it.
+    let clicked = !editing && input::clicked_in(ui, view).is_some();
+    let ended = was_editing && !editing && input::nobody_focused(ui.ctx());
+    if clicked || ended {
+        holder.request_focus();
+    }
+    if holder.has_focus() {
+        let keep = egui::EventFilter { horizontal_arrows: true, vertical_arrows: true, ..Default::default() };
+        ui.memory_mut(|memory| memory.set_focus_lock_filter(holder.id, keep));
+    }
+    holder
 }
 
 /// Where the table is laid out in its view, and how it is drawn.
@@ -474,7 +500,8 @@ fn edit_ui(
         ui.put(rect.shrink(1.0), egui::TextEdit::singleline(text).id(edit_id).font(grid.font.clone()).margin(margin));
     edit.request_focus();
     let taken = suggestions_ui(ui, (rect, id), &offered, state.suggestion);
-    let (enter, escape) = ui.input(|input| (input.key_pressed(egui::Key::Enter), input.key_pressed(egui::Key::Escape)));
+    // Taken, so a dialog around the table neither closes nor answers with them.
+    let (enter, escape) = (input::take_key(ui, egui::Key::Enter), input::take_key(ui, egui::Key::Escape));
     let clicked = taken.is_some();
     let at = match (tab, enter) {
         (true, _) => Some(state.suggestion.unwrap_or(0)),
@@ -649,22 +676,24 @@ fn title_ui(ui: &Ui, grid: &Grid<'_>, model: &dyn TableModel, state: &TableState
     painter.vline(rect.right(), rect.y_range(), palette.line(palette.border));
 }
 
-/// The keys over a selected cell: arrows move, Enter or F2 edits.
-fn keys(ui: &Ui, model: &dyn TableModel, state: &mut TableState) {
-    if state.editing.is_some() || ui.ctx().memory(|memory| memory.focused().is_some()) {
+/// The keys over a selected cell, while the table holds the keyboard (`holder`, as
+/// [`input::holds_keys`] decides): arrows move, Enter or F2 edits; each taken.
+fn keys(ui: &Ui, model: &dyn TableModel, state: &mut TableState, holder: &egui::Response) {
+    if state.editing.is_some() || !input::holds_keys(holder) {
         return;
     }
     let Some((row, column)) = state.selected else { return };
     let shown = state.order.as_ref().and_then(|(_, _, order)| order.iter().position(|r| *r == row)).unwrap_or(row);
-    let (up, down, left, right, edit) = ui.input(|input| {
-        (
-            input.key_pressed(egui::Key::ArrowUp),
-            input.key_pressed(egui::Key::ArrowDown),
-            input.key_pressed(egui::Key::ArrowLeft),
-            input.key_pressed(egui::Key::ArrowRight),
-            input.key_pressed(egui::Key::Enter) || input.key_pressed(egui::Key::F2),
-        )
-    });
+    let [up, down, left, right, enter, f2] = [
+        egui::Key::ArrowUp,
+        egui::Key::ArrowDown,
+        egui::Key::ArrowLeft,
+        egui::Key::ArrowRight,
+        egui::Key::Enter,
+        egui::Key::F2,
+    ]
+    .map(|key| input::take_key(ui, key));
+    let edit = enter || f2;
     if edit {
         state.edit(model, row, column);
         return;

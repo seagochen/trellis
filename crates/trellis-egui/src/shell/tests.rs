@@ -381,6 +381,60 @@ fn panes_are_laid_out_and_a_press_chooses_one() {
     }
 }
 
+/// A press inside a dialog that lies over the panes is the dialog's: it chooses no pane, so
+/// the dialog's action works on the pane that was active.
+#[test]
+fn a_press_on_a_dialog_over_the_panes_chooses_no_pane() {
+    let ctx = themed(false);
+    let pressed: Cell<Option<usize>> = Cell::new(None);
+    let dialog = Cell::new(Rect::NOTHING);
+    let draw = |ui: &mut Ui| {
+        let panes = Panes::new(ui, Split::Two);
+        pressed.set(pressed.get().or(panes.pressed()));
+        crate::dialog::Dialog::new(egui::Id::new("over-panes"), "Dialog").show(ui.ctx(), |d| {
+            d.body(|ui| ui.allocate_space(egui::vec2(400.0, 200.0)));
+        });
+        dialog.set(ui.ctx().memory(|memory| memory.area_rect(egui::Id::new("over-panes"))).unwrap_or(Rect::NOTHING));
+    };
+    frames(&ctx, Vec::new(), draw);
+    frame_ctx(&ctx, Vec::new(), draw);
+    // Inside the dialog, over the right pane (the line between them is the screen's middle).
+    let at = egui::pos2(dialog.get().right() - 20.0, dialog.get().center().y);
+    assert!(at.x > screen().center().x && dialog.get().contains(at), "{:?}", dialog.get());
+    frames(&ctx, click(at), draw);
+    assert_eq!(pressed.get(), None, "the dialog took the press");
+    // On the backdrop beside it, the press is the modal's too.
+    frames(&ctx, click(egui::pos2(screen().right() - 5.0, 5.0)), draw);
+    assert_eq!(pressed.get(), None, "the backdrop took the press");
+}
+
+/// Escape with a dialog over the preferences window closes the dialog, the top one, and
+/// leaves the window open.
+#[test]
+fn escape_closes_a_dialog_over_the_preferences_window_not_the_window() {
+    let ctx = themed(false);
+    let open = Cell::new(true);
+    let asking = Cell::new(true);
+    let draw = |ui: &mut Ui| {
+        if open.get() {
+            open.set(preferences::window(ui.ctx(), "prefs", "Preferences", |ui| {
+                ui.label("settings");
+            }));
+        }
+        if asking.get() {
+            let shown = crate::dialog::Dialog::new(egui::Id::new("reset"), "Reset all?")
+                .show(ui.ctx(), |d| d.body(|ui| ui.label("sure?")));
+            asking.set(!shown.cancelled);
+        }
+    };
+    frames(&ctx, Vec::new(), draw);
+    frame_ctx(&ctx, vec![key(Key::Escape)], draw);
+    assert_eq!((open.get(), asking.get()), (true, false), "the dialog closed, the window stayed");
+    frame_ctx(&ctx, Vec::new(), draw);
+    frame_ctx(&ctx, vec![key(Key::Escape)], draw);
+    assert!(!open.get(), "with the dialog gone, Escape closes the window");
+}
+
 /// The welcome page's column, its links (inert when disabled) and its recent list (five, then
 /// a menu of every entry; a note when there are none).
 #[test]

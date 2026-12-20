@@ -8,6 +8,7 @@ use super::*;
 use crate::look::{ROW_HEIGHT, TABLE_NUMBER_WIDTH};
 use crate::testing::{click, fills, frame_ctx, key, screen, texts, themed};
 
+mod keyboard;
 mod sequences;
 
 #[test]
@@ -161,6 +162,12 @@ fn table_frame(
     (actions, output)
 }
 
+/// `pressed` with the pointer resting on the table (it fills the screen): its keys while no
+/// widget holds the keyboard.
+fn over_table(pressed: Key) -> Vec<Event> {
+    vec![Event::PointerMoved(screen().center()), key(pressed)]
+}
+
 #[test]
 fn a_cell_clicked_is_selected_and_enter_edits_it_until_enter_keeps_it() {
     for theme in crate::look::Theme::ALL {
@@ -192,14 +199,15 @@ fn escape_drops_an_edit_and_a_table_that_cannot_be_edited_is_not() {
     let mut model = Cells::of(&[&["alpha"]]);
     let mut state = TableState::default();
     state.selected = Some((0, 0));
-    table_frame(&ctx, &model, &mut state, vec![key(Key::F2)]);
+    table_frame(&ctx, &model, &mut state, Vec::new());
+    table_frame(&ctx, &model, &mut state, over_table(Key::F2));
     table_frame(&ctx, &model, &mut state, Vec::new());
     table_frame(&ctx, &model, &mut state, vec![Event::Text("beta".into())]);
     assert_eq!(state.pending_edit(&model), Some((0, 0, "beta")));
     let (actions, _) = table_frame(&ctx, &model, &mut state, vec![key(Key::Escape)]);
     assert!(actions.is_empty() && !state.editing());
     model.editable = false;
-    table_frame(&ctx, &model, &mut state, vec![key(Key::Enter)]);
+    table_frame(&ctx, &model, &mut state, over_table(Key::Enter));
     assert!(!state.editing(), "disabled: no edit begins");
 }
 
@@ -371,7 +379,7 @@ fn a_selection_past_a_shrunk_model_is_held_within_it() {
         state.sort = Some((2, true));
         // A new answer of three rows and two columns.
         model.shrink(3, 2);
-        table_frame(&ctx, &model, &mut state, vec![key(pressed)]);
+        table_frame(&ctx, &model, &mut state, over_table(pressed));
         let selected = state.selected.unwrap_or((usize::MAX, usize::MAX));
         assert!(selected.0 < 3 && selected.1 < 2, "{pressed:?}: {selected:?}");
         assert_eq!(state.sort, None, "sorted by a column gone");
@@ -389,7 +397,7 @@ fn a_selection_past_a_shrunk_model_is_held_within_it() {
     let mut state = TableState::default();
     state.selected = Some((4, 1));
     model.shrink(0, 2);
-    table_frame(&ctx, &model, &mut state, vec![key(Key::Enter)]);
+    table_frame(&ctx, &model, &mut state, over_table(Key::Enter));
     assert_eq!((state.selected, state.editing()), (None, false));
 }
 
@@ -399,7 +407,8 @@ fn an_edit_going_on_is_given_up_when_the_model_changes() {
     let mut model = Cells::sized(10, 2);
     let mut state = TableState::default();
     state.selected = Some((8, 1));
-    table_frame(&ctx, &model, &mut state, vec![key(Key::F2)]);
+    table_frame(&ctx, &model, &mut state, Vec::new());
+    table_frame(&ctx, &model, &mut state, over_table(Key::F2));
     table_frame(&ctx, &model, &mut state, Vec::new());
     table_frame(&ctx, &model, &mut state, vec![Event::Text("draft".into())]);
     assert_eq!(state.pending_edit(&model), Some((8, 1, "draft")));

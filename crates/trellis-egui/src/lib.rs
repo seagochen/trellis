@@ -22,6 +22,9 @@
 //!   newest frame handed from any thread, or a GPU target rendered with the program's wgpu
 //!   device (feature `wgpu`); looked at as a canvas or a 3D scene, with its status in words;
 //! - [`texture`]: RGBA bytes checked into an image, and one texture replaced whole or in part;
+//! - [`input`]: who this frame's keys and presses belong to: a text field holding the
+//!   keyboard, the top layer under a press, no modal or popup above, Escape and Enter taken by
+//!   the innermost holder;
 //! - [`shortcuts`]: chords, how they read and match, the user's bindings and their conflicts,
 //!   the table that changes them and the sheet that lists them;
 //! - [`history`]: bounded undo and redo;
@@ -66,6 +69,7 @@ pub mod fonts;
 pub mod history;
 pub mod host_key;
 pub mod icons;
+pub mod input;
 pub mod layout;
 pub mod live;
 pub mod look;

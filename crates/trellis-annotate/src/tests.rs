@@ -1,6 +1,8 @@
 //! The tools on a real canvas in a harness: clicks, drags and keys read from egui, and what is
 //! drawn in every theme, its sizes the look's.
 
+mod read_events;
+
 use egui::epaint::ColorMode;
 use egui::{Color32, Event, Key as EguiKey, Modifiers, PointerButton, Pos2, Rect, Shape, Vec2, pos2, vec2};
 use egui_kittest::Harness;

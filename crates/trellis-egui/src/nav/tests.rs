@@ -186,6 +186,32 @@ fn a_row_being_renamed_answers_enter_and_esc() {
     assert_eq!(run(vec![key(Key::Enter)], false), RowEdit::Done);
 }
 
+/// Renaming in place inside a dialog: Escape cancels the rename and is gone, so the dialog
+/// stays open; the next Escape is the dialog's.
+#[test]
+fn escape_in_a_rename_inside_a_dialog_cancels_only_the_rename() {
+    let ctx = themed(false);
+    let mut text = String::from("notes.txt");
+    let mut run = |events: Vec<Event>, renaming: bool| {
+        let (mut edit, mut cancelled) = (RowEdit::Editing, false);
+        frame_ctx(&ctx, events, |ui| {
+            let shown = crate::dialog::Dialog::new(egui::Id::new("rename"), "Files").show(ui.ctx(), |dialog| {
+                dialog.body(|ui| {
+                    if renaming {
+                        edit = tree_row_editing(ui, &file_row("notes.txt", 0, None, None), &mut text, false);
+                    }
+                })
+            });
+            cancelled = shown.cancelled;
+        });
+        (edit, cancelled)
+    };
+    run(Vec::new(), true);
+    run(Vec::new(), true);
+    assert_eq!(run(vec![key(Key::Escape)], true), (RowEdit::Cancelled, false));
+    assert_eq!(run(vec![key(Key::Escape)], false), (RowEdit::Editing, true));
+}
+
 /// The name being typed keeps the tag margin inside the field's accent border, in both themes.
 #[test]
 fn a_row_being_renamed_keeps_its_text_off_the_field_s_border() {

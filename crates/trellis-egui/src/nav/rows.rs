@@ -313,7 +313,8 @@ pub fn tree_row_editing(ui: &mut Ui, row: &TreeRow<'_>, text: &mut String, focus
         response.request_focus();
         select_stem(ui, response.id, text);
     }
-    if ui.input(|input| input.key_pressed(egui::Key::Escape)) {
+    // Taken, so a dialog around the tree does not close with it.
+    if crate::input::take_key(ui, egui::Key::Escape) {
         return RowEdit::Cancelled;
     }
     if response.lost_focus() && !focus {
