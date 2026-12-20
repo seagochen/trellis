@@ -1,7 +1,7 @@
 //! A server's host key, before it is trusted or replaced: what the dialog says and shows,
 //! the same in every program built on Trellis.
 //! The program draws the dialog around it, its buttons and what they do: [`title`],
-//! [`body_ui`] and [`go_label`] are its parts. Its words are Trellis's own, in eight
+//! [`body`] and [`go_label`] are its parts. Its words are Trellis's own, in eight
 //! languages ([`crate::words`]).
 
 use egui::{Response, RichText, Ui};
@@ -66,7 +66,7 @@ pub fn go_label(facts: &HostKeyFacts) -> String {
 /// The dialog's body: what the host's key means (a warning when it changed), the
 /// fingerprints to compare, what trusting writes where, and the last error. The response is
 /// the whole body's.
-pub fn body_ui(ui: &mut Ui, facts: &HostKeyFacts) -> Response {
+pub fn body(ui: &mut Ui, facts: &HostKeyFacts) -> Response {
     ui.scope(|ui| {
         let colours = Palette::of(ui);
         let (key_type, fingerprint) = &facts.presented;
@@ -181,7 +181,7 @@ mod tests {
         let ctx = egui::Context::default();
         for changed in [false, true] {
             let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
-                body_ui(ui, &facts(changed));
+                body(ui, &facts(changed));
             });
             output.textures_delta.clear();
             let shown = texts(&output.shapes);

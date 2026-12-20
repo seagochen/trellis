@@ -98,7 +98,7 @@ fn text_width(fonts: &mut egui::epaint::FontsView<'_>, text: &str, font: &FontId
 /// The shortcut sheet, while open: `hint` (the program's: where keys are changed) over the
 /// shortcuts of `groups` in the order given, a row each, the keys as caps; closed with its
 /// button, Enter or Esc. `words` say the program's message ids.
-pub fn sheet_ui(ctx: &egui::Context, groups: &[&Group], hint: &str, words: Words) {
+pub fn sheet(ctx: &egui::Context, groups: &[&Group], hint: &str, words: Words) {
     if !sheet_open() {
         return;
     }

@@ -21,10 +21,7 @@ const UI_SUFFIX_ALLOWED: &str = "show_ui";
 const NO_WITH: &str = "crates/trellis-egui/src";
 
 /// Public functions whose name breaks a rule here, each with why.
-const ALLOWED: &[(&str, &str)] = &[
-    ("shortcuts/sheet.rs::sheet_ui", "its rename to `sheet` (R5) is in no batch yet"),
-    ("host_key.rs::body_ui", "its rename to `body` (R5) is in no batch yet"),
-];
+const ALLOWED: &[(&str, &str)] = &[];
 
 /// Whether `function` is free: its `pub` starts its line, outside any `impl`.
 fn is_free(function: &PublicFn, source: &str) -> bool {

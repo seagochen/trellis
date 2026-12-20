@@ -76,7 +76,7 @@ pub fn show(ui: &mut Ui, state: &mut State) {
         }
     });
     let groups: Vec<&Group> = GROUPS.iter().collect();
-    shortcuts::sheet_ui(ui.ctx(), &groups, "Keys are changed in the bindings table.", shortcut_words);
+    shortcuts::sheet(ui.ctx(), &groups, "Keys are changed in the bindings table.", shortcut_words);
 }
 
 #[cfg(test)]

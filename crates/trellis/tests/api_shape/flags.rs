@@ -30,7 +30,7 @@ const REQUIRED_TEXTS_ALLOWED: &[(&str, &str)] = &[
     ("controls/field.rs::search_field", "the hint is the empty field's placeholder, always given"),
     ("shell/welcome.rs::heading", "the line under the welcome page's title is always drawn"),
     ("conventions/mod.rs::number", "the hint is what a breach of the rule says: every rule says one"),
-    ("shortcuts/sheet.rs::sheet_ui", "the hint (where keys are changed) heads the sheet, always shown"),
+    ("shortcuts/sheet.rs::sheet", "the hint (where keys are changed) heads the sheet, always shown"),
 ];
 
 /// Whether `kind` (a parameter's type, space-joined tokens) is a closure.

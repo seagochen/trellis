@@ -414,7 +414,7 @@ fn the_sheet_lists_the_groups_given_and_closes_with_escape() {
     for theme in crate::look::Theme::ALL {
         set_sheet_open(true);
         let mut harness = egui_kittest::Harness::builder().build_ui(|ui| {
-            sheet_ui(ui.ctx(), &[&GROUPS[1], &GROUPS[0]], "Change keys in the preferences.", said);
+            sheet(ui.ctx(), &[&GROUPS[1], &GROUPS[0]], "Change keys in the preferences.", said);
         });
         theme.install(&harness.ctx);
         harness.run();
