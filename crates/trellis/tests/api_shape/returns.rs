@@ -10,18 +10,15 @@ use crate::common::{self, PublicFn};
 /// Functions drawn into a `Ui` given first that still return `()` or `bool`, each with why.
 const LEAVES_ALLOWED: &[(&str, &str)] = &[
     ("controls/button.rs::wrap_before", "moves the cursor to the next line; it draws nothing"),
-    ("controls/button.rs::dismiss_button", "the bool is the dismiss click; B3 makes it a Response"),
     ("controls/choice.rs::choice_menu", "the bool is the change; B8 merges the selectors into one Response"),
     ("controls/choice.rs::text_choice_menu", "the bool is the change; B8 merges the selectors into one Response"),
     ("feedback/mod.rs::toast", "the bool is this frame's dismissal; B9 turns the toasts into a builder"),
     ("feedback/mod.rs::toast_detailed", "the bool is this frame's dismissal; B9 merges it into the toast builder"),
-    ("feedback/mod.rs::banner", "the bool is this frame's dismissal; B3 reorders its parameters"),
-    ("shell/preferences.rs::inline", "the bool is the close click; B3 makes it the close button's Response"),
+    ("feedback/mod.rs::banner", "the bool is this frame's dismissal of a notice, as a toast's is"),
     ("canvas/bar.rs::view_bar", "a bar of the program's slots and the zoom buttons; not in the B4 list"),
     ("canvas/bar.rs::view_bar_panel", "a panel of its own under the canvas; not in the B4 list"),
     ("canvas/bar.rs::navigator", "draws nothing before the canvas is first shown; not in the B4 list"),
     ("layout/grid.rs::card_grid", "a scroll area of the program's cards; not in the B4 list"),
-    ("layout/surface.rs::collapsible_card", "a container whose content returns nothing; not in the B4 list"),
     ("nav/tabs.rs::steps", "B8 settles the tab and step selectors"),
     ("shell/panes.rs::show", "lays out the program's panes, each its own Ui; not in the B4 list"),
     ("shell/workbench.rs::show", "lays out the program's parts, each its own Ui; not in the B4 list"),
@@ -41,8 +38,7 @@ const CONTAINERS_ALLOWED: &[(&str, &str)] = &[
     ("dialog/mod.rs::body_at_least", "a dialog's body; not in the B4 list"),
     ("dialog/mod.rs::footer", "a dialog's footer, free and on the builder; not in the B4 list"),
     ("feedback/mod.rs::bottom_message", "a layer over the window from a Context, not a Ui; not in the B4 list"),
-    ("nav/menu.rs::submenu_item", "None when the submenu is shut; B3 settles its enabled parameter"),
-    ("shell/menu_bar.rs::menu", "a (Response, Option<R>) tuple; B3 makes it InnerResponse<Option<R>>"),
+    ("nav/menu.rs::submenu_item", "None when the submenu is shut, so there are no contents to answer for"),
 ];
 
 /// Whether `function` is drawn into a `Ui` given first.
