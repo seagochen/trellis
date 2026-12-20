@@ -395,7 +395,10 @@ fn a_sorted_table_follows_a_rolling_window() {
     harness.get_by_label("Show as table").click();
     harness.run_steps(3);
     let table = id(&harness).with("table");
-    harness.ctx.data_mut(|data| data.get_temp_mut_or_default::<TableKept>(table).0.sort = Some((1, true)));
+    harness.ctx.data_mut(|data| {
+        data.get_temp_mut_or_default::<TableKept>(table).0.sort =
+            Some(trellis_egui::data::Sort { column: 1, ascending: true })
+    });
     harness.run_steps(3);
     let before = kept_scene(&harness.ctx, id(&harness)).expect("the chart was drawn, so its scene is kept");
     for t in 20..30 {

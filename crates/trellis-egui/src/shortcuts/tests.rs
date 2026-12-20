@@ -243,7 +243,7 @@ fn table_harness(
 ) -> egui_kittest::Harness<'static, (Rebinding, Option<BTreeMap<String, Chord>>)> {
     let mut harness = egui_kittest::Harness::builder().build_ui_state(
         |ui, (rebinding, saved): &mut (Rebinding, Option<BTreeMap<String, Chord>>)| {
-            if let Some(changed) = table_ui(ui, GROUPS, said, rebinding) {
+            if let Some(changed) = bindings_table(ui, GROUPS, said, rebinding) {
                 *saved = Some(changed);
             }
         },
@@ -321,7 +321,7 @@ fn preferences_harness() -> egui_kittest::Harness<'static, Preferences> {
         |ui, prefs: &mut Preferences| {
             prefs.fired.extend(queries(ui));
             if prefs.open
-                && let Some(changed) = table_ui(ui, GROUPS, said, &mut prefs.rebinding)
+                && let Some(changed) = bindings_table(ui, GROUPS, said, &mut prefs.rebinding)
             {
                 prefs.saved = Some(changed);
             }

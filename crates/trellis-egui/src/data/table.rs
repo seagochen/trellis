@@ -141,9 +141,8 @@ pub struct TableState {
     /// as in a spreadsheet: a few, as the click that began it may still move the cursor in
     /// the field just placed.
     fresh_edit: u8,
-    /// The column sorted by and whether ascending: dropped at a frame whose model has no such
-    /// column.
-    pub sort: Option<(usize, bool)>,
+    /// The column sorted by and which way: dropped at a frame whose model has no such column.
+    pub sort: Option<Sort>,
     /// The order rows are shown in, and the model version and sort it is for.
     order: Option<Order>,
     /// Each column's width, for a model version.
@@ -152,7 +151,7 @@ pub struct TableState {
 
 /// The rows of a table in the order shown: for which model version and sort, and the
 /// model's row of each one shown.
-type Order = (u64, Option<(usize, bool)>, Vec<usize>);
+type Order = (u64, Option<Sort>, Vec<usize>);
 
 /// For how many frames a new edit keeps its text selected.
 const SELECTED_FOR: u8 = 3;
@@ -211,7 +210,7 @@ impl TableState {
             self.cancel_edit();
             self.version = Some(version);
         }
-        self.sort = self.sort.filter(|(column, _)| *column < model.columns());
+        self.sort = self.sort.filter(|sort| sort.column < model.columns());
         let last = model.rows().checked_sub(1).zip(model.columns().checked_sub(1));
         self.selected = self
             .selected
@@ -224,7 +223,7 @@ impl TableState {
         let version = model.version();
         if self.order.as_ref().is_none_or(|(of, sort, _)| *of != version || *sort != self.sort) {
             let mut order: Vec<usize> = (0..model.rows()).collect();
-            if let Some((column, ascending)) = self.sort {
+            if let Some(Sort { column, ascending }) = self.sort {
                 order.sort_by(|a, b| {
                     let ordered = sort_key(model.cell(*a, column)).cmp(&sort_key(model.cell(*b, column)));
                     if ascending { ordered } else { ordered.reverse() }
@@ -258,12 +257,30 @@ fn column_width(model: &dyn TableModel, column: usize, char_width: f32) -> f32 {
     (longest as f32 * char_width + 2.0 * PADDING + ICON_SIZE).clamp(TABLE_COLUMN_MIN_WIDTH, TABLE_COLUMN_MAX_WIDTH)
 }
 
+/// The column a table is sorted by, and which way.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Sort {
+    /// The model's column.
+    pub column: usize,
+    /// Smallest first; otherwise largest first.
+    pub ascending: bool,
+}
+
+/// Where a cell sorts ([`sort_key`]): numbers first, by value, then text, by its chars.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum SortKey<'a> {
+    /// A cell that reads as a number.
+    Number(Number),
+    /// Any other cell, as it is written.
+    Text(&'a str),
+}
+
 /// How a cell sorts: numbers first, by value, then text, by its chars: a total order,
 /// whatever the column mixes (a partial order made sorting loop on mixed columns).
-pub fn sort_key(cell: &str) -> (bool, Number, &str) {
+pub fn sort_key(cell: &str) -> SortKey<'_> {
     match cell.trim().parse::<f64>() {
-        Ok(value) => (false, Number(value), ""),
-        Err(_) => (true, Number(0.0), cell),
+        Ok(value) => SortKey::Number(Number(value)),
+        Err(_) => SortKey::Text(cell),
     }
 }
 
@@ -404,11 +421,11 @@ struct Grid<'a> {
 }
 
 /// The sort after a click on `column`'s title: up, then down, then none.
-pub fn next_sort(sort: Option<(usize, bool)>, column: usize) -> Option<(usize, bool)> {
+pub fn next_sort(sort: Option<Sort>, column: usize) -> Option<Sort> {
     match sort {
-        Some((sorted, true)) if sorted == column => Some((column, false)),
-        Some((sorted, false)) if sorted == column => None,
-        _ => Some((column, true)),
+        Some(Sort { column: sorted, ascending: true }) if sorted == column => Some(Sort { column, ascending: false }),
+        Some(Sort { column: sorted, ascending: false }) if sorted == column => None,
+        _ => Some(Sort { column, ascending: true }),
     }
 }
 
@@ -654,10 +671,10 @@ fn cell_ui(
 const NULL: &str = "NULL";
 
 /// The arrow after the title of the column sorted by.
-fn sort_arrow(sort: Option<(usize, bool)>, column: usize) -> &'static str {
+fn sort_arrow(sort: Option<Sort>, column: usize) -> &'static str {
     match sort {
-        Some((sorted, true)) if sorted == column => " ↑",
-        Some((sorted, false)) if sorted == column => " ↓",
+        Some(Sort { column: sorted, ascending: true }) if sorted == column => " ↑",
+        Some(Sort { column: sorted, ascending: false }) if sorted == column => " ↓",
         _ => "",
     }
 }

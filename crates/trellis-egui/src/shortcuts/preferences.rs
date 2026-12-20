@@ -18,7 +18,7 @@ use crate::look::{
 
 /// Changing keys: the shortcut waiting for its new key, and why the last one was refused.
 ///
-/// A key is recorded only while [`table_ui`] draws the table: from the frame its key button
+/// A key is recorded only while [`bindings_table`] draws the table: from the frame its key button
 /// is clicked until a key is taken, Esc stops it, or a frame passes without the table (the
 /// program closed its preferences). The program may keep its `Rebinding` across closing and
 /// opening them; nothing needs calling when they close.
@@ -42,7 +42,7 @@ impl Rebinding {
     }
 }
 
-/// Where `ctx` keeps the root viewport's frame in which [`table_ui`] last drew the table
+/// Where `ctx` keeps the root viewport's frame in which [`bindings_table`] last drew the table
 /// recording a key.
 fn recorded_in() -> egui::Id {
     egui::Id::new("trellis-shortcuts-recording")
@@ -88,7 +88,7 @@ pub fn pressed_key(events: &[egui::Event]) -> Option<(Key, Modifiers)> {
 /// there; a reset per row and for all. `words` say the program's message ids. The bindings
 /// to save when they changed ([`Rebinding::saved`] takes the answer); they are not used
 /// before the program calls [`super::use_overrides`].
-pub fn table_ui(
+pub fn bindings_table(
     ui: &mut Ui,
     groups: &[Group],
     words: Words,

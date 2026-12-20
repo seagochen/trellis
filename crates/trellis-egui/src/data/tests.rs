@@ -3,7 +3,7 @@
 
 use egui::{Event, Key, Modifiers, Pos2, Rect, Sense};
 
-use super::table::{next_sort, one_line, refresh_for_tests, sort_key};
+use super::table::{Sort, next_sort, one_line, refresh_for_tests, sort_key};
 use super::*;
 use crate::look::{ROW_HEIGHT, TABLE_NUMBER_WIDTH};
 use crate::testing::{click, fills, frame_ctx, key, screen, texts, themed};
@@ -94,7 +94,7 @@ fn sorting_orders_what_is_shown_numbers_as_numbers() {
     let model = Cells::of(&[&["b", "10"], &["a", "9"], &["c", "x"]]);
     let ctx = egui::Context::default();
     let mut state = TableState::default();
-    state.sort = Some((1, true));
+    state.sort = Some(Sort { column: 1, ascending: true });
     frame_ctx(&ctx, Vec::new(), |ui| refresh_for_tests(&mut state, &model, ui));
     let shown: Vec<usize> = (0..3).map(|at| state.model_row(at)).collect();
     assert_eq!(shown, [1, 0, 2], "9 before 10, text after numbers");
@@ -124,10 +124,11 @@ fn sorting_is_a_total_order() {
 
 #[test]
 fn a_title_clicked_sorts_up_then_down_then_not() {
-    assert_eq!(next_sort(None, 1), Some((1, true)));
-    assert_eq!(next_sort(Some((1, true)), 1), Some((1, false)));
-    assert_eq!(next_sort(Some((1, false)), 1), None);
-    assert_eq!(next_sort(Some((0, false)), 1), Some((1, true)), "another column starts up");
+    let sort = |column, ascending| Some(Sort { column, ascending });
+    assert_eq!(next_sort(None, 1), sort(1, true));
+    assert_eq!(next_sort(sort(1, true), 1), sort(1, false));
+    assert_eq!(next_sort(sort(1, false), 1), None);
+    assert_eq!(next_sort(sort(0, false), 1), sort(1, true), "another column starts up");
 }
 
 #[test]
@@ -332,13 +333,13 @@ fn quick_pick_chooses_with_the_arrows_and_enter_and_closes_with_escape() {
     for theme in crate::look::Theme::ALL {
         let ctx = crate::testing::in_theme(theme);
         let rows = [Some("one"), None, Some("two"), Some("three")];
-        let mut pick = QuickPick::with("");
+        let mut pick = QuickPick::with_text("");
         assert_eq!(quick_frame(&ctx, &mut pick, &rows, Vec::new()), QuickAnswer::Open);
         quick_frame(&ctx, &mut pick, &rows, vec![key(Key::ArrowDown)]);
         assert_eq!(pick.selected, 1, "the note is passed over");
         assert_eq!(quick_frame(&ctx, &mut pick, &rows, vec![key(Key::Enter)]), QuickAnswer::Chosen(1));
         assert_eq!(quick_frame(&ctx, &mut pick, &rows, vec![key(Key::Escape)]), QuickAnswer::Closed);
-        let mut empty = QuickPick::with("zzz");
+        let mut empty = QuickPick::with_text("zzz");
         assert_eq!(quick_frame(&ctx, &mut empty, &[], vec![key(Key::Enter)]), QuickAnswer::Open, "nothing to take");
     }
 }
@@ -347,7 +348,7 @@ fn quick_pick_chooses_with_the_arrows_and_enter_and_closes_with_escape() {
 fn quick_pick_takes_a_row_clicked_and_closes_on_a_click_elsewhere() {
     let ctx = themed(false);
     let rows = [Some("one"), Some("two")];
-    let mut pick = QuickPick::with("");
+    let mut pick = QuickPick::with_text("");
     quick_frame(&ctx, &mut pick, &rows, Vec::new());
     let area = ctx.memory(|memory| memory.area_rect(egui::Id::new("quick"))).expect("the box");
     // The second row: under the field, the list's rows a row high.
@@ -374,7 +375,7 @@ fn quick_pick_box_grows_back_with_its_rows_and_after_reopening() {
     let ctx = themed(false);
     let seven = ["one", "two", "three", "four", "five", "six", "seven"].map(Some);
     let height = |ctx: &egui::Context| ctx.memory(|memory| memory.area_rect(egui::Id::new("quick"))).expect("the box");
-    let mut pick = QuickPick::with("");
+    let mut pick = QuickPick::with_text("");
     quick_frame(&ctx, &mut pick, &seven, Vec::new());
     let opened = height(&ctx);
     quick_frame(&ctx, &mut pick, &seven[..1], Vec::new());
@@ -383,7 +384,7 @@ fn quick_pick_box_grows_back_with_its_rows_and_after_reopening() {
     assert_eq!(height(&ctx), opened, "the rows back: as tall as when opened");
     quick_frame(&ctx, &mut pick, &seven[..1], Vec::new());
     frame_ctx(&ctx, Vec::new(), |_| {});
-    let mut pick = QuickPick::with("");
+    let mut pick = QuickPick::with_text("");
     quick_frame(&ctx, &mut pick, &seven, Vec::new());
     assert_eq!(height(&ctx), opened, "opened again after closing small: as tall as at first");
     let last =
@@ -419,7 +420,7 @@ fn a_selection_past_a_shrunk_model_is_held_within_it() {
         let mut state = TableState::default();
         table_frame(&ctx, &model, &mut state, Vec::new());
         state.selected = Some((9, 2));
-        state.sort = Some((2, true));
+        state.sort = Some(Sort { column: 2, ascending: true });
         // A new answer of three rows and two columns.
         model.shrink(3, 2);
         table_frame(&ctx, &model, &mut state, over_table(pressed));

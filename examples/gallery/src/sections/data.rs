@@ -111,7 +111,7 @@ impl Default for State {
 impl State {
     /// As a PNG shows it: quick pick open with something typed.
     pub fn for_shot() -> Self {
-        Self { quick: Some(QuickPick::with("re")), ..Self::default() }
+        Self { quick: Some(QuickPick::with_text("re")), ..Self::default() }
     }
 }
 
@@ -173,7 +173,7 @@ fn quick(ui: &mut Ui, state: &mut State) {
     caption(ui, "fuzzy_score orders the rows; ↑ ↓ choose, Enter or a click picks, Esc or a click elsewhere closes.");
     ui.horizontal(|ui| {
         if controls::secondary_button(ui, "Open quick pick").clicked() {
-            state.quick = Some(QuickPick::with(""));
+            state.quick = Some(QuickPick::with_text(""));
         }
         if !state.picked.is_empty() {
             ui.label(RichText::new(format!("Picked: {}", state.picked)).color(Palette::of(ui).text_muted));

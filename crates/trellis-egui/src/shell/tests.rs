@@ -211,7 +211,7 @@ impl CommandCentre {
         let response = command_centre(ui, icon(), "project", 300.0);
         self.at.set(response.rect);
         if response.clicked() {
-            *self.pick.borrow_mut() = Some(QuickPick::with(""));
+            *self.pick.borrow_mut() = Some(QuickPick::with_text(""));
         }
         let mut open = self.pick.borrow_mut();
         let Some(pick) = open.as_mut() else { return };

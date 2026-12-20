@@ -17,4 +17,4 @@ mod tests;
 
 pub use quick::{QuickAnswer, QuickPick, QuickPopup, fuzzy_score, moved, pick_rows};
 pub use rows::{list_row, text_row_height, virtual_rows};
-pub use table::{RowMark, TableAction, TableModel, TableState, suggestions, table};
+pub use table::{RowMark, Sort, TableAction, TableModel, TableState, suggestions, table};

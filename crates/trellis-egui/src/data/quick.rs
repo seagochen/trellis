@@ -121,7 +121,7 @@ pub struct QuickPick {
 
 impl QuickPick {
     /// A box open with `text` typed, its field taking the keyboard.
-    pub fn with(text: &str) -> Self {
+    pub fn with_text(text: &str) -> Self {
         Self { text: text.to_string(), selected: 0, focus: true }
     }
 
