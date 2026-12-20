@@ -24,18 +24,18 @@ pub fn card_frame(ui: &Ui) -> Frame {
         .inner_margin(CARD_MARGIN)
 }
 
-/// A rounded box in a `fill` and `border` the program picks (a palette slot, a tone, a colour
+/// A rounded box in a `fill` and `edge` the program picks (a palette slot, a tone, a colour
 /// of its scheme), in `ui`'s theme: a question an agent waits on, a highlighted note. Its
 /// border is the look's line, wider under high contrast like every other border.
 #[expect(
     clippy::disallowed_methods,
     reason = "a Trellis surface: egui's Frame made here in the look's colours and margins"
 )]
-pub fn outlined_frame(ui: &Ui, fill: Fill, border: Edge) -> Frame {
+pub fn outlined_frame(ui: &Ui, fill: Fill, edge: Edge) -> Frame {
     let palette = Palette::of(ui);
     Frame::new()
         .fill(fill.resolve(ui))
-        .stroke(palette.line(border.resolve(ui)))
+        .stroke(palette.line(edge.resolve(ui)))
         .corner_radius(RADIUS)
         .inner_margin(BANNER_MARGIN)
 }

@@ -52,10 +52,10 @@ pub fn title_text(facts: &HostKeyFacts) -> String {
     say(id, &[("host", facts.host.clone().into())])
 }
 
-/// [`title_text`], a changed key's in the danger colour (`colours`).
-pub fn title(facts: &HostKeyFacts, colours: &Palette) -> RichText {
+/// [`title_text`], a changed key's in `palette`'s danger colour.
+pub fn title(facts: &HostKeyFacts, palette: &Palette) -> RichText {
     let text = RichText::new(title_text(facts));
-    if facts.changed { text.color(colours.danger) } else { text }
+    if facts.changed { text.color(palette.danger) } else { text }
 }
 
 /// The button that goes ahead: trust, or replace the recorded key.

@@ -42,11 +42,11 @@ fn tag_frame_raw(fill: Color32) -> egui::Frame {
     egui::Frame::new().fill(fill).corner_radius(CHIP_RADIUS).inner_margin(TAG_MARGIN)
 }
 
-/// A small rounded tag, tinted with `colour`, with `icon` before its text: as tall as its
+/// A small rounded tag, tinted with `ink` as a hue ([`Ink::hue`]), with `icon` before its text: as tall as its
 /// caption wherever it sits (a title bar's row included), never broken over lines (in a
 /// narrow row it goes to the next one whole), read out as its text.
-pub fn chip(ui: &mut Ui, text: impl Into<String>, colour: Ink, icon: Option<ImageSource<'_>>) -> Response {
-    let colour = colour.hue(ui);
+pub fn chip(ui: &mut Ui, text: impl Into<String>, ink: Ink, icon: Option<ImageSource<'_>>) -> Response {
+    let colour = ink.hue(ui);
     let text = text.into();
     let font = egui::TextStyle::Small.resolve(ui.style());
     let galley = ui.painter().layout_no_wrap(text.clone(), font, chip_ink(ui, colour));
@@ -60,11 +60,11 @@ pub fn chip(ui: &mut Ui, text: impl Into<String>, colour: Ink, icon: Option<Imag
 pub fn chip_fitted(
     ui: &mut Ui,
     text: impl Into<String>,
-    colour: Ink,
+    ink: Ink,
     icon: Option<ImageSource<'_>>,
     max_width: f32,
 ) -> Response {
-    let colour = colour.hue(ui);
+    let colour = ink.hue(ui);
     let text = text.into();
     let max_width = max_width.max(0.0);
     let font = egui::TextStyle::Small.resolve(ui.style());
@@ -82,11 +82,11 @@ pub fn chip_fitted(
 pub fn chip_wrapped(
     ui: &mut Ui,
     text: impl Into<String>,
-    colour: Ink,
+    ink: Ink,
     icon: Option<ImageSource<'_>>,
     max_width: f32,
 ) -> Response {
-    let colour = colour.hue(ui);
+    let colour = ink.hue(ui);
     let max_width = max_width.max(0.0);
     let font = egui::TextStyle::Small.resolve(ui.style());
     let text_width = (max_width - CHIP_PAD_X - icon_space(icon.is_some())).max(0.0);
@@ -101,7 +101,7 @@ fn icon_space(icon: bool) -> f32 {
 }
 
 /// A chip painted with `painter` alone, where no widget is laid out: over a drawing, in a row
-/// painted by hand, in a button's corner. Tinted with `colour` as a [`chip`] is and outlined in
+/// painted by hand, in a button's corner. Tinted with `ink` as a [`chip`] is and outlined in
 /// its ink, `icon` before its caption, it is placed inside `room` as `align` says (its left
 /// middle for a row of tags, its bottom right for a corner) and is at most as wide as `room`,
 /// the caption cut short with an ellipsis beyond. Its colours follow the theme of the
@@ -113,7 +113,7 @@ pub fn paint_chip(
     room: Rect,
     align: Align2,
     text: &str,
-    colour: Ink,
+    ink: Ink,
     icon: Option<ImageSource<'_>>,
 ) -> Rect {
     if text.is_empty() || !room.is_positive() {
@@ -121,7 +121,7 @@ pub fn paint_chip(
     }
     let ctx = painter.ctx();
     let palette = Palette::of_ctx(ctx);
-    let hue = colour.hue_ctx(ctx);
+    let hue = ink.hue_ctx(ctx);
     let ink = palette.tag_ink(hue);
     let font = egui::TextStyle::Small.resolve(&ctx.global_style());
     let max_text = (room.width() - CHIP_PAD_X - icon_space(icon.is_some())).max(0.0);
