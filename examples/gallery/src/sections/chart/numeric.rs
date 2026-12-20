@@ -58,8 +58,9 @@ impl Numeric {
         if self.shaded != Some((shading, self.range)) {
             let mut rgba = Vec::with_capacity(self.values.len() * 4);
             shading.shade_into(&self.values, self.range, &mut rgba);
-            if let Ok(image) = rgba_image([WIDTH, HEIGHT], &rgba) {
-                self.texture.set(ui.ctx(), image);
+            if let Ok(image) = rgba_image([WIDTH, HEIGHT], &rgba)
+                && self.texture.set(ui.ctx(), image).is_ok()
+            {
                 self.shaded = Some((shading, self.range));
             }
         }

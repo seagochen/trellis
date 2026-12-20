@@ -111,7 +111,7 @@ impl State {
         if self.picture.id().is_none()
             && let Ok(image) = rgba_image([WIDTH, HEIGHT], &synthetic())
         {
-            self.picture.set(ui.ctx(), image);
+            let _ = self.picture.set(ui.ctx(), image);
         }
         self.picture.id()
     }

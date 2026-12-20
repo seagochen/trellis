@@ -206,7 +206,7 @@ impl Brush {
     /// Upload what changed: every pixel the first time, the region changed after.
     fn upload(&mut self, ui: &Ui) -> Result<(), PixelError> {
         if self.texture.id().is_none() {
-            self.texture.set(ui.ctx(), rgba_image([WIDTH, HEIGHT], &self.pixels)?);
+            self.texture.set(ui.ctx(), rgba_image([WIDTH, HEIGHT], &self.pixels)?)?;
         } else if let Some(region) = self.dirty {
             self.texture
                 .set_region([region.left, region.top], rgba_image(region.size(), &region.bytes(&self.pixels))?)?;

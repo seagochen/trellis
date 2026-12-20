@@ -279,14 +279,12 @@ impl Live {
     pub fn show_frames_at(&mut self, ui: &mut Ui, slot: &FrameSlot, now: Instant) -> LiveResponse {
         let ctx = ui.ctx().clone();
         slot.attach(&ctx);
-        let new_frame = match slot.take() {
-            Some(frame) => {
-                self.texture.set(&ctx, frame.into_image());
-                self.rate.record(now);
-                true
-            }
-            None => false,
-        };
+        // A frame always has pixels (`Frame`'s constructors refuse one without), so its
+        // upload is not refused.
+        let new_frame = slot.take().is_some_and(|frame| self.texture.set(&ctx, frame.into_image()).is_ok());
+        if new_frame {
+            self.rate.record(now);
+        }
         self.ctx = Some(ctx);
         let picture = match (self.texture.id(), self.texture.size()) {
             (Some(id), Some([width, height])) => Some(Picture { id, size: Vec2::new(width as f32, height as f32) }),

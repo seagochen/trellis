@@ -526,4 +526,27 @@ mod gpu {
         assert_eq!(prepared, Err(TargetError::Empty { size: [0, 0] }));
         assert_eq!(rendered, None);
     }
+
+    /// What a texture sends egui reaches the renderer whole: an image with no pixels is
+    /// refused before it, as wgpu would stop the program on a texture of no size.
+    #[test]
+    fn a_texture_s_uploads_reach_the_renderer_and_one_with_no_pixels_never_does() {
+        let Some(state) = render_state() else { return };
+        let ctx = egui::Context::default();
+        let mut texture = crate::texture::Texture::new("renderer", egui::TextureOptions::LINEAR);
+        let grey = |size: [usize; 2]| egui::ColorImage::new(size, vec![egui::Color32::GRAY; size[0] * size[1]]);
+        assert_eq!(texture.set(&ctx, grey([0, 0])), Err(PixelError::Empty { width: 0, height: 0 }));
+        assert!(texture.set(&ctx, grey([4, 3])).is_ok());
+        assert!(texture.set_region([1, 1], grey([0, 2])).is_err());
+        assert!(texture.set_region([1, 1], grey([2, 2])).is_ok());
+        let id = texture.id().expect("the texture was made");
+        let mut delta = ctx.tex_manager().write().take_delta();
+        let mut renderer = state.renderer.write();
+        for set in delta.set.get(&id).into_iter().flatten() {
+            renderer.update_texture(&state.device, &state.queue, id, set);
+        }
+        assert!(renderer.texture(&id).is_some(), "the renderer holds it");
+        drop(renderer);
+        delta.clear();
+    }
 }

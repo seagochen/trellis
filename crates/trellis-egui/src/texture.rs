@@ -50,7 +50,7 @@
 //!     /// Upload what changed: everything the first time, the region changed after.
 //!     fn upload(&mut self, ctx: &egui::Context) -> Result<(), PixelError> {
 //!         if self.texture.id().is_none() {
-//!             self.texture.set(ctx, rgba_image([WIDTH, HEIGHT], &self.pixels)?);
+//!             self.texture.set(ctx, rgba_image([WIDTH, HEIGHT], &self.pixels)?)?;
 //!         } else if let Some((left, top, right, bottom)) = self.changed {
 //!             let rows = (top..bottom).filter_map(|row| self.pixels.get((row * WIDTH + left) * 4..(row * WIDTH + right) * 4));
 //!             let bytes: Vec<u8> = rows.flatten().copied().collect();
@@ -179,6 +179,12 @@ pub fn rgba_image(size: [usize; 2], rgba: &[u8]) -> Result<ColorImage, PixelErro
     Ok(ColorImage::from_rgba_unmultiplied(size, rgba))
 }
 
+/// Whether `image` has pixels to upload: none when its width or height is zero.
+fn has_pixels(image: &ColorImage) -> Result<(), PixelError> {
+    let [width, height] = image.size;
+    rgba_len(width, height).map(drop)
+}
+
 /// What a whole image did to the texture.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Upload {
@@ -208,9 +214,12 @@ impl Texture {
     }
 
     /// Show `image` whole: the texture made in `ctx` the first time, its pixels replaced
-    /// after (reallocated only when the size changed); what it did.
-    pub fn set(&mut self, ctx: &egui::Context, image: ColorImage) -> Upload {
-        match &mut self.handle {
+    /// after (reallocated only when the size changed); what it did. An image with no pixels
+    /// is refused ([`PixelError::Empty`]), the texture kept as it was: a renderer cannot
+    /// make a texture of no size.
+    pub fn set(&mut self, ctx: &egui::Context, image: ColorImage) -> Result<Upload, PixelError> {
+        has_pixels(&image)?;
+        Ok(match &mut self.handle {
             Some(handle) => {
                 let resized = handle.size() != image.size;
                 handle.set(image, self.options);
@@ -220,13 +229,15 @@ impl Texture {
                 self.handle = Some(ctx.load_texture(self.name.as_str(), image, self.options));
                 Upload::Created
             }
-        }
+        })
     }
 
     /// Put `image` into the texture with its top left at `at`, the rest of the texture kept;
-    /// an error when there is no texture yet or the region reaches past its edge.
+    /// an error when there is no texture yet, the image has no pixels or the region reaches
+    /// past the texture's edge.
     pub fn set_region(&mut self, at: [usize; 2], image: ColorImage) -> Result<(), PixelError> {
         let handle = self.handle.as_mut().ok_or(PixelError::NoTexture)?;
+        has_pixels(&image)?;
         let texture = handle.size();
         let size = image.size;
         let fits = |axis: usize| at[axis].checked_add(size[axis]).is_some_and(|end| end <= texture[axis]);
@@ -281,10 +292,10 @@ mod tests {
         let ctx = egui::Context::default();
         let mut texture = Texture::new("test", TextureOptions::LINEAR);
         assert_eq!(texture.set_region([0, 0], grey([1, 1])), Err(PixelError::NoTexture));
-        assert_eq!(texture.set(&ctx, grey([4, 3])), Upload::Created);
+        assert_eq!(texture.set(&ctx, grey([4, 3])), Ok(Upload::Created));
         let id = texture.id();
-        assert_eq!(texture.set(&ctx, grey([4, 3])), Upload::Replaced);
-        assert_eq!(texture.set(&ctx, grey([8, 6])), Upload::Resized);
+        assert_eq!(texture.set(&ctx, grey([4, 3])), Ok(Upload::Replaced));
+        assert_eq!(texture.set(&ctx, grey([8, 6])), Ok(Upload::Resized));
         assert_eq!((texture.id(), texture.size()), (id, Some([8, 6])));
         assert_eq!(texture.set_region([6, 4], grey([2, 2])), Ok(()));
         assert_eq!(
@@ -299,5 +310,27 @@ mod tests {
         delta.clear();
         texture.clear();
         assert_eq!(texture.id(), None);
+    }
+
+    /// An image with no pixels, however it was made, never reaches egui: a renderer would be
+    /// asked for a texture of no size. The texture stays as it was.
+    #[test]
+    fn an_image_with_no_pixels_is_refused_and_the_texture_kept() {
+        let ctx = egui::Context::default();
+        let mut texture = Texture::new("test", TextureOptions::LINEAR);
+        for size in [[0, 0], [0, 3], [4, 0]] {
+            let [width, height] = size;
+            assert_eq!(texture.set(&ctx, grey(size)), Err(PixelError::Empty { width, height }), "{size:?}");
+        }
+        assert_eq!(texture.id(), None, "nothing made");
+        assert_eq!(texture.set(&ctx, grey([4, 3])), Ok(Upload::Created));
+        let id = texture.id();
+        assert_eq!(texture.set(&ctx, grey([0, 0])), Err(PixelError::Empty { width: 0, height: 0 }));
+        assert_eq!(texture.set_region([1, 1], grey([0, 2])), Err(PixelError::Empty { width: 0, height: 2 }));
+        assert_eq!((texture.id(), texture.size()), (id, Some([4, 3])));
+        let mut delta = ctx.tex_manager().write().take_delta();
+        let sent = id.and_then(|id| delta.set.get(&id)).map(|sets| sets.iter().map(|set| set.image.size()).collect());
+        delta.clear();
+        assert_eq!(sent, Some(vec![[4, 3]]), "only the image with pixels went to egui");
     }
 }
