@@ -253,7 +253,7 @@ fn drag_area_on(platform: Platform, ui: &mut Ui, space: Rect, maximize: Rect, ho
         let caption = (space.width() > 0.0).then(|| area(&ctx, space));
         let maximize = (maximize.width() > 0.0).then(|| area(&ctx, maximize));
         let holes: Vec<trellis_winframe::Area> = holes.iter().map(|hole| area(&ctx, *hole)).collect();
-        trellis_winframe::set_regions_with_holes(caption, maximize, &holes);
+        trellis_winframe::set_regions(caption, maximize, &holes);
         return;
     }
     if !platform.custom() || space.width() <= 0.0 {

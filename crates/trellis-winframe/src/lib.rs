@@ -71,7 +71,7 @@ struct Regions {
     holes: [Option<Area>; MOST_HOLES],
 }
 
-/// Most controls over the caption [`set_regions_with_holes`] takes.
+/// Most controls over the caption [`set_regions`] takes.
 pub const MOST_HOLES: usize = 4;
 
 /// The regions [`set_regions`] gave, read on each `WM_NCHITTEST`. Its critical
@@ -168,18 +168,13 @@ pub fn installed() -> bool {
     session().is_some()
 }
 
-/// Where the caption (the menu bar's empty space) and the maximize button
-/// are now, in the window [`install`] took over: one set for the whole
-/// process.
-pub fn set_regions(caption: Option<Area>, maximize: Option<Area>) {
-    set_regions_with_holes(caption, maximize, &[]);
-}
-
-/// [`set_regions`] with the app's own controls that lie over the caption
-/// (`holes`, at most [`MOST_HOLES`]; the command centre in the middle of
-/// the title bar): those stay the app's. More than [`MOST_HOLES`] is the
+/// Where the caption (the menu bar's empty space), the maximize button and
+/// the app's own controls that lie over the caption (`holes`, at most
+/// [`MOST_HOLES`]; the command centre in the middle of the title bar; `&[]`
+/// for none) are now, in the window [`install`] took over: one set for the
+/// whole process. The holes stay the app's. More than [`MOST_HOLES`] is the
 /// program's mistake: debug builds stop on it, release builds keep the first.
-pub fn set_regions_with_holes(caption: Option<Area>, maximize: Option<Area>, holes: &[Area]) {
+pub fn set_regions(caption: Option<Area>, maximize: Option<Area>, holes: &[Area]) {
     debug_assert!(holes.len() <= MOST_HOLES, "at most {MOST_HOLES} controls over the caption, not {}", holes.len());
     let mut kept = [None; MOST_HOLES];
     for (slot, hole) in kept.iter_mut().zip(holes) {
@@ -191,7 +186,7 @@ pub fn set_regions_with_holes(caption: Option<Area>, maximize: Option<Area>, hol
 }
 
 /// Where the program last said the caption, the maximize button and its
-/// own controls over the caption are ([`set_regions_with_holes`]): what the
+/// own controls over the caption are ([`set_regions`]): what the
 /// system's questions are answered from. A program's tests read it to check
 /// what its title bar reported; it works everywhere, like `set_regions`.
 pub fn current_regions() -> (Option<Area>, Option<Area>, Vec<Area>) {
@@ -593,9 +588,9 @@ mod tests {
     #[test]
     fn the_regions_set_are_read_back() {
         let area = |left| Area { left, top: 0, right: left + 10, bottom: 40 };
-        set_regions_with_holes(Some(area(0)), Some(area(100)), &[area(20), area(40)]);
+        set_regions(Some(area(0)), Some(area(100)), &[area(20), area(40)]);
         assert_eq!(current_regions(), (Some(area(0)), Some(area(100)), vec![area(20), area(40)]));
-        set_regions(None, None);
+        set_regions(None, None, &[]);
         assert_eq!(current_regions(), (None, None, vec![]));
     }
 
@@ -610,7 +605,7 @@ mod tests {
     #[should_panic(expected = "at most 4 controls over the caption")]
     fn more_controls_over_the_caption_than_kept_stop_a_debug_build() {
         let hole = Area { left: 0, top: 0, right: 10, bottom: 10 };
-        set_regions_with_holes(None, None, &[hole; MOST_HOLES + 1]);
+        set_regions(None, None, &[hole; MOST_HOLES + 1]);
     }
 
     /// A repaint that counts its calls in `count`.
