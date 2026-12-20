@@ -24,9 +24,11 @@ pub struct SceneInput {
     pub hover: Option<Pos2>,
     /// Whether the view has the keyboard's focus (a click gives it, Escape takes it).
     pub focused: bool,
-    /// The keys pressed this frame while focused, in the order pressed.
+    /// The keys pressed this frame while focused, in the order pressed: none while a modal is
+    /// above the view or a popup is open.
     pub pressed: Vec<Key>,
-    /// The keys held while focused, in [`Key`]'s order.
+    /// The keys held while focused, in [`Key`]'s order: none while a modal is above the view or
+    /// a popup is open.
     pub held: Vec<Key>,
 }
 
@@ -78,8 +80,9 @@ pub(super) fn pixel_at(view: &View, pointer: Pos2) -> Option<Pos2> {
 }
 
 /// This frame's input over the view `response`, whose picture is shown as `view` says: a
-/// click or drag gives it focus; while focused, the arrows and Tab stay with it; the scroll
-/// over it is taken from the page.
+/// click or drag gives it focus; while focused, the arrows and Tab stay with it, and its keys
+/// are handed on unless a modal is above it or a popup is open
+/// ([`crate::input::keys_reach`]); the scroll over it is taken from the page.
 pub(super) fn read(ui: &Ui, response: &Response, view: &View) -> SceneInput {
     if response.clicked() || response.drag_started() {
         response.request_focus();
@@ -89,6 +92,7 @@ pub(super) fn read(ui: &Ui, response: &Response, view: &View) -> SceneInput {
         let keep = EventFilter { tab: true, horizontal_arrows: true, vertical_arrows: true, escape: false };
         ui.memory_mut(|memory| memory.set_focus_lock_filter(response.id, keep));
     }
+    let keyed = focused && crate::input::keys_reach(ui.ctx(), response.layer_id);
     let hovered = response.hovered();
     let (scroll, zoom) =
         if hovered { ui.input(|input| (input.smooth_scroll_delta, input.zoom_delta())) } else { (Vec2::ZERO, 1.0) };
@@ -100,11 +104,11 @@ pub(super) fn read(ui: &Ui, response: &Response, view: &View) -> SceneInput {
             .events
             .iter()
             .filter_map(|event| match event {
-                Event::Key { key, pressed: true, .. } if focused => Some(*key),
+                Event::Key { key, pressed: true, .. } if keyed => Some(*key),
                 _ => None,
             })
             .collect();
-        let mut held: Vec<Key> = if focused { input.keys_down.iter().copied().collect() } else { Vec::new() };
+        let mut held: Vec<Key> = if keyed { input.keys_down.iter().copied().collect() } else { Vec::new() };
         held.sort();
         (input.modifiers, pressed, held)
     });

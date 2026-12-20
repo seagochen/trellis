@@ -285,6 +285,58 @@ fn a_scene_takes_focus_on_a_click_and_hands_on_its_keys() {
     assert!(input.focused && input.pressed == [Key::ArrowLeft]);
 }
 
+/// What covers a scene in [`a_scene_hands_on_no_key_under_a_popup_or_a_modal`].
+#[derive(Clone, Copy, PartialEq)]
+enum Cover {
+    None,
+    Popup,
+    Modal,
+}
+
+/// A scene holding focus hands on no key while a popup is open or a modal is over it
+/// (`crate::input::keys_reach`); with the cover gone, its keys come again.
+#[test]
+fn a_scene_hands_on_no_key_under_a_popup_or_a_modal() {
+    type State = (Option<SceneInput>, Cover);
+    let slot = FrameSlot::new();
+    let mut live = Live::new("scene").mode(Mode::Scene);
+    let mut harness = Harness::builder().with_size(Vec2::new(400.0, 300.0)).build_ui_state(
+        move |ui, (input, cover): &mut State| {
+            *input = live.show_frames(ui, &slot).input;
+            match cover {
+                Cover::None => egui::Popup::close_all(ui.ctx()),
+                Cover::Popup => egui::Popup::open_id(ui.ctx(), egui::Id::new("a-popup")),
+                Cover::Modal => {
+                    crate::dialog::Dialog::new(egui::Id::new("over-scene"), "Over")
+                        .show(ui.ctx(), |dialog| dialog.body(|ui| ui.label("x")));
+                }
+            }
+        },
+        (None, Cover::None),
+    );
+    let step = |harness: &mut Harness<'static, State>, events: Vec<Event>| {
+        for event in events {
+            harness.event(event);
+        }
+        harness.step();
+        harness.state().0.clone().expect("a scene view always hands on input")
+    };
+    let at = Pos2::new(200.0, 150.0);
+    for cover in [Cover::Popup, Cover::Modal] {
+        harness.state_mut().1 = Cover::None;
+        step(&mut harness, vec![Event::PointerMoved(at)]);
+        step(&mut harness, vec![button(at, PointerButton::Primary, true)]);
+        step(&mut harness, vec![button(at, PointerButton::Primary, false)]);
+        assert!(step(&mut harness, Vec::new()).focused);
+        assert_eq!(step(&mut harness, vec![crate::testing::key(Key::D)]).pressed, [Key::D], "uncovered");
+        harness.state_mut().1 = cover;
+        step(&mut harness, Vec::new());
+        step(&mut harness, Vec::new());
+        let input = step(&mut harness, vec![crate::testing::key(Key::W)]);
+        assert!(input.pressed.is_empty() && input.held.is_empty(), "covered: {input:?}");
+    }
+}
+
 #[test]
 fn every_status_is_said_in_words_on_an_opaque_ground_in_every_theme() {
     let statuses = [

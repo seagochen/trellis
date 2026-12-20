@@ -43,13 +43,13 @@ pub(crate) fn title_row(ui: &mut Ui, title: RichText) -> bool {
     .inner
 }
 
-/// Only the topmost dialog receives Enter, after focused editors and popups.
+/// Only the topmost dialog receives Enter, after focused editors and popups
+/// ([`crate::input::take_key`]).
 pub fn enter(ui: &Ui) -> bool {
     let ctx = ui.ctx();
     ctx.memory(|memory| memory.top_modal_layer() == Some(ui.layer_id()))
-        && !egui::Popup::is_any_open(ctx)
         && !ctx.egui_wants_keyboard_input()
-        && ctx.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Enter))
+        && crate::input::take_key(ui, Key::Enter)
 }
 
 /// Close requests and Escape. A popup receives Escape before the dialog.
