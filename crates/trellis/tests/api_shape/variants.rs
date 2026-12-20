@@ -22,11 +22,6 @@ const NO_WITH: &str = "crates/trellis-egui/src";
 
 /// Public functions whose name breaks a rule here, each with why.
 const ALLOWED: &[(&str, &str)] = &[
-    ("nav/rows.rs::tree_row_with_trailing", "B9b converges it"),
-    ("nav/rows.rs::tree_row_elided_with_trailing", "B9b converges it"),
-    ("layout/page.rs::page_with", "B9b converges it"),
-    ("layout/heading.rs::page_header_with", "B9b converges it"),
-    ("shortcuts/preferences.rs::table_ui", "B9b converges it"),
     ("shortcuts/sheet.rs::sheet_ui", "its rename to `sheet` (R5) is in no batch yet"),
     ("host_key.rs::body_ui", "its rename to `body` (R5) is in no batch yet"),
 ];
