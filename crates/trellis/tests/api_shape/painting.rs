@@ -1,9 +1,9 @@
 //! B5 paint_* signatures and colour parameters.
 //!
-//! A `paint_*` function only paints with a painter: it takes the `&Painter` first (no `Ui`, so
-//! it neither lays out nor reads input) and gives back where it painted, a `Rect`
-//! (`Rect::NOTHING` when it painted nothing). The colour parameters' names and types are
-//! checked in `colour_parameters.rs`.
+//! A `paint_*` function, and a module's own `paint` (`icons::paint`, `text::paint`), only
+//! paints with a painter: it takes the `&Painter` first (no `Ui`, so it neither lays out nor
+//! reads input) and gives back where it painted, a `Rect` (`Rect::NOTHING` when it painted
+//! nothing). The colour parameters' names and types are checked in `colour_parameters.rs`.
 
 use crate::common::{self, PublicFn};
 
@@ -39,6 +39,11 @@ fn is_painter_ref(ty: &str) -> bool {
     unqualified(ty) == "& Painter"
 }
 
+/// Whether `name` is a painter's: `paint` or `paint_*`.
+fn is_painter_name(name: &str) -> bool {
+    name == "paint" || name.starts_with("paint_")
+}
+
 /// Whether a return type is egui's `Rect`.
 fn is_rect(ty: &str) -> bool {
     unqualified(ty) == "Rect"
@@ -49,7 +54,7 @@ fn is_rect(ty: &str) -> bool {
 fn misshapen_painters(functions: &[PublicFn], allowed: &[(&str, &str)]) -> Vec<String> {
     functions
         .iter()
-        .filter(|function| function.name.starts_with("paint_"))
+        .filter(|function| is_painter_name(&function.name))
         .filter_map(|function| {
             let key = format!("{}::{}", function.file.trim_start_matches("crates/"), function.name);
             if allowed.iter().any(|(entry, _)| *entry == key) {
@@ -69,7 +74,7 @@ fn misshapen_painters(functions: &[PublicFn], allowed: &[(&str, &str)]) -> Vec<S
 #[test]
 fn every_paint_function_takes_the_painter_and_gives_back_a_rect() {
     let functions = common::public_functions_under(crate::CRATES);
-    let painters = functions.iter().filter(|function| function.name.starts_with("paint_")).count();
+    let painters = functions.iter().filter(|function| is_painter_name(&function.name)).count();
     assert!(painters > 10, "too few paint_* functions found: {painters}");
     let offences = misshapen_painters(&functions, ALLOWED);
     assert!(offences.is_empty(), "paint_* functions of another shape:\n{}", offences.join("\n"));
@@ -86,6 +91,7 @@ fn the_paint_check_catches_a_ui_first_and_a_missing_rect() {
                   pub fn paint_mark(painter: &Painter, at: Pos2) {}\n\
                   pub fn paint_ring(painter: &egui::Painter, rect: Rect) -> Rect {}\n\
                   pub fn paint_kept(painter: &Painter) -> f32 {}\n\
+                  pub fn paint(painter: &Painter, rect: Rect) {}\n\
                   pub fn chip(ui: &mut Ui) -> Response {}\n\
                   pub(crate) fn paint_raw(ui: &Ui) {}\n";
     let functions = common::public_functions("crates/x/src/a.rs", source);
@@ -95,6 +101,7 @@ fn the_paint_check_catches_a_ui_first_and_a_missing_rect() {
         [
             "x/src/a.rs::paint_name (line 1): takes `& Ui` first, not `&Painter`",
             "x/src/a.rs::paint_mark (line 2): returns ``, not `Rect`",
+            "x/src/a.rs::paint (line 5): returns ``, not `Rect`",
         ]
     );
 }

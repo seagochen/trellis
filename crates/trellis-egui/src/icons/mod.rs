@@ -376,21 +376,27 @@ pub(crate) fn paint_fold_before_raw(painter: &Painter, left: f32, y: f32, folded
 }
 
 /// Paint `icon` filling `rect` in `ink` (in the theme of the painter's context), with its
-/// depth copy when `rect` is large enough ([`ICON_DEPTH_MIN`]). Nothing is drawn until the
-/// image is loaded.
-pub fn paint<'a>(painter: &Painter, rect: Rect, icon: impl Into<ImageSource<'a>>, ink: Ink) {
-    paint_raw(painter, rect, icon, ink.resolve_ctx(painter.ctx()));
+/// depth copy when `rect` is large enough ([`ICON_DEPTH_MIN`]); where the icon was painted,
+/// `rect` rounded to physical pixels. Nothing is drawn until the image is loaded
+/// ([`Rect::NOTHING`] until then).
+pub fn paint<'a>(painter: &Painter, rect: Rect, icon: impl Into<ImageSource<'a>>, ink: Ink) -> Rect {
+    painted(painter, rect, icon, ink.resolve_ctx(painter.ctx()))
 }
 
 /// [`paint`] in a colour a part of Trellis works out itself (a widget state's, a tag's).
 pub(crate) fn paint_raw<'a>(painter: &Painter, rect: Rect, icon: impl Into<ImageSource<'a>>, ink: Color32) {
+    painted(painter, rect, icon, ink);
+}
+
+/// Paint `icon` as [`paint`] does in a colour worked out already: where it was painted.
+fn painted<'a>(painter: &Painter, rect: Rect, icon: impl Into<ImageSource<'a>>, ink: Color32) -> Rect {
     let ctx = painter.ctx();
     let pixels = ctx.pixels_per_point();
     let rect = rect.round_to_pixels(pixels);
     let size = (rect.size() * pixels).round();
     let hint = SizeHint::Size { width: size.x as u32, height: size.y as u32, maintain_aspect_ratio: false };
     let Ok(TexturePoll::Ready { texture }) = icon.into().load(ctx, TextureOptions::LINEAR, hint) else {
-        return;
+        return Rect::NOTHING;
     };
     let uv = crate::texture::WHOLE;
     let side = rect.width().min(rect.height());
@@ -399,6 +405,7 @@ pub(crate) fn paint_raw<'a>(painter: &Painter, rect: Rect, icon: impl Into<Image
         painter.image(texture.id, rect.translate(shift), uv, icon_depth(ink));
     }
     painter.image(texture.id, rect, uv, ink);
+    rect
 }
 
 /// `icon` as a widget `size` points square in `ink`; decorative (hidden from screen readers)

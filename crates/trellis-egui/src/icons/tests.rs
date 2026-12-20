@@ -117,9 +117,18 @@ fn the_rules_catch_what_they_forbid() {
     }
 }
 
+/// Where `paint` says it painted the search icon in `rect`, in the accent's ink.
+fn painted_at(ctx: &egui::Context, rect: Rect) -> Rect {
+    let mut at = Rect::NOTHING;
+    frame_ctx(ctx, Vec::new(), |ui| at = paint(ui.painter(), rect, Icon::Search, crate::look::Ink::Accent));
+    at
+}
+
 /// The shapes `ctx` paints for `icon` in `rect` in the accent's ink.
 fn painted(ctx: &egui::Context, rect: Rect) -> Vec<(Rect, Color32)> {
-    let output = frame_ctx(ctx, Vec::new(), |ui| paint(ui.painter(), rect, Icon::Search, crate::look::Ink::Accent));
+    let output = frame_ctx(ctx, Vec::new(), |ui| {
+        paint(ui.painter(), rect, Icon::Search, crate::look::Ink::Accent);
+    });
     output
         .shapes
         .iter()
@@ -153,7 +162,20 @@ fn a_large_icon_has_its_lighter_copy_down_and_right_a_small_one_none() {
 #[test]
 fn nothing_is_painted_before_the_icon_loads() {
     let ctx = themed(false);
-    assert!(painted(&ctx, Rect::from_min_size(pos2(0.0, 0.0), Vec2::splat(40.0))).is_empty());
+    let rect = Rect::from_min_size(pos2(0.0, 0.0), Vec2::splat(40.0));
+    assert!(painted(&ctx, rect).is_empty());
+    assert_eq!(painted_at(&ctx, rect), Rect::NOTHING);
+}
+
+/// `paint` gives back where it painted: its rect rounded to physical pixels.
+#[test]
+fn an_icon_painted_says_where() {
+    let ctx = themed(false);
+    with_icons(&ctx);
+    let rect = Rect::from_min_size(pos2(10.0, 10.0), Vec2::splat(crate::look::ICON_SIZE));
+    assert_eq!(painted_at(&ctx, rect), rect);
+    let off_grid = Rect::from_min_size(pos2(10.3, 10.6), Vec2::splat(crate::look::ICON_SIZE));
+    assert_eq!(painted_at(&ctx, off_grid), off_grid.round_to_pixels(ctx.pixels_per_point()));
 }
 
 #[test]
