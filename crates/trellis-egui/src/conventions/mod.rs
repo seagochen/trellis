@@ -4,9 +4,9 @@
 //!
 //! **Raw egui constructors** (an egui `Button`, `Frame`, `ComboBox` or `CollapsingHeader`
 //! made directly, a native selectable, `Ui`'s shortcuts that make a button, checkbox, radio,
-//! link or menu button, egui's menu popup, a colour made from numbers) are refused by clippy's
-//! `disallowed-methods`, which resolves the path whatever it is imported as. Trellis's own
-//! `clippy.toml` lists them; a program copies the list into its `clippy.toml`:
+//! link or menu button, egui's menu popup, a bare drag value, a colour made from numbers) are
+//! refused by clippy's `disallowed-methods`, which resolves the path whatever it is imported
+//! as. Trellis's own `clippy.toml` lists them; a program copies the list into its `clippy.toml`:
 //!
 //! ```toml
 //! disallowed-methods = [
@@ -27,6 +27,7 @@
 //!     { path = "egui::Ui::checkbox", reason = "use controls::toggle" },
 //!     { path = "egui::Ui::link", reason = "use controls::text_link" },
 //!     { path = "egui::Popup::menu", reason = "use nav::menu_popup" },
+//!     { path = "egui::DragValue::new", reason = "use controls::number_field" },
 //!     # … `Checkbox`, `RadioButton`, `Link` and `Hyperlink`'s constructors, `Ui::toggle_value`,
 //!     # `radio`, `radio_value`, `hyperlink`, `hyperlink_to`, `collapsing` and the
 //!     # `menu_*button`s, as in Trellis's clippy.toml
@@ -40,9 +41,11 @@
 //! `#[expect(clippy::disallowed_methods, reason = "…")]` on the item.
 //!
 //! **Numbers where a look name belongs** (a space, a margin, a radius, a text or font size, a
-//! line's width, a veil's or tint's strength, a mix's amount) and named colours are found by
-//! reading the sources, rule by rule from a table ([`RULES`]): a rule is a row, so adding one
-//! is adding a row. Each program checks itself from a test of its own:
+//! line's width, a veil's or tint's strength, a mix's amount, egui's item spacing or interact
+//! size set by hand, a grid's spacing, a painted shape's corner or circle radius), named
+//! colours, and a program's own constant named as a look token ([`LOOK_NAMES`], which hides
+//! the look's where it is used) are found by reading the sources, rule by rule from a table
+//! ([`RULES`]): a rule is a row, so adding one is adding a row. Each program checks itself from a test of its own:
 //!
 //! ```no_run
 //! use trellis_egui::conventions;
@@ -72,9 +75,12 @@
 //! `Color32::TRANSPARENT` (no colour) and `Color32::PLACEHOLDER` (the text's colour, as when
 //! text is laid out only to be measured) are not counted either.
 
+mod names;
 mod scan;
 #[cfg(test)]
 mod tests;
+
+pub use names::LOOK_NAMES;
 
 use std::fmt;
 use std::io;
@@ -93,6 +99,20 @@ pub enum Find {
         /// The constants that are no colour or size of their own.
         except: &'static [&'static str],
     },
+    /// A number assigned to any of these fields, or to a part of one (`item_spacing = …`,
+    /// `interact_size.y = …`, `+=` and `-=` too; `*=` and `/=` scale, they give no size).
+    Assigned(&'static [&'static str]),
+    /// A number in one argument of a call (counted from 0): a shape's radius after its
+    /// rectangle or centre (`rect_filled(rect, 3.0, …)`), not the rectangle's own numbers.
+    Argument {
+        /// The calls, as in [`Find::Number`].
+        calls: &'static [&'static str],
+        /// Which argument.
+        index: usize,
+    },
+    /// A `const` declared with any of these names: a program's own value hiding the look's
+    /// of the same name ([`LOOK_NAMES`]).
+    Declared(&'static [&'static str]),
 }
 
 /// A convention a source can break: a row of a rule table such as [`RULES`].
@@ -157,6 +177,31 @@ pub const RULES: &[Rule] = &[
         "number as a veil's or tint's strength: use a look VEIL_* or *_ALPHA",
     ),
     Rule::number("mix", &["mix("], "number as a mix's amount: use a look MIX_*"),
+    Rule {
+        name: "spacing",
+        hint: "number assigned to egui's item spacing or interact size: use a look SPACE_* step or *_HEIGHT",
+        find: Find::Assigned(&["item_spacing", "interact_size"]),
+        owners: &[],
+    },
+    Rule::number("grid-spacing", &[".spacing("], "number as a grid's spacing: use look::GRID_GAP or SPACE_* steps"),
+    Rule {
+        name: "shape-radius",
+        hint: "number as a shape's corner or circle radius: use look::RADIUS_SMALL, RADIUS, CARD_RADIUS or a look size",
+        find: Find::Argument { calls: SHAPES, index: 1 },
+        owners: &[],
+    },
+    Rule {
+        name: "shadow",
+        hint: "constant named as a look token hides the look's: use the look's, or name it for what it is",
+        find: Find::Declared(LOOK_NAMES),
+        owners: &[],
+    },
+];
+
+/// The painter's and the shapes' calls whose second argument is a corner or circle radius.
+const SHAPES: &[&str] = &[
+    "rect_filled(", "rect_stroke(", ".rect(", "circle_filled(", "circle_stroke(", ".circle(", "RectShape::new(",
+    "RectShape::filled(", "RectShape::stroke(", "CircleShape::filled(", "CircleShape::stroke(",
 ];
 
 /// A source file: its path from the root it was read from (with `/`), and its text.
@@ -324,18 +369,57 @@ fn places(code: &str, find: Find) -> Vec<usize> {
     match find {
         Find::Number(calls) => calls.iter().flat_map(|call| numbers_after(code, call)).collect(),
         Find::Constant { of, except } => constants(code, of, except),
+        Find::Assigned(fields) => fields.iter().flat_map(|field| assigned(code, field)).collect(),
+        Find::Argument { calls, index } => calls.iter().flat_map(|call| numbers_in(code, call, index)).collect(),
+        Find::Declared(names) => declared(code, names),
     }
 }
 
-/// The starts of `name` in `code` as a whole word with a number in the brackets after it.
-fn numbers_after(code: &str, name: &str) -> Vec<usize> {
+/// The starts of `name` in `code` where it begins a call: as a whole word, unless it begins
+/// with no identifier (`.rect(`).
+fn calls_of<'a>(code: &'a str, name: &'a str) -> impl Iterator<Item = usize> + 'a {
     let bytes = code.as_bytes();
     let word_start = name.as_bytes().first().is_some_and(|byte| scan::is_ident(*byte));
     code.match_indices(name)
         .map(|(at, _)| at)
-        .filter(|at| !(word_start && *at > 0 && scan::is_ident(bytes[at - 1])))
-        .filter(|at| scan::has_number(scan::arguments(code, at + name.len())))
+        .filter(move |at| !(word_start && *at > 0 && scan::is_ident(bytes[at - 1])))
+}
+
+/// The starts of `call` in `code` with a number in its argument `index`.
+fn numbers_in(code: &str, call: &str, index: usize) -> Vec<usize> {
+    calls_of(code, call)
+        .filter(|at| scan::has_number(scan::argument(scan::arguments(code, at + call.len()), index)))
         .collect()
+}
+
+/// The starts of `field` in `code` (a whole word, or a part of it after a `.`) given a number
+/// by `=`, `+=` or `-=`.
+fn assigned(code: &str, field: &str) -> Vec<usize> {
+    let bytes = code.as_bytes();
+    code.match_indices(field)
+        .map(|(at, _)| at)
+        .filter(|at| *at == 0 || !scan::is_ident(bytes[at - 1]))
+        .filter(|at| scan::assigned_value(code, at + field.len()).is_some_and(scan::has_number))
+        .collect()
+}
+
+/// The starts of `const` items in `code` named as any of `names`.
+fn declared(code: &str, names: &[&str]) -> Vec<usize> {
+    let bytes = code.as_bytes();
+    code.match_indices("const ")
+        .map(|(at, _)| at)
+        .filter(|at| *at == 0 || !scan::is_ident(bytes[at - 1]))
+        .filter(|at| {
+            let rest = code[at + "const ".len()..].trim_start();
+            let name_end = rest.find(|c: char| !(c.is_alphanumeric() || c == '_')).unwrap_or(rest.len());
+            names.contains(&&rest[..name_end])
+        })
+        .collect()
+}
+
+/// The starts of `name` in `code` as a whole word with a number in the brackets after it.
+fn numbers_after(code: &str, name: &str) -> Vec<usize> {
+    calls_of(code, name).filter(|at| scan::has_number(scan::arguments(code, at + name.len()))).collect()
 }
 
 /// The starts of `of`'s constants (`Color32::RED`), those in `except` aside.

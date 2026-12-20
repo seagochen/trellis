@@ -917,6 +917,17 @@ pub const MENU_TEXT_INSET: f32 = SPACE_XL + SPACE_XXS;
 pub const PROGRESS_HEIGHT: f32 = 6.0;
 /// The height of a single-line bar over a picture.
 pub const OVERLAY_BAR_HEIGHT: f32 = 22.0;
+/// The width of a form's label column ([`crate::layout::form_row`]): room for a long label in
+/// any language, wrapped within it.
+pub const FORM_LABEL_WIDTH: f32 = 160.0;
+/// The room between a form's label column and its controls.
+pub const FORM_LABEL_GAP: f32 = SPACE_S;
+/// The room between the cells of a grid (a table of figures, a matrix of switches), across and
+/// down.
+pub const GRID_GAP: Vec2 = Vec2::new(SPACE_L, SPACE_S - SPACE_XXS);
+/// The least width of a number field ([`crate::controls::number_field`]): room for a few digits
+/// and a short unit.
+pub const NUMBER_FIELD_WIDTH: f32 = 64.0;
 /// The least width of a board's column, and the least height of a board.
 pub const KANBAN_COLUMN_MIN_WIDTH: f32 = 220.0;
 /// The least height of a board.
@@ -947,6 +958,12 @@ pub const CANVAS_FIT_MARGIN: f32 = SPACE_XL;
 pub const NAVIGATOR_MAX_HEIGHT: f32 = 170.0;
 /// The room inside a label drawn on a canvas, across and down.
 pub const CANVAS_LABEL_PAD: Vec2 = Vec2::new(SPACE_XS, SPACE_XXS);
+/// The least size of text drawn at a canvas's zoom ([`crate::canvas::zoomed_font`]): a glyph
+/// still drawn when the content is zoomed far out.
+pub const CANVAS_TEXT_MIN_SIZE: f32 = 4.0;
+/// The greatest size of text drawn at a canvas's zoom: a glyph still fits the font atlas when
+/// the content is zoomed far in.
+pub const CANVAS_TEXT_MAX_SIZE: f32 = 128.0;
 /// The width of the keys column in a shortcut table, the same in every group.
 pub const SHORTCUT_KEYS_WIDTH: f32 = 240.0;
 /// The room kept at the right of a shortcut row for its reset button.
@@ -991,6 +1008,8 @@ pub const WELCOME_SUBTITLE_SIZE: f32 = HEADLINE_SIZE;
 pub const WELCOME_SECTION_SIZE: f32 = 19.0;
 /// The widest a welcome page's column is.
 pub const WELCOME_MAX_WIDTH: f32 = 960.0;
+/// The side of a program's logo where it stands for the program: a welcome page, an About box.
+pub const LOGO_SIZE: f32 = 64.0;
 /// A preferences window's size at first.
 pub const PREFERENCES_SIZE: f32 = 570.0;
 /// The gap between a Markdown document's blocks (`trellis-markdown`).

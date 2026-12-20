@@ -6,10 +6,12 @@
 //!   sections, stat tiles,
 //!   copyable text, the fade over a scroll area with more below, cards chosen by a click;
 //! - [`grid`]: cards in as many columns as fit;
+//! - [`form`]: a form's rows, labels in a column of their own and controls lined up after them;
 //! - [`kanban`](mod@kanban): a board of columns of cards, and a progress track;
 //! - [`overlay`]: badges, caption bars and action bars over a picture;
 //! - [`splitter`]: panels whose edge is dragged, and a bare edge to drag.
 
+pub mod form;
 pub mod grid;
 pub mod heading;
 pub mod kanban;
@@ -21,6 +23,7 @@ pub mod surface;
 #[cfg(test)]
 mod tests;
 
+pub use form::{form_indent, form_row};
 pub use grid::{card_grid, grid_columns};
 pub use heading::{card_title, page_header, page_header_with};
 pub use kanban::{Column, kanban, kanban_card, progress_track};

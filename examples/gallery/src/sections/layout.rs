@@ -1,5 +1,6 @@
-//! Layout: page headings, cards of each kind, a card grid, a board, overlays over a picture, a
-//! panel whose edge is dragged, an empty view and paging.
+//! Layout: page headings, cards of each kind, a form of settings, a grid of figures, a card
+//! grid, a board, overlays over a picture, a panel whose edge is dragged, an empty view and
+//! paging.
 
 use egui::{Id, Rect, RichText, Sense, Ui, UiBuilder, Vec2};
 use trellis::egui::controls::{self, ButtonVariant};
@@ -10,11 +11,15 @@ use trellis::egui::{empty, pager};
 
 use super::{boxed, caption, group, sized};
 
-/// What the page keeps: the board's columns, the choice card chosen, the pager's page.
+/// What the page keeps: the board's columns, the choice card chosen, the pager's page, the
+/// form's settings.
 pub struct State {
     columns: Vec<Column<String>>,
     choice: usize,
     page: usize,
+    folder: String,
+    threads: u32,
+    preview: bool,
 }
 
 impl Default for State {
@@ -32,6 +37,9 @@ impl Default for State {
             ],
             choice: 0,
             page: 2,
+            folder: "/data/projects".to_string(),
+            threads: 0,
+            preview: true,
         }
     }
 }
@@ -48,6 +56,8 @@ pub fn show(ui: &mut Ui, state: &mut State) {
         });
     });
     group(ui, "Cards", |ui| cards(ui, state));
+    group(ui, "Form", |ui| form(ui, state));
+    group(ui, "Grid of figures", figures);
     group(ui, "Card grid", |ui| {
         let items: Vec<String> = (1..=8).map(|at| format!("Project {at}")).collect();
         sized(ui, 220.0, |ui| {
@@ -90,6 +100,36 @@ pub fn show(ui: &mut Ui, state: &mut State) {
                 None => {}
             }
         });
+    });
+}
+
+/// A form of settings: labels in their column (a long one wrapped within it), the controls
+/// lined up after them, a hint under the controls.
+fn form(ui: &mut Ui, state: &mut State) {
+    ui.vertical(|ui| {
+        ui.set_width(tokens::DIALOG_MEDIUM_WIDTH);
+        layout::form_row(ui, "Data folder", |ui| {
+            ui.add(controls::text_field(&mut state.folder).desired_width(tokens::SIDE_BAR_WIDTH));
+        });
+        layout::form_row(ui, "Inference threads", |ui| {
+            ui.add(controls::number_field(&mut state.threads).range(0..=64));
+        });
+        layout::form_indent(ui, |ui| controls::field_hint(ui, "0 uses every core.", false));
+        layout::form_row(ui, "Show a preview of each image while importing", |ui| {
+            controls::toggle(ui, &mut state.preview, "Preview");
+        });
+    });
+}
+
+/// A grid of figures, its cells kept apart by the look's grid gap.
+fn figures(ui: &mut Ui) {
+    egui::Grid::new("gallery-figures").num_columns(3).spacing(tokens::GRID_GAP).show(ui, |ui| {
+        for row in [["Class", "Images", "Boxes"], ["car", "4 210", "18 342"], ["person", "3 977", "9 105"]] {
+            for cell in row {
+                ui.label(cell);
+            }
+            ui.end_row();
+        }
     });
 }
 

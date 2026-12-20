@@ -143,6 +143,14 @@ impl Ink {
             ink => ink.resolve(ui),
         }
     }
+
+    /// [`Ink::hue`] in the theme `ctx` is in: for a chip painted with only a painter.
+    pub(crate) fn hue_ctx(self, ctx: &egui::Context) -> Color32 {
+        match self {
+            Ink::Data(colour) => colour.colour(),
+            ink => ink.resolve_ctx(ctx),
+        }
+    }
 }
 
 /// `colour` (data's) as ink in `palette`: opaque, moved towards the text's colour in

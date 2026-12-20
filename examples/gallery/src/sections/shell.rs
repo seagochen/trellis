@@ -1,10 +1,10 @@
 //! The shell: the gallery's own window is the title bar, menu bar, command centre and workbench
 //! Trellis gives a program; this page shows their parts alone, a whole workbench in a box,
-//! split panes, a welcome page and the preferences window.
+//! split panes, a welcome page with a logo at the look's size, and the preferences window.
 
-use egui::{RichText, Ui};
+use egui::{RichText, Sense, Ui, Vec2};
 use trellis::egui::controls;
-use trellis::egui::icons::Icon;
+use trellis::egui::icons::{self, Icon};
 use trellis::egui::layout;
 use trellis::egui::look::{self as tokens, Ink};
 use trellis::egui::nav::{self, EditorTab, StatusEmphasis, TreeRow};
@@ -204,6 +204,9 @@ fn panes(ui: &mut Ui, state: &mut State) {
 /// A welcome page: its heading, the links that start something, and what was opened lately.
 fn welcome_page(ui: &mut Ui) {
     welcome::page(ui, "gallery-welcome", 0.08, |ui| {
+        // The gallery has no logo of its own: an icon in the accent stands in, at a logo's size.
+        let (logo, _) = ui.allocate_exact_size(Vec2::splat(tokens::LOGO_SIZE), Sense::hover());
+        icons::paint(ui.painter(), logo, Icon::Dashboard, Ink::Accent);
         welcome::heading(ui, "Trellis", "The frame every program shares");
         ui.columns(2, |columns| {
             if let [left, right] = columns {

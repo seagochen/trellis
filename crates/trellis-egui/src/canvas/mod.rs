@@ -14,7 +14,9 @@
 //! - [`area`]: a diagram's canvas, for a view that handles its own dragging;
 //! - [`bar`]: the zoom buttons ([`ViewBar::standard`] the icon set's, with the standard
 //!   shortcuts' keys), the bar under a canvas with the program's slots, the navigator;
-//! - [`label`]: a label drawn on the content, as a class's chip over a shape.
+//! - [`label`]: a label drawn on the content, as a class's chip over a shape;
+//! - [`zoomed_font`]: text that grows and shrinks with the content (a diagram box's name), its
+//!   size the look's times the zoom.
 //!
 //! # Drawing a program's own content
 //!
@@ -125,9 +127,9 @@ mod tests;
 
 use std::ops::RangeInclusive;
 
-use egui::{Painter, Pos2, Rect, Response, Sense, Ui, Vec2};
+use egui::{FontId, Painter, Pos2, Rect, Response, Sense, Ui, Vec2};
 
-use crate::look::{CANVAS_FIT_MARGIN, Palette};
+use crate::look::{CANVAS_FIT_MARGIN, CANVAS_TEXT_MAX_SIZE, CANVAS_TEXT_MIN_SIZE, Palette};
 
 pub use bar::{
     ViewBar, ViewTool, ZOOM_FIT, ZOOM_IN, ZOOM_OUT, ZoomAsk, navigator, view_bar, view_bar_panel, zoom_buttons,
@@ -159,6 +161,21 @@ pub fn wheel_zoom(ui: &Ui, response: &Response) -> Option<f32> {
     }
     let factor = (scroll.y * WHEEL_RATE).exp() * pinch;
     (factor != 1.0).then_some(factor)
+}
+
+/// The size text of the look's `size` (a look `*_SIZE`) is drawn at on content shown at
+/// `zoom`, so it grows and shrinks with the content it labels: `size × zoom`, held between
+/// [`CANVAS_TEXT_MIN_SIZE`] and [`CANVAS_TEXT_MAX_SIZE`] (a NaN gives the least). For text that
+/// keeps its size on the screen whatever the zoom (a label over a picture), use the look's
+/// size as it is.
+pub fn zoomed_size(size: f32, zoom: f32) -> f32 {
+    let zoomed = size * zoom;
+    if zoomed.is_nan() { CANVAS_TEXT_MIN_SIZE } else { zoomed.clamp(CANVAS_TEXT_MIN_SIZE, CANVAS_TEXT_MAX_SIZE) }
+}
+
+/// The proportional font of [`zoomed_size`]: text of the look's `size` on content at `zoom`.
+pub fn zoomed_font(size: f32, zoom: f32) -> FontId {
+    FontId::proportional(zoomed_size(size, zoom))
 }
 
 /// The zoom at which content `size` across fits `room`, keeping its shape: the one rule of
@@ -311,6 +328,12 @@ impl Viewport {
         false
     }
 
+    /// The font of text of the look's `size` drawn on the content at this zoom
+    /// ([`zoomed_font`]).
+    pub fn font(&self, size: f32) -> FontId {
+        zoomed_font(size, self.zoom)
+    }
+
     /// The frame's transform for a view at `rect` of content `size` across.
     pub fn view(self, rect: Rect, size: Vec2) -> View {
         View { rect, zoom: self.zoom, origin: rect.min + self.pan, size }
@@ -381,6 +404,12 @@ impl View {
     /// The part of the content in view, in content units.
     pub fn shown(&self) -> Rect {
         Rect::from_two_pos(self.to_content(self.rect.min), self.to_content(self.rect.max))
+    }
+
+    /// The font of text of the look's `size` drawn on the content at this frame's zoom
+    /// ([`zoomed_font`]).
+    pub fn font(&self, size: f32) -> FontId {
+        zoomed_font(size, self.zoom)
     }
 }
 

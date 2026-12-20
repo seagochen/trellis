@@ -45,6 +45,54 @@ fn a_number_in_an_expression_or_across_lines_is_found() {
 }
 
 #[test]
+fn spacing_set_by_hand_and_a_grid_s_spacing_as_numbers_are_found() {
+    let text = "ui.spacing_mut().item_spacing.x = 4.0;\nspacing.item_spacing = Vec2::new(SPACE_S, 2.0);\n\
+                ui.spacing_mut().interact_size.y += 6.0;\negui::Grid::new(\"g\").spacing([16.0, 4.0]);\n\
+                ui.spacing_mut().interact_size.y = CONTROL_HEIGHT;\nspacing.item_spacing.x *= 0.5;\n\
+                let same = item_spacing.x == 4.0;\nlet across = ui.spacing().item_spacing.x;\n\
+                ui.spacing_mut().item_spacing.y = 0.0;\negui::Grid::new(\"g\").spacing(GRID_GAP);\n\
+                let f = |ui: &mut Ui| ui.spacing_mut().item_spacing.x = 3.0;\n";
+    assert_eq!(found(text), vec![("spacing", 1), ("spacing", 2), ("spacing", 3), ("grid-spacing", 4), ("spacing", 11)]);
+}
+
+#[test]
+fn a_painted_shape_s_radius_as_a_number_is_found_not_its_rectangle_s() {
+    let text = "painter.rect_filled(rect.expand(2.0), 3.0, fill);\n\
+                painter.rect_filled(rect.expand(2.0), RADIUS, fill);\npainter.circle_filled(at, 2.5, ink);\n\
+                painter.circle_filled(at, size / 2.0, ink);\npainter.rect(rect, 0.0, fill, stroke, kind);\n\
+                Shape::rect_stroke(rect, 4, stroke, StrokeKind::Inside);\n\
+                painter.circle_stroke(pos2(1.0, 2.0), REACH, stroke);\nlet r = response.rect;\n";
+    assert_eq!(found(text), vec![("shape-radius", 1), ("shape-radius", 3), ("shape-radius", 6)]);
+}
+
+#[test]
+fn a_constant_named_as_a_look_token_is_found() {
+    let text = "const CODE_SIZE: f32 = 13.0;\npub(crate) const NAV_WIDTH: f32 = 230.0;\n\
+                const ABOUT_LOGO_SIZE: f32 = 64.0;\nconst fn ROW_HEIGHT() {}\nlet x = look::ROW_HEIGHT;\n";
+    assert_eq!(found(text), vec![("shadow", 1), ("shadow", 2)]);
+}
+
+/// The look's names the shadow rule knows are those the look declares, no more and no less.
+#[test]
+fn the_look_s_names_are_the_look_s_tokens() -> io::Result<()> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut declared = Vec::new();
+    for file in ["src/look.rs", "src/look/annotate.rs", "src/look/chart.rs"] {
+        let text = std::fs::read_to_string(root.join(file))?;
+        declared.extend(text.lines().filter_map(|line| {
+            let rest = line.strip_prefix("pub const ")?;
+            Some(rest[..rest.find(':')?].trim().to_string())
+        }));
+    }
+    declared.sort();
+    declared.dedup();
+    let mut names: Vec<String> = LOOK_NAMES.iter().map(|name| name.to_string()).collect();
+    names.sort();
+    assert_eq!(names, declared, "conventions/names.rs is out of step with the look");
+    Ok(())
+}
+
+#[test]
 fn named_colours_are_found_but_transparent_and_placeholder_are_not() {
     let text =
         "Color32::RED;\nColor32::TRANSPARENT;\nColor32::PLACEHOLDER;\nColor32::from_gray(9);\nColor32::default();\n";
@@ -136,7 +184,9 @@ fn sources_are_read_with_paths_from_the_root() -> io::Result<()> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let sources = read(root, &["src/conventions"])?;
     let paths: Vec<&str> = sources.iter().map(|source| source.path.as_str()).collect();
-    assert_eq!(paths, vec!["src/conventions/mod.rs", "src/conventions/scan.rs", "src/conventions/tests.rs"]);
+    let wanted =
+        ["src/conventions/mod.rs", "src/conventions/names.rs", "src/conventions/scan.rs", "src/conventions/tests.rs"];
+    assert_eq!(paths, wanted);
     assert!(read(root, &["no-such-folder"]).is_err());
     Ok(())
 }

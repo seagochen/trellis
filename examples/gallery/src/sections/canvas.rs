@@ -1,8 +1,9 @@
 //! Canvas: the same small picture in two canvases, one fitted as `Fit::Natural` (never past
 //! 100 %: content looked at) and one as `Fit::Fill` (as large as the view: content worked on),
-//! each with the bar of zoom buttons under it and a labelled box drawn on the content.
+//! each with the bar of zoom buttons under it, a labelled box drawn on the content, and the
+//! sun's name in text that grows and shrinks with the zoom.
 
-use egui::{Pos2, Rect, Ui, Vec2};
+use egui::{Align2, Pos2, Rect, Ui, Vec2};
 use trellis::annotate::geometry::Geometry;
 use trellis::annotate::paint::{Emphasis, paint_shape};
 use trellis::egui::canvas::{self, Canvas, Fit, IMAGE_ZOOMS, ViewBar};
@@ -20,6 +21,8 @@ const BOX: Rect = Rect { min: Pos2::new(60.0, 40.0), max: Pos2::new(170.0, 120.0
 const SKY: [u8; 4] = [140, 180, 220, 255];
 /// The sun on the sky.
 const SUN: [u8; 4] = [250, 220, 140, 255];
+/// The sun's name, written on the sky: part of the picture, the same in every theme.
+const SUN_INK: [u8; 4] = [40, 60, 90, 255];
 
 /// The two canvases.
 pub struct State {
@@ -59,6 +62,9 @@ fn view(ui: &mut Ui, canvas: &mut Canvas, title: &str) {
         let picture = view.rect_to_screen(Rect::from_min_size(Pos2::ZERO, PICTURE));
         painter.rect_filled(picture, 0.0, data_colour(SKY));
         painter.circle_filled(picture.center(), picture.height() / 5.0, data_colour(SUN));
+        // Text of the content's own, at the look's size times the zoom: it scales with the sun.
+        let under_sun = view.to_screen(Pos2::new(PICTURE.x / 2.0, PICTURE.y * 0.84));
+        painter.text(under_sun, Align2::CENTER_TOP, "sun", view.font(tokens::SMALL_SIZE), data_colour(SUN_INK));
         // The class's colour is the program's data: the look's second chart hue stands in for it.
         let class = ClassColour::from(Palette::of(ui).chart().categorical[1]);
         paint_shape(&painter, &view, &Geometry::Rect(BOX), class, Emphasis::Plain);

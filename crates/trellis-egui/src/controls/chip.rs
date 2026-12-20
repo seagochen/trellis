@@ -7,11 +7,15 @@
 //! colour the program declares in its scheme (`Ink::Custom`), or a data colour
 //! (`Ink::Data`): a class's colour, as the program's data says it
 //! ([`ClassColour`](crate::look::chart::ClassColour)), never a colour the program makes up.
+//!
+//! Where no widget is laid out (over a drawing, in a row painted by hand, in a button's
+//! corner) [`paint_chip`] paints the same tag with a painter alone, outlined in its ink so it
+//! stands apart from whatever is under it.
 use std::sync::Arc;
 
 use crate::look::{CHIP_ICON_GAP, CHIP_ICON_SIZE, CHIP_PAD_X, CHIP_PAD_Y, CHIP_RADIUS, Fill, Ink, Palette, TAG_MARGIN};
 use crate::text::elided_galley_raw;
-use egui::{Color32, Galley, ImageSource, Rect, Response, Sense, Ui, Vec2};
+use egui::{Align2, Color32, Galley, ImageSource, Painter, Rect, Response, Sense, Stroke, StrokeKind, Ui, Vec2};
 
 /// The tinted background fill of a chip in `colour`, tuned for the active theme.
 pub(crate) fn chip_fill(ui: &Ui, colour: Color32) -> Color32 {
@@ -96,6 +100,55 @@ fn icon_space(icon: bool) -> f32 {
     if icon { CHIP_ICON_SIZE + CHIP_ICON_GAP } else { 0.0 }
 }
 
+/// A chip painted with `painter` alone, where no widget is laid out: over a drawing, in a row
+/// painted by hand, in a button's corner. Tinted with `colour` as a [`chip`] is and outlined in
+/// its ink, `icon` before its caption, it is placed inside `room` as `align` says (its left
+/// middle for a row of tags, its bottom right for a corner) and is at most as wide as `room`,
+/// the caption cut short with an ellipsis beyond. Its colours follow the theme of the
+/// painter's context ([`Ink::resolve_ctx`]). Where it was painted ([`Rect::NOTHING`] for no
+/// text or no room); it takes no input, so a program that wants a tooltip on it asks over that
+/// rect.
+pub fn paint_chip(
+    painter: &Painter,
+    room: Rect,
+    align: Align2,
+    text: &str,
+    colour: Ink,
+    icon: Option<ImageSource<'_>>,
+) -> Rect {
+    if text.is_empty() || !room.is_positive() {
+        return Rect::NOTHING;
+    }
+    let ctx = painter.ctx();
+    let palette = Palette::of_ctx(ctx);
+    let hue = colour.hue_ctx(ctx);
+    let ink = palette.tag_ink(hue);
+    let font = egui::TextStyle::Small.resolve(&ctx.global_style());
+    let max_text = (room.width() - CHIP_PAD_X - icon_space(icon.is_some())).max(0.0);
+    let galley = elided_galley_raw(painter, text, max_text, font, ink);
+    let rect = align.align_size_within_rect(chip_size(&galley, icon.is_some(), room.width()), room);
+    let colours = Colours { fill: palette.tint(hue), ink, edge: Some(palette.line(ink)) };
+    paint_at(painter, rect, galley, colours, icon);
+    rect
+}
+
+/// The colours a chip is painted in: its tint, its caption's and icon's ink, and its edge
+/// when it has one.
+struct Colours {
+    fill: Color32,
+    ink: Color32,
+    edge: Option<Stroke>,
+}
+
+/// The size of a chip holding `galley` after an icon (when `icon`), at most `max_width` across.
+fn chip_size(galley: &Galley, icon: bool, max_width: f32) -> Vec2 {
+    let min_height = if icon { CHIP_ICON_SIZE } else { 0.0 };
+    Vec2::new(
+        (CHIP_PAD_X + icon_space(icon) + galley.size().x).min(max_width),
+        galley.size().y.max(min_height) + CHIP_PAD_Y,
+    )
+}
+
 /// Allocate and paint a chip at most `max_width` wide holding `galley` after `icon`.
 fn paint_bounded(
     ui: &mut Ui,
@@ -104,23 +157,27 @@ fn paint_bounded(
     icon: Option<ImageSource<'_>>,
     max_width: f32,
 ) -> Response {
-    let space = icon_space(icon.is_some());
-    let min_height = if icon.is_some() { CHIP_ICON_SIZE } else { 0.0 };
-    let size =
-        Vec2::new((CHIP_PAD_X + space + galley.size().x).min(max_width), galley.size().y.max(min_height) + CHIP_PAD_Y);
-    let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
+    let (rect, response) = ui.allocate_exact_size(chip_size(&galley, icon.is_some(), max_width), Sense::hover());
     let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
-    painter.rect_filled(rect, f32::from(CHIP_RADIUS), chip_fill(ui, colour));
-    let ink = chip_ink(ui, colour);
+    let colours = Colours { fill: chip_fill(ui, colour), ink: chip_ink(ui, colour), edge: None };
+    paint_at(&painter, rect, galley, colours, icon);
+    response
+}
+
+/// Paint a chip at `rect` in `colours`: its tint, its edge, `icon` and `galley` after it, all
+/// clipped to the chip.
+fn paint_at(painter: &Painter, rect: Rect, galley: Arc<Galley>, colours: Colours, icon: Option<ImageSource<'_>>) {
+    let painter = painter.with_clip_rect(rect.intersect(painter.clip_rect()));
+    let edge = colours.edge.unwrap_or(Stroke::NONE);
+    painter.rect(rect, f32::from(CHIP_RADIUS), colours.fill, edge, StrokeKind::Inside);
     let mut text_left = rect.left() + CHIP_PAD_X / 2.0;
     if let Some(icon) = icon {
         let at = egui::pos2(text_left + CHIP_ICON_SIZE / 2.0, rect.center().y);
-        crate::icons::paint_raw(ui.painter(), Rect::from_center_size(at, Vec2::splat(CHIP_ICON_SIZE)), icon, ink);
-        text_left += space;
+        crate::icons::paint_raw(&painter, Rect::from_center_size(at, Vec2::splat(CHIP_ICON_SIZE)), icon, colours.ink);
+        text_left += icon_space(true);
     }
     let text_top = rect.center().y - galley.size().y / 2.0;
-    painter.galley(egui::pos2(text_left, text_top), galley, ink);
-    response
+    painter.galley(egui::pos2(text_left, text_top), galley, colours.ink);
 }
 
 #[cfg(test)]
@@ -205,6 +262,67 @@ mod tests {
                 assert!(ratio >= palette.ink_floor(), "{}: {colour:?}: {ink:?} on {fill:?}: {ratio:.2}", theme.label());
             }
         }
+    }
+
+    /// A painted chip sits in its room as aligned, never wider than the room, its caption cut
+    /// to fit; its caption and edge read on its tint in every theme, whatever its colour.
+    #[test]
+    fn a_painted_chip_is_placed_in_its_room_and_reads_in_every_theme() {
+        let room = Rect::from_min_size(egui::pos2(100.0, 100.0), Vec2::new(120.0, 40.0));
+        for theme in crate::look::Theme::ALL {
+            let palette = theme.palette();
+            let ctx = crate::testing::in_theme(theme);
+            let class = Ink::Data(ClassColour::rgba(240, 220, 40, 255));
+            let tones = [Tone::Success, Tone::Warning, Tone::Danger].map(Ink::Tone);
+            for colour in [Ink::Accent, Ink::Muted].into_iter().chain(tones).chain([class]) {
+                let mut placed = [Rect::NOTHING; 3];
+                let output = crate::testing::frame_ctx(&ctx, Vec::new(), |ui| {
+                    let painter = ui.painter();
+                    placed[0] = paint_chip(painter, room, Align2::LEFT_CENTER, "main", colour, Some(icon()));
+                    placed[1] = paint_chip(painter, room, Align2::RIGHT_BOTTOM, "Pro", colour, None);
+                    placed[2] = paint_chip(painter, room, Align2::LEFT_TOP, "a branch name far too long", colour, None);
+                });
+                let [row, corner, cut] = placed;
+                assert_eq!(row.left(), room.left(), "{}", theme.label());
+                assert!((row.center().y - room.center().y).abs() < 0.01, "{}", theme.label());
+                assert_eq!(corner.right_bottom(), room.right_bottom(), "{}", theme.label());
+                let filled = room.width() - CHIP_PAD_X..=room.width();
+                assert!(filled.contains(&cut.width()), "{}: cut to its room: {cut:?}", theme.label());
+                for (rect, fill, edge) in
+                    crate::testing::shapes(&output.shapes).iter().filter_map(|shape| match shape {
+                        egui::Shape::Rect(chip) => Some((chip.rect, chip.fill, chip.stroke)),
+                        _ => None,
+                    })
+                {
+                    assert!(placed.contains(&rect), "{}: {rect:?}", theme.label());
+                    assert!(fill.is_opaque(), "{}: {fill:?}", theme.label());
+                    assert_eq!(edge.width, palette.line_width(), "{}", theme.label());
+                    let ratio = crate::look::contrast_ratio(edge.color, fill);
+                    assert!(ratio >= palette.ink_floor(), "{}: {colour:?}: edge {ratio:.2}", theme.label());
+                }
+                for shape in crate::testing::shapes(&output.shapes) {
+                    if let egui::Shape::Text(text) = shape {
+                        assert!(text.galley.size().x <= room.width() - CHIP_PAD_X, "{}: cut to fit", theme.label());
+                        let ink = text.galley.job.sections[0].format.color;
+                        let fill = palette.tint(colour.hue_ctx(&ctx));
+                        let ratio = crate::look::contrast_ratio(ink, fill);
+                        assert!(ratio >= palette.ink_floor(), "{}: {colour:?}: {ratio:.2}", theme.label());
+                    }
+                }
+            }
+        }
+    }
+
+    /// No text, or no room, paints nothing.
+    #[test]
+    fn a_painted_chip_without_text_or_room_is_nothing() {
+        let ctx = crate::testing::themed(false);
+        let output = crate::testing::frame_ctx(&ctx, Vec::new(), |ui| {
+            let room = Rect::from_min_size(egui::Pos2::ZERO, Vec2::splat(40.0));
+            assert_eq!(paint_chip(ui.painter(), room, Align2::LEFT_TOP, "", RED, None), Rect::NOTHING);
+            assert_eq!(paint_chip(ui.painter(), Rect::NOTHING, Align2::LEFT_TOP, "x", RED, None), Rect::NOTHING);
+        });
+        assert!(crate::testing::texts(&output.shapes).is_empty());
     }
 
     #[test]

@@ -1,7 +1,7 @@
-//! Controls: every button variant at rest and disabled, the tool buttons, the fields, chips,
-//! toggles, sliders and choice lists.
+//! Controls: every button variant at rest and disabled, the tool buttons, the fields, number
+//! fields, chips (laid out, and painted where no widget is), toggles, sliders and choice lists.
 
-use egui::{Slider, Ui, Vec2};
+use egui::{Align2, Rect, Sense, Slider, Ui, Vec2};
 use trellis::egui::controls::{self, ButtonVariant, Suggestion};
 use trellis::egui::icons::Icon;
 use trellis::egui::look::{self as tokens, Ink, Tone};
@@ -21,6 +21,9 @@ pub struct State {
     mode: String,
     size: String,
     suggestion: usize,
+    port: u16,
+    limit: f64,
+    scale: f32,
 }
 
 impl Default for State {
@@ -36,6 +39,9 @@ impl Default for State {
             mode: "detect".to_string(),
             size: "Medium".to_string(),
             suggestion: 0,
+            port: 8080,
+            limit: 12.5,
+            scale: 1.0,
         }
     }
 }
@@ -63,7 +69,9 @@ pub fn show(ui: &mut Ui, state: &mut State) {
     group(ui, "Buttons", buttons);
     group(ui, "Tool buttons", tools);
     group(ui, "Fields", |ui| fields(ui, state));
+    group(ui, "Number fields", |ui| numbers(ui, state));
     group(ui, "Chips", chips);
+    group(ui, "Painted chips", painted_chips);
     group(ui, "Toggles, sliders and choices", |ui| choosing(ui, state));
 }
 
@@ -191,6 +199,55 @@ fn chips(ui: &mut Ui) {
         None,
         220.0,
     );
+}
+
+/// Number fields: a whole number in its range, a size with its unit and one decimal, a factor
+/// with a sign before it, and one that cannot be changed now.
+fn numbers(ui: &mut Ui, state: &mut State) {
+    ui.horizontal_wrapped(|ui| {
+        ui.label("Port");
+        ui.add(controls::number_field(&mut state.port).range(1..=u16::MAX));
+        ui.add_space(tokens::SPACE_L);
+        ui.label("Cache limit");
+        ui.add(controls::number_field(&mut state.limit).range(1.0..=512.0).speed(0.5).decimals(1).suffix(" GB"));
+        ui.add_space(tokens::SPACE_L);
+        ui.label("Scale");
+        ui.add(controls::number_field(&mut state.scale).range(0.0..=4.0).speed(0.05).decimals(2).prefix("× "));
+        ui.add_space(tokens::SPACE_L);
+        let mut fixed = 3_u32;
+        ui.add_enabled(false, controls::number_field(&mut fixed).suffix(" threads"));
+        caption(ui, "disabled");
+    });
+    caption(ui, "Drag across to change a number (Shift for finer steps), or click to type one.");
+}
+
+/// Chips painted with a painter alone: a row of tags drawn by hand, each placed by its left
+/// middle and the row cut at its end, and a tag in a tool button's corner.
+fn painted_chips(ui: &mut Ui) {
+    let (row, _) = ui.allocate_exact_size(Vec2::new(tokens::DIALOG_NARROW_WIDTH, tokens::ROW_HEIGHT), Sense::hover());
+    let painter = ui.painter_at(row);
+    let tags = [
+        ("main", Ink::Accent, Some(Icon::Branch)),
+        ("origin/main", Ink::Tone(Tone::Success), Some(Icon::Remote)),
+        ("v2.0", Ink::Tone(Tone::Warning), Some(Icon::Tag)),
+        ("a branch whose name runs past the row", Ink::Muted, None),
+    ];
+    let mut left = row.left();
+    for (text, colour, icon) in tags {
+        let room = Rect::from_min_max(egui::pos2(left, row.top()), row.max);
+        let chip = controls::paint_chip(&painter, room, Align2::LEFT_CENTER, text, colour, icon.map(Into::into));
+        left = chip.right() + tokens::SPACE_XS;
+        if left >= row.right() {
+            break;
+        }
+    }
+    ui.horizontal(|ui| {
+        let square = Vec2::splat(tokens::ACTIVITY_SIZE);
+        let tool = controls::icon_button(ui, Icon::Polygon, "Polygon", ButtonVariant::Secondary, square);
+        let corner = tool.rect.shrink(tokens::SPACE_XXS);
+        controls::paint_chip(ui.painter(), corner, Align2::RIGHT_BOTTOM, "Pro", Ink::Accent, None);
+        caption(ui, "A painted chip in a tool button's corner.");
+    });
 }
 
 /// The toggle, sliders and choice menus.
