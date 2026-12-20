@@ -120,8 +120,10 @@ cargo run -p trellis-gallery -- --shots <目录> [--only <分区名>] [--themes 
 `crates/trellis-colormap/src/tables.rs` 中的色图数据来源：
 
 - turbo：Copyright 2019 Google LLC，Apache License 2.0；
-- viridis、inferno：Stéfan van der Walt、Nathaniel Smith、Eric Firing，CC0；
-- jet、hot：matplotlib 的色图数据，matplotlib 许可证。
+- viridis、inferno：Nathaniel J. Smith、Stéfan van der Walt、Eric Firing，CC0；
+- jet、hot：matplotlib 的分段色图数据，Copyright (c) 2012- Matplotlib Development Team，matplotlib 许可证。
+
+许可证全文与对数据所做修改的说明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)；`crates/trellis-colormap/tools/generate_tables.py` 可重新生成色表。
 
 ## 许可证
 

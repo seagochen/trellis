@@ -31,15 +31,20 @@
 //!
 //! Each map is a table of 256 colours read as matplotlib reads its maps: the colour at `t` is
 //! entry `floor(t × 256)` (the last for `t = 1`), so the colours at 0, 0.5 and 1 are
-//! matplotlib's to the unit. The tables were generated with matplotlib 3.11 from:
+//! matplotlib's to the unit. `tools/generate_tables.py` regenerates the tables with
+//! matplotlib 3.11.2 from:
 //!
 //! - viridis and inferno: Nathaniel J. Smith, Stéfan van der Walt and Eric Firing's maps
 //!   for matplotlib, released under CC0 (public domain dedication);
 //! - turbo: Anton Mikhailov's map, Copyright 2019 Google LLC, under the Apache License,
-//!   Version 2.0 (<https://www.apache.org/licenses/LICENSE-2.0>), as matplotlib ships it;
-//! - jet and hot: matplotlib's piecewise-linear segment data, sampled at 256 points;
+//!   Version 2.0, as matplotlib ships it;
+//! - jet and hot: matplotlib's piecewise-linear segment data, sampled at 256 points,
+//!   Copyright (c) 2012- Matplotlib Development Team, under the matplotlib License;
 //! - grayscale: the identity ramp; ironbow: seven stops (black, blue-violet, violet, red,
 //!   orange, yellow, white) interpolated linearly.
+//!
+//! The full licence texts and a summary of the changes made to the matplotlib data are in the
+//! crate's `THIRD_PARTY_NOTICES.md`.
 
 mod place;
 mod tables;
@@ -217,6 +222,22 @@ impl Shading {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The crate's notices and the repository's are one text: the crate ships on its own.
+    #[test]
+    fn third_party_notices_are_the_same_in_the_crate_and_the_repository() {
+        let crate_notices = include_str!("../THIRD_PARTY_NOTICES.md");
+        let repository_notices = include_str!("../../../THIRD_PARTY_NOTICES.md");
+        assert_eq!(crate_notices, repository_notices);
+        for needle in [
+            "Copyright (c) 2012- Matplotlib Development Team; All Rights Reserved",
+            "Copyright 2019 Google LLC",
+            "TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION",
+            "License agreement for matplotlib versions 1.3.0 and later",
+        ] {
+            assert!(crate_notices.contains(needle), "{needle}");
+        }
+    }
 
     /// The colours at 0, 0.5 and 1 straight from matplotlib 3.11's own call
     /// (`round(cmap(t)[:3] * 255)`, the map resampled to 256 entries where it is segment data).

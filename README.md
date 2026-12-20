@@ -120,8 +120,13 @@ The conventions and the checks to run before committing are in [AGENTS.md](AGENT
 The colour maps in `crates/trellis-colormap/src/tables.rs` are data from:
 
 - turbo: Copyright 2019 Google LLC, Apache License 2.0;
-- viridis and inferno: by Stéfan van der Walt, Nathaniel Smith and Eric Firing, CC0;
-- jet and hot: matplotlib's colour map data, under the matplotlib license.
+- viridis and inferno: by Nathaniel J. Smith, Stéfan van der Walt and Eric Firing, CC0;
+- jet and hot: matplotlib's segment data, Copyright (c) 2012- Matplotlib Development Team,
+  under the matplotlib License.
+
+The full licence texts and the changes made to the data are in
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md);
+`crates/trellis-colormap/tools/generate_tables.py` regenerates the tables.
 
 ## License
 
