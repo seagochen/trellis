@@ -28,7 +28,9 @@ pub enum Grip {
     Turn,
 }
 
-/// What a press with the select tool is on, in the order it is looked for.
+/// What a press with the select tool is on. Looked for in this order: a handle of the selected
+/// box, a vertex of the selected shape, an edge of the selected polygon, a vertex of any shape,
+/// the topmost shape.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Hit {
     /// A handle of the selected box.
@@ -85,14 +87,23 @@ fn vertices(shape: usize, geometry: &Geometry, view: &View) -> Vec<((usize, usiz
     geometry.points().iter().enumerate().map(|(index, point)| ((shape, index), view.to_screen(*point))).collect()
 }
 
+/// The vertex of the selected shape nearest `pointer` (screen) within [`ANNOTATE_GRAB`]: the
+/// shape's index and the vertex's.
+fn selected_vertex_at(
+    shapes: &[Geometry],
+    selected: Option<usize>,
+    view: &View,
+    pointer: Pos2,
+) -> Option<(usize, usize)> {
+    let index = selected?;
+    nearest_point(vertices(index, shapes.get(index)?, view), pointer, ANNOTATE_GRAB)
+}
+
 /// The vertex (of a quad, a polygon or a point) nearest `pointer` (screen) within
 /// [`ANNOTATE_GRAB`]: the selected shape's first, then the nearest of all the shapes' (the
 /// topmost between two as near). The shape's index and the vertex's.
 pub fn vertex_at(shapes: &[Geometry], selected: Option<usize>, view: &View, pointer: Pos2) -> Option<(usize, usize)> {
-    let picked = selected
-        .and_then(|index| shapes.get(index).map(|geometry| vertices(index, geometry, view)))
-        .and_then(|points| nearest_point(points, pointer, ANNOTATE_GRAB));
-    picked.or_else(|| {
+    selected_vertex_at(shapes, selected, view, pointer).or_else(|| {
         let all = shapes.iter().enumerate().rev().flat_map(|(index, geometry)| vertices(index, geometry, view));
         nearest_point(all, pointer, ANNOTATE_GRAB)
     })
@@ -124,19 +135,24 @@ pub fn handle_at(geometry: &Geometry, handles: Handles, view: &View, pointer: Po
 }
 
 /// What `pointer` (screen) is on, looked for in this order: a handle of the selected box, a
-/// vertex (the selected shape's first), an edge of the selected polygon, the topmost shape.
+/// vertex of the selected shape, an edge of the selected polygon, a vertex of any shape, the
+/// topmost shape. What is drawn on the selected shape comes before the other shapes' vertices,
+/// which are not drawn.
 pub fn hit(shapes: &[Geometry], selected: Option<usize>, handles: Handles, view: &View, pointer: Pos2) -> Option<Hit> {
     let chosen = selected.and_then(|index| shapes.get(index));
     if let Some(grip) = chosen.and_then(|geometry| handle_at(geometry, handles, view, pointer)) {
         return Some(Hit::Handle(grip));
     }
-    if let Some((shape, index)) = vertex_at(shapes, selected, view, pointer) {
+    if let Some((shape, index)) = selected_vertex_at(shapes, selected, view, pointer) {
         return Some(Hit::Vertex { shape, index });
     }
     if let Some(Geometry::Polygon(points)) = chosen
         && let Some((edge, at)) = edge_at(points, true, view, pointer)
     {
         return Some(Hit::Edge { edge, at });
+    }
+    if let Some((shape, index)) = vertex_at(shapes, selected, view, pointer) {
+        return Some(Hit::Vertex { shape, index });
     }
     shape_at(shapes, view.to_content(pointer)).map(Hit::Shape)
 }
@@ -183,7 +199,7 @@ mod tests {
             assert_eq!(edge_at(&shapes[0].points(), true, &view, middle + vec2(0.0, -(ANNOTATE_GRAB + 0.5))), None);
             let rect = Geometry::Rect(Rect::from_min_max(pos2(20.0, 20.0), pos2(60.0, 60.0)));
             let handle = view.to_screen(pos2(60.0, 60.0)) + vec2(ANNOTATE_HANDLE_REACH - 0.5, 0.0);
-            let grip = Grip::Edges(Edges::of([false, false, true, true]));
+            let grip = Grip::Edges(Edges::from([false, false, true, true]));
             assert_eq!(handle_at(&rect, Handles::Resize, &view, handle), Some(grip), "zoom {zoom}");
             let beyond = handle + vec2(1.0, 0.0);
             assert_eq!(handle_at(&rect, Handles::Resize, &view, beyond), None, "zoom {zoom}");
@@ -211,7 +227,7 @@ mod tests {
         let view = view(2.0);
         let screen = |x: f32, y: f32| view.to_screen(pos2(x, y));
         let handle = hit(&shapes, Some(0), Handles::Resize, &view, screen(30.0, 20.0));
-        assert_eq!(handle, Some(Hit::Handle(Grip::Edges(Edges::of([false, false, true, false])))));
+        assert_eq!(handle, Some(Hit::Handle(Grip::Edges(Edges::from([false, false, true, false])))));
         let turn = hit(&shapes, Some(0), Handles::Turn, &view, screen(30.0, 30.0));
         assert_eq!(turn, Some(Hit::Handle(Grip::Turn)));
         assert_eq!(
@@ -229,6 +245,22 @@ mod tests {
         let turned = Geometry::Rotated { rect: Rect::from_min_max(pos2(40.0, 40.0), pos2(60.0, 50.0)), angle: 90.0 };
         let right = box_handles(Rect::from_min_max(pos2(40.0, 40.0), pos2(60.0, 50.0)), 90.0)[3].at;
         let grip = handle_at(&turned, Handles::Resize, &view, view.to_screen(right));
-        assert_eq!(grip, Some(Grip::Edges(Edges::of([false, false, true, false]))));
+        assert_eq!(grip, Some(Grip::Edges(Edges::from([false, false, true, false]))));
+    }
+
+    #[test]
+    fn the_selected_polygons_edge_comes_before_another_shapes_hidden_vertex() {
+        let square = Geometry::Polygon(vec![pos2(50.0, 50.0), pos2(90.0, 50.0), pos2(90.0, 90.0), pos2(50.0, 90.0)]);
+        // Another shape, above it, with a vertex on the square's top edge.
+        let triangle = Geometry::Polygon(vec![pos2(70.0, 50.0), pos2(70.0, 20.0), pos2(95.0, 20.0)]);
+        let shapes = [square, triangle];
+        let view = view(2.0);
+        let on = view.to_screen(pos2(70.0, 50.0));
+        assert!(matches!(hit(&shapes, Some(0), Handles::Resize, &view, on), Some(Hit::Edge { edge: 0, .. })));
+        assert_eq!(hit(&shapes, None, Handles::Resize, &view, on), Some(Hit::Vertex { shape: 1, index: 0 }));
+        assert_eq!(hit(&shapes, Some(1), Handles::Resize, &view, on), Some(Hit::Vertex { shape: 1, index: 0 }));
+        // The selected shape's own vertex still comes before its edges.
+        let corner = view.to_screen(pos2(90.0, 50.0));
+        assert_eq!(hit(&shapes, Some(0), Handles::Resize, &view, corner), Some(Hit::Vertex { shape: 0, index: 1 }));
     }
 }

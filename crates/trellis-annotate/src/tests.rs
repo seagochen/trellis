@@ -1,15 +1,17 @@
 //! The tools on a real canvas in a harness: clicks, drags and keys read from egui, and what is
 //! drawn in every theme, its sizes the look's.
 
+mod read_events;
+
 use egui::epaint::ColorMode;
 use egui::{Color32, Event, Key as EguiKey, Modifiers, PointerButton, Pos2, Rect, Shape, Vec2, pos2, vec2};
 use egui_kittest::Harness;
-use trellis_egui::canvas::{Canvas, View};
+use trellis_egui::canvas::{Canvas, CanvasResponse, Pan, View};
 use trellis_egui::look::annotate::{
-    ANNOTATE_EMPHASIS, ANNOTATE_HANDLE, ANNOTATE_RING, ANNOTATE_RING_WIDTH, ANNOTATE_VERTEX, ANNOTATE_VERTEX_PICKED,
-    AnnotateColours,
+    ANNOTATE_EMPHASIS_WIDTH, ANNOTATE_HANDLE, ANNOTATE_RING, ANNOTATE_RING_WIDTH, ANNOTATE_VERTEX,
+    ANNOTATE_VERTEX_PICKED, AnnotateColours,
 };
-use trellis_egui::look::{Look, Theme};
+use trellis_egui::look::{Ink, Look, Theme};
 use trellis_egui::testing;
 
 use crate::geometry::Geometry;
@@ -18,12 +20,14 @@ use crate::paint::{Emphasis, paint_drawing, paint_handles, paint_placing, paint_
 use crate::tools::{
     Edit, Event as ToolEvent, Modifiers as ToolModifiers, PolygonTool, RectTool, SelectTool, read_events,
 };
-use trellis_egui::look::chart::ClassColour;
+use trellis_egui::look::ClassColour;
 
 /// The picture's size, content units.
 const PICTURE: Vec2 = Vec2::new(200.0, 100.0);
 /// The colour the program gives its shapes.
 const CLASS: ClassColour = ClassColour::rgb(230, 120, 20);
+/// [`CLASS`] as the ink the drawing functions take.
+const INK: Ink = Ink::Data(CLASS);
 
 /// Which tool the board uses.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -63,7 +67,7 @@ impl Board {
     /// One frame: the canvas, the events given to the tool, what it made stored, everything
     /// drawn.
     fn show(&mut self, ui: &mut egui::Ui) {
-        let (response, view) = self.canvas.show(ui, PICTURE, false);
+        let CanvasResponse { response, view } = self.canvas.show(ui, PICTURE, Pan::Secondary);
         self.view = Some(view);
         for event in read_events(ui, &response) {
             let made = match self.using {
@@ -86,9 +90,9 @@ impl Board {
         for (index, geometry) in self.shapes.iter().enumerate() {
             let selected = self.select.selected() == Some(index);
             let shown = self.select.preview().filter(|(dragged, _)| *dragged == index).map_or(geometry, |(_, now)| now);
-            paint_shape(&painter, &view, shown, CLASS, if selected { Emphasis::Selected } else { Emphasis::Plain });
+            paint_shape(&painter, &view, shown, INK, if selected { Emphasis::Selected } else { Emphasis::Plain });
         }
-        paint_placing(&painter, &view, &self.polygon, CLASS);
+        paint_placing(&painter, &view, &self.polygon, INK);
     }
 
     /// A content point on the screen, as the last frame showed it.
@@ -177,20 +181,20 @@ fn every_theme_draws_shapes_in_the_programs_colour_and_marks_from_the_look() {
             let painter = ui.painter_at(view.rect);
             let polygon =
                 Geometry::Polygon(vec![pos2(10.0, 10.0), pos2(50.0, 10.0), pos2(50.0, 50.0), pos2(10.0, 50.0)]);
-            paint_shape(&painter, &view, &polygon, CLASS, Emphasis::Selected);
+            paint_shape(&painter, &view, &polygon, INK, Emphasis::Selected);
             let rect = Geometry::Rect(Rect::from_min_max(pos2(100.0, 10.0), pos2(140.0, 40.0)));
-            paint_shape(&painter, &view, &rect, CLASS, Emphasis::Plain);
+            paint_shape(&painter, &view, &rect, INK, Emphasis::Plain);
             paint_handles(&painter, &view, &rect, Handles::Resize);
         });
         let shapes = testing::shapes(&output.shapes);
         let theme = theme.name();
         let widths = path_widths(&shapes, CLASS.colour());
-        assert!(widths.contains(&(marks.line() + ANNOTATE_EMPHASIS)), "{theme}: selected outline {widths:?}");
+        assert!(widths.contains(&(marks.line() + ANNOTATE_EMPHASIS_WIDTH)), "{theme}: selected outline {widths:?}");
         assert!(widths.contains(&marks.line()), "{theme}: plain outline {widths:?}");
         let casing = path_widths(&shapes, marks.casing);
         assert_eq!(
             casing.contains(&(marks.line() + 2.0 * marks.casing_width())),
-            marks.high,
+            marks.high_contrast,
             "{theme}: casing {casing:?}"
         );
         assert_eq!(squares(&shapes, ANNOTATE_HANDLE, marks.mark), 8, "{theme}: handles");
@@ -198,7 +202,11 @@ fn every_theme_draws_shapes_in_the_programs_colour_and_marks_from_the_look() {
             squares(&shapes, 2.0 * ANNOTATE_VERTEX_PICKED, marks.mark),
             dots(&shapes, ANNOTATE_VERTEX_PICKED, marks.mark),
         );
-        assert_eq!((vertex_squares, vertex_dots), if marks.high { (4, 0) } else { (0, 4) }, "{theme}: vertex shapes");
+        assert_eq!(
+            (vertex_squares, vertex_dots),
+            if marks.high_contrast { (4, 0) } else { (0, 4) },
+            "{theme}: vertex shapes"
+        );
     }
 }
 
@@ -220,18 +228,18 @@ fn every_theme_draws_what_the_tools_show_from_the_look() {
                 polygon.event(&view, &ToolEvent::Press { at, modifiers });
                 polygon.event(&view, &ToolEvent::Release { at, modifiers });
             }
-            paint_placing(&painter, &view, &polygon, CLASS);
+            paint_placing(&painter, &view, &polygon, INK);
             let mut rect = RectTool::default();
             rect.event(&view, &ToolEvent::Press { at: view.to_screen(pos2(100.0, 60.0)), modifiers });
             rect.event(&view, &ToolEvent::Move { at: view.to_screen(pos2(140.0, 90.0)), modifiers });
-            paint_drawing(&painter, &view, &rect, CLASS);
+            paint_drawing(&painter, &view, &rect, INK);
             let turned =
                 Geometry::Rotated { rect: Rect::from_min_max(pos2(60.0, 40.0), pos2(90.0, 60.0)), angle: 20.0 };
             let mut select = SelectTool::default();
             select.select(Some(0));
             select.set_handles(Handles::Turn);
             paint_selection_marks(&painter, &view, &select, &[turned]);
-            paint_shape(&painter, &view, &Geometry::Point(pos2(180.0, 20.0)), CLASS, Emphasis::Plain);
+            paint_shape(&painter, &view, &Geometry::Point(pos2(180.0, 20.0)), INK, Emphasis::Plain);
         });
         let shapes = testing::shapes(&output.shapes);
         let theme = theme.name();
@@ -241,7 +249,7 @@ fn every_theme_draws_what_the_tools_show_from_the_look() {
             matches!(shape, Shape::Rect(rect) if rect.stroke.color == CLASS.colour() && rect.stroke.width == marks.line())
         });
         assert!(drawing, "{theme}: the box being dragged out");
-        let rings = if marks.high {
+        let rings = if marks.high_contrast {
             path_widths(&shapes, marks.mark).iter().filter(|width| **width == ANNOTATE_RING_WIDTH).count()
         } else {
             shapes
@@ -251,6 +259,32 @@ fn every_theme_draws_what_the_tools_show_from_the_look() {
         };
         assert_eq!(rings, 4, "{theme}: a turned box's corner rings");
         assert_eq!(dots(&shapes, ANNOTATE_VERTEX, CLASS.colour()), 1, "{theme}: the point");
+    }
+}
+
+/// Each drawing function gives back where it painted, its marks and casing included, in every
+/// theme; nothing when there was nothing to paint.
+#[test]
+fn what_is_painted_says_where_it_went() {
+    for theme in Theme::ALL {
+        let ctx = testing::in_theme(theme);
+        testing::frame_ctx(&ctx, Vec::new(), |ui| {
+            let view = View { rect: ui.max_rect(), zoom: 2.0, origin: pos2(10.0, 10.0), size: PICTURE };
+            let painter = ui.painter_at(view.rect);
+            let content = Rect::from_min_max(pos2(20.0, 20.0), pos2(60.0, 40.0));
+            let screen = view.rect_to_screen(content);
+            let shape = paint_shape(&painter, &view, &Geometry::Rect(content), INK, Emphasis::Selected);
+            assert!(shape.contains_rect(screen) && shape.width() < screen.width() + 30.0, "{shape:?} {screen:?}");
+            let handles = paint_handles(&painter, &view, &Geometry::Rect(content), Handles::Resize);
+            assert!(handles.contains_rect(screen), "{handles:?}");
+            let point = paint_shape(&painter, &view, &Geometry::Point(pos2(80.0, 20.0)), INK, Emphasis::Plain);
+            assert!(point.contains(view.to_screen(pos2(80.0, 20.0))) && point.is_positive(), "{point:?}");
+            let line = Geometry::Polygon(vec![pos2(1.0, 1.0), pos2(2.0, 2.0), pos2(3.0, 1.0)]);
+            assert_eq!(paint_handles(&painter, &view, &line, Handles::Resize), Rect::NOTHING);
+            assert_eq!(paint_placing(&painter, &view, &PolygonTool::default(), INK), Rect::NOTHING);
+            assert_eq!(paint_drawing(&painter, &view, &RectTool::default(), INK), Rect::NOTHING);
+            assert_eq!(paint_selection_marks(&painter, &view, &SelectTool::default(), &[line]), Rect::NOTHING);
+        });
     }
 }
 
@@ -325,4 +359,32 @@ fn the_select_tool_moves_a_shape_by_dragging_on_the_canvas() {
     button(&mut harness, from + vec2(60.0, 0.0), false, Modifiers::NONE);
     assert!(harness.state().cancelled);
     assert_eq!(harness.state().shapes[0].bounds(), moved);
+}
+
+/// A selection is bound to the outline it was picked on: once an undo puts a box where the
+/// selected polygon was, no handles are drawn on the box, even before the next event, and
+/// the next event drops the selection.
+#[test]
+fn a_selection_an_undo_replaced_draws_no_handles_and_is_dropped() {
+    let marks = Theme::ALL[0].palette().annotate();
+    let ctx = testing::in_theme(Theme::ALL[0]);
+    let polygon = Geometry::Polygon(vec![pos2(10.0, 10.0), pos2(50.0, 10.0), pos2(50.0, 50.0), pos2(10.0, 50.0)]);
+    let boxed = Geometry::Rect(Rect::from_min_max(pos2(100.0, 10.0), pos2(140.0, 40.0)));
+    let mut select = SelectTool::default();
+    let output = testing::frame_ctx(&ctx, Vec::new(), |ui| {
+        let view = View { rect: ui.max_rect(), zoom: 2.0, origin: pos2(10.0, 10.0), size: PICTURE };
+        let modifiers = ToolModifiers::default();
+        let shapes = [polygon.clone()];
+        let at = view.to_screen(pos2(30.0, 30.0));
+        select.event(&view, &shapes, &ToolEvent::Press { at, modifiers });
+        select.event(&view, &shapes, &ToolEvent::Release { at, modifiers });
+        assert_eq!(select.selected(), Some(0));
+        // The program undid the polygon's making: a box is at its index now.
+        paint_selection_marks(&ui.painter_at(view.rect), &view, &select, std::slice::from_ref(&boxed));
+        let away = view.to_screen(pos2(180.0, 90.0));
+        select.event(&view, std::slice::from_ref(&boxed), &ToolEvent::Move { at: away, modifiers });
+    });
+    let shapes = testing::shapes(&output.shapes);
+    assert_eq!(squares(&shapes, ANNOTATE_HANDLE, marks.mark), 0, "no handles on the box");
+    assert_eq!(select.selected(), None, "dropped at the next event");
 }

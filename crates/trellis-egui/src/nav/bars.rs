@@ -37,7 +37,7 @@ impl StatusEmphasis {
 pub fn status_item(ui: &mut Ui, icon: Option<ImageSource<'_>>, text: &str, emphasis: StatusEmphasis) -> Response {
     let palette = Palette::of(ui);
     let (ink, fill, hover) = emphasis.colours(&palette);
-    let galley = (!text.is_empty()).then(|| line(ui, text, SMALL_SIZE, ink));
+    let galley = (!text.is_empty()).then(|| line(ui, text, SMALL_SIZE));
     let padding = if fill.is_some() { SPACE_S } else { SPACE_XS };
     let icon_width = if icon.is_some() { ICON_SIZE } else { 0.0 };
     let gap = if icon.is_some() && galley.is_some() { SPACE_XS } else { 0.0 };
@@ -71,8 +71,8 @@ pub fn activity_item<'a>(
     ui: &mut Ui,
     icon: impl Into<ImageSource<'a>>,
     label: &str,
-    active: bool,
     badge: Option<usize>,
+    active: bool,
 ) -> Response {
     activity_button(ui, Mark::Icon(icon.into()), label, active, badge)
 }
@@ -105,7 +105,7 @@ fn activity_button(ui: &mut Ui, mark: Mark<'_>, label: &str, active: bool, count
             icons::paint_raw(ui.painter(), Rect::from_center_size(rect.center(), Vec2::splat(ICON_LARGE)), icon, ink)
         }
         Mark::Word(word) => {
-            let galley = line(ui, word, HEADLINE_SIZE, ink);
+            let galley = line(ui, word, HEADLINE_SIZE);
             let at = rect.center() - galley.size() / 2.0;
             ui.painter().galley(at, galley, ink);
         }

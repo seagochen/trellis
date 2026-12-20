@@ -285,6 +285,58 @@ fn a_scene_takes_focus_on_a_click_and_hands_on_its_keys() {
     assert!(input.focused && input.pressed == [Key::ArrowLeft]);
 }
 
+/// What covers a scene in [`a_scene_hands_on_no_key_under_a_popup_or_a_modal`].
+#[derive(Clone, Copy, PartialEq)]
+enum Cover {
+    None,
+    Popup,
+    Modal,
+}
+
+/// A scene holding focus hands on no key while a popup is open or a modal is over it
+/// (`crate::input::keys_reach`); with the cover gone, its keys come again.
+#[test]
+fn a_scene_hands_on_no_key_under_a_popup_or_a_modal() {
+    type State = (Option<SceneInput>, Cover);
+    let slot = FrameSlot::new();
+    let mut live = Live::new("scene").mode(Mode::Scene);
+    let mut harness = Harness::builder().with_size(Vec2::new(400.0, 300.0)).build_ui_state(
+        move |ui, (input, cover): &mut State| {
+            *input = live.show_frames(ui, &slot).input;
+            match cover {
+                Cover::None => egui::Popup::close_all(ui.ctx()),
+                Cover::Popup => egui::Popup::open_id(ui.ctx(), egui::Id::new("a-popup")),
+                Cover::Modal => {
+                    crate::dialog::Dialog::new(egui::Id::new("over-scene"), "Over")
+                        .show(ui.ctx(), |dialog| dialog.body(|ui| ui.label("x")));
+                }
+            }
+        },
+        (None, Cover::None),
+    );
+    let step = |harness: &mut Harness<'static, State>, events: Vec<Event>| {
+        for event in events {
+            harness.event(event);
+        }
+        harness.step();
+        harness.state().0.clone().expect("a scene view always hands on input")
+    };
+    let at = Pos2::new(200.0, 150.0);
+    for cover in [Cover::Popup, Cover::Modal] {
+        harness.state_mut().1 = Cover::None;
+        step(&mut harness, vec![Event::PointerMoved(at)]);
+        step(&mut harness, vec![button(at, PointerButton::Primary, true)]);
+        step(&mut harness, vec![button(at, PointerButton::Primary, false)]);
+        assert!(step(&mut harness, Vec::new()).focused);
+        assert_eq!(step(&mut harness, vec![crate::testing::key(Key::D)]).pressed, [Key::D], "uncovered");
+        harness.state_mut().1 = cover;
+        step(&mut harness, Vec::new());
+        step(&mut harness, Vec::new());
+        let input = step(&mut harness, vec![crate::testing::key(Key::W)]);
+        assert!(input.pressed.is_empty() && input.held.is_empty(), "covered: {input:?}");
+    }
+}
+
 #[test]
 fn every_status_is_said_in_words_on_an_opaque_ground_in_every_theme() {
     let statuses = [
@@ -473,5 +525,28 @@ mod gpu {
         let (prepared, rendered) = gpu_frame(&ctx, &mut live, &state, true);
         assert_eq!(prepared, Err(TargetError::Empty { size: [0, 0] }));
         assert_eq!(rendered, None);
+    }
+
+    /// What a texture sends egui reaches the renderer whole: an image with no pixels is
+    /// refused before it, as wgpu would stop the program on a texture of no size.
+    #[test]
+    fn a_texture_s_uploads_reach_the_renderer_and_one_with_no_pixels_never_does() {
+        let Some(state) = render_state() else { return };
+        let ctx = egui::Context::default();
+        let mut texture = crate::texture::Texture::new("renderer", egui::TextureOptions::LINEAR);
+        let grey = |size: [usize; 2]| egui::ColorImage::new(size, vec![egui::Color32::GRAY; size[0] * size[1]]);
+        assert_eq!(texture.set(&ctx, grey([0, 0])), Err(PixelError::Empty { width: 0, height: 0 }));
+        assert!(texture.set(&ctx, grey([4, 3])).is_ok());
+        assert!(texture.set_region([1, 1], grey([0, 2])).is_err());
+        assert!(texture.set_region([1, 1], grey([2, 2])).is_ok());
+        let id = texture.id().expect("the texture was made");
+        let mut delta = ctx.tex_manager().write().take_delta();
+        let mut renderer = state.renderer.write();
+        for set in delta.set.get(&id).into_iter().flatten() {
+            renderer.update_texture(&state.device, &state.queue, id, set);
+        }
+        assert!(renderer.texture(&id).is_some(), "the renderer holds it");
+        drop(renderer);
+        delta.clear();
     }
 }

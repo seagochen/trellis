@@ -2,7 +2,7 @@
 //! the notification centre, and the messages that float at the window's bottom.
 
 use egui::Ui;
-use trellis::egui::controls::{self, ButtonVariant};
+use trellis::egui::controls;
 use trellis::egui::feedback::notices::NoticeSlot;
 use trellis::egui::feedback::notifications::{NotificationIcons, Notifications};
 use trellis::egui::feedback::{self, Floor, Notice};
@@ -47,20 +47,17 @@ pub fn show(ui: &mut Ui, state: &mut State) {
     let trellis = words();
     group(ui, "Banners", |ui| {
         for (tone, text) in TONES {
-            feedback::banner(ui, tone, text, |_| {}, false);
+            feedback::Banner::new(tone).title(text).show(ui, |_| {});
             ui.add_space(tokens::SPACE_XS);
         }
         if state.banner {
             let retry = trellis.text("trellis-retry");
-            let shut = feedback::banner(
-                ui,
-                Tone::Danger,
-                "Upload failed: with an action and a close button.",
-                |ui| {
-                    controls::compact_button(ui, true, retry, ButtonVariant::Secondary);
-                },
-                true,
-            );
+            let shut = feedback::Banner::new(Tone::Danger)
+                .title("Upload failed: with an action and a close button.")
+                .dismissable(true)
+                .show(ui, |ui| {
+                    controls::Button::new(retry).compact().show(ui);
+                });
             state.banner = !shut;
         } else if controls::text_link(ui, "Show the dismissable banner again").clicked() {
             state.banner = true;
@@ -76,11 +73,14 @@ pub fn show(ui: &mut Ui, state: &mut State) {
     });
     group(ui, "Toasts", |ui| {
         ui.horizontal_top(|ui| {
-            feedback::toast(ui, Tone::Success, "Saved", true, |_| {});
-            feedback::toast_detailed(ui, Tone::Danger, "Export failed", Some("Disk full: 0 bytes left."), true, |ui| {
-                controls::compact_button(ui, true, words().text("trellis-retry"), ButtonVariant::Secondary);
-            });
-            feedback::toast(ui, Tone::Info, "Copied", false, |_| {});
+            feedback::Toast::new(Tone::Success, "Saved").dismissable(true).show(ui, |_| {});
+            feedback::Toast::new(Tone::Danger, "Export failed")
+                .detail("Disk full: 0 bytes left.")
+                .dismissable(true)
+                .show(ui, |ui| {
+                    controls::Button::new(words().text("trellis-retry")).compact().show(ui);
+                });
+            feedback::Toast::new(Tone::Info, "Copied").show(ui, |_| {});
         });
     });
     group(ui, "Short texts and progress", |ui| {
@@ -107,7 +107,7 @@ pub fn show(ui: &mut Ui, state: &mut State) {
     });
     if state.floor {
         feedback::bottom_message(ui.ctx(), Floor::Status, true, |ui| {
-            if feedback::toast(ui, Tone::Muted, "Copying 3 of 12 files…", true, |_| {}) {
+            if feedback::Toast::new(Tone::Muted, "Copying 3 of 12 files…").dismissable(true).show(ui, |_| {}) {
                 state.floor = false;
             }
         });

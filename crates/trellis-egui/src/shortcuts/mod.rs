@@ -8,7 +8,7 @@
 //! - [`input`]: whether a shortcut was pressed this frame, a digit's pick, the arrows' nudge;
 //! - [`bindings`]: the user's bindings, what a shortcut is bound to now, the conflicts;
 //! - [`preferences`]: the table that records a new key for a shortcut;
-//! - [`sheet`]: the dialog listing the shortcuts that work where the user is.
+//! - [`sheet()`]: the dialog listing the shortcuts that work where the user is.
 
 pub mod bindings;
 pub mod input;
@@ -21,9 +21,9 @@ pub mod text;
 use egui::{Key, KeyboardShortcut, Modifiers};
 
 pub use bindings::{conflict_in, effective, effective_in, is_modifier, overrides, rebindable, use_overrides};
-pub use input::{chord_hit, digit, hit, hit_once, nudge, pick, typing};
-pub use preferences::{Rebinding, recording, table_ui};
-pub use sheet::{keycaps, set_sheet_open, sheet_open, sheet_ui};
+pub use input::{chord_hit, digit, hit, hit_once, nudge, pick};
+pub use preferences::{Rebinding, bindings_table, recording};
+pub use sheet::{keycaps, set_sheet_open, sheet, sheet_open};
 pub use text::{chord_name, chord_text, hint, keys_text, parse_chord};
 
 /// What says a message id in the program's words: a shortcut's action, a gesture's keys.

@@ -177,6 +177,22 @@ pub fn matching(bytes: &[u8], open: usize, left: u8, right: u8) -> usize {
     bytes.len()
 }
 
+/// Whether `body`, the inside of a block's braces, is one expression: something, with no `;`
+/// or `let` at its own level (a statement), whatever is in its brackets.
+pub fn one_expression(body: &str) -> bool {
+    let body = body.trim();
+    let mut depth = 0usize;
+    for byte in body.bytes() {
+        match byte {
+            b'(' | b'[' | b'{' => depth += 1,
+            b')' | b']' | b'}' => depth = depth.saturating_sub(1),
+            b';' if depth == 0 => return false,
+            _ => {}
+        }
+    }
+    !body.is_empty() && !body.starts_with("let ")
+}
+
 /// Whether `piece` holds a number literal that is a size: not zero (`0`, `0.0`, `0_f32`…),
 /// and not a factor of a product or quotient (`width / 2.0`, `SPACE_S * 2.0`), which scales
 /// a size rather than giving one. A digit after an identifier or a `.` (`v2`, `pair.0`) is no
@@ -238,6 +254,55 @@ pub fn arguments(code: &str, from: usize) -> &str {
     let Some(open) = open else { return "" };
     let (left, right) = if bytes[open] == b'(' { (b'(', b')') } else { (b'{', b'}') };
     &code[open..matching(bytes, open, left, right)]
+}
+
+/// Argument `index` (from 0) of `brackets`, a call's arguments with their brackets (as from
+/// [`arguments`]), split at the commas between them; empty when there are fewer.
+pub fn argument(brackets: &str, index: usize) -> &str {
+    let inner = brackets.get(1..brackets.len().saturating_sub(1)).unwrap_or("");
+    let mut depth = 0usize;
+    let mut start = 0;
+    let mut found = 0;
+    for (at, byte) in inner.bytes().enumerate() {
+        match byte {
+            b'(' | b'[' | b'{' => depth += 1,
+            b')' | b']' | b'}' => depth = depth.saturating_sub(1),
+            b',' if depth == 0 => {
+                if found == index {
+                    return &inner[start..at];
+                }
+                found += 1;
+                start = at + 1;
+            }
+            _ => {}
+        }
+    }
+    if found == index { &inner[start..] } else { "" }
+}
+
+/// The value assigned right after a field's name ending at `from` (past a part of it, `.x`):
+/// what follows `=`, `+=` or `-=`, up to the end of the statement or of the brackets it is in;
+/// none when the field is not assigned there (read, compared, or scaled with `*=` or `/=`).
+pub fn assigned_value(code: &str, from: usize) -> Option<&str> {
+    let mut rest = &code[from..];
+    if let Some(part) = rest.strip_prefix('.') {
+        rest = part.trim_start_matches(|c: char| c.is_alphanumeric() || c == '_');
+    }
+    let rest = rest.trim_start();
+    let value =
+        ["=", "+=", "-="].iter().find_map(|op| rest.strip_prefix(op)).filter(|value| !value.starts_with('='))?;
+    let bytes = value.as_bytes();
+    let mut depth = 0usize;
+    for (at, byte) in bytes.iter().enumerate() {
+        match byte {
+            b'(' | b'[' | b'{' => depth += 1,
+            b')' | b']' | b'}' if depth == 0 => return Some(&value[..at]),
+            b')' | b']' | b'}' => depth -= 1,
+            b';' | b',' if depth == 0 => return Some(&value[..at]),
+            _ => {}
+        }
+    }
+    Some(value)
 }
 
 /// What starts an allowance comment.

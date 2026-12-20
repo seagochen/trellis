@@ -1,10 +1,10 @@
 //! The shell: the gallery's own window is the title bar, menu bar, command centre and workbench
 //! Trellis gives a program; this page shows their parts alone, a whole workbench in a box,
-//! split panes, a welcome page and the preferences window.
+//! split panes, a welcome page with a logo at the look's size, and the preferences window.
 
-use egui::{RichText, Ui};
+use egui::{RichText, Sense, Ui, Vec2};
 use trellis::egui::controls;
-use trellis::egui::icons::Icon;
+use trellis::egui::icons::{self, Icon};
 use trellis::egui::layout;
 use trellis::egui::look::{self as tokens, Ink};
 use trellis::egui::nav::{self, EditorTab, StatusEmphasis, TreeRow};
@@ -48,7 +48,7 @@ pub fn show(ui: &mut Ui, state: &mut State) {
                 shell::menu_bar_item(ui, name);
             }
             ui.add_space(tokens::SPACE_XL);
-            shell::command_centre(ui, Icon::Search, "street-scenes", tokens::COMMAND_CENTRE_MAX_WIDTH / 2.0);
+            shell::command_centre(ui, Icon::Search, "street-scenes", tokens::shell::COMMAND_CENTRE_MAX_WIDTH / 2.0);
         });
     });
     group(ui, "Workbench", |ui| workbench(ui, state));
@@ -58,7 +58,7 @@ pub fn show(ui: &mut Ui, state: &mut State) {
     });
     group(ui, "Preferences window", |ui| {
         caption(ui, "Drawn in place here (preferences::inline); the button opens it as its own window over the page.");
-        ui.allocate_ui(egui::vec2(tokens::PREFERENCES_SIZE, ui.available_height()), |ui| {
+        ui.allocate_ui(egui::vec2(tokens::shell::PREFERENCES_SIZE, ui.available_height()), |ui| {
             preferences::inline(ui, "Preferences", |ui| settings(ui, state));
         });
         ui.add_space(tokens::SPACE_M);
@@ -66,10 +66,10 @@ pub fn show(ui: &mut Ui, state: &mut State) {
             state.preferences = true;
         }
     });
-    if state.preferences {
-        let ctx = ui.ctx().clone();
-        state.preferences = preferences::window(&ctx, "gallery-preferences", "Preferences", |ui| settings(ui, state));
-    }
+    let ctx = ui.ctx().clone();
+    let mut open = state.preferences;
+    preferences::window(&ctx, "gallery-preferences", "Preferences", &mut open, |ui| settings(ui, state));
+    state.preferences = open;
 }
 
 /// The settings in the preferences window, in place and floating alike.
@@ -85,15 +85,9 @@ fn settings(ui: &mut Ui, state: &mut State) {
 fn workbench(ui: &mut Ui, state: &mut State) {
     ui.horizontal(|ui| {
         let shapes = [(PanelShape::Folded, "Folded"), (PanelShape::Open, "Open"), (PanelShape::Maximized, "Maximized")];
-        if let Some(shape) = nav::segmented(ui, state.panel, &shapes) {
-            state.panel = shape;
-        }
+        nav::segmented(ui, &mut state.panel, shapes);
         ui.add_space(tokens::SPACE_L);
-        if let Some(tone) =
-            nav::segmented(ui, state.status, &[(StatusTone::Plain, "Plain"), (StatusTone::Accent, "Accent")])
-        {
-            state.status = tone;
-        }
+        nav::segmented(ui, &mut state.status, [(StatusTone::Plain, "Plain"), (StatusTone::Accent, "Accent")]);
     });
     ui.add_space(tokens::SPACE_S);
     let emphasis = if state.status == StatusTone::Accent { StatusEmphasis::OnAccent } else { StatusEmphasis::Plain };
@@ -110,9 +104,9 @@ fn workbench(ui: &mut Ui, state: &mut State) {
                     nav::status_item(ui, Some(Icon::Warning.into()), "2", emphasis);
                 }
                 Part::Activity => {
-                    nav::activity_item(ui, Icon::Files, "Explorer", true, None);
-                    nav::activity_item(ui, Icon::Search, "Search", false, None);
-                    nav::activity_item(ui, Icon::SourceControl, "Source control", false, Some(2));
+                    nav::activity_item(ui, Icon::Files, "Explorer", None, true);
+                    nav::activity_item(ui, Icon::Search, "Search", None, false);
+                    nav::activity_item(ui, Icon::SourceControl, "Source control", Some(2), false);
                 }
                 Part::Side => side(ui),
                 Part::Auxiliary => {
@@ -121,8 +115,8 @@ fn workbench(ui: &mut Ui, state: &mut State) {
                 }
                 Part::Panel => {
                     ui.horizontal(|ui| {
-                        nav::tab(ui, "Problems", true, Some(2));
-                        nav::tab(ui, "Output", false, None);
+                        nav::tab(ui, "Problems", Some(2), true);
+                        nav::tab(ui, "Output", None, false);
                     });
                     caption(ui, "The panel: folded to its tabs, open, or maximized.");
                 }
@@ -143,19 +137,7 @@ fn side(ui: &mut Ui) {
         (1, None, Icon::FileCode, "app.rs", false),
         (0, None, Icon::FileText, "README.md", false),
     ] {
-        let row = TreeRow {
-            depth,
-            twistie,
-            icon: icon.into(),
-            tint,
-            text,
-            tone: None,
-            detail: None,
-            hint: None,
-            selected,
-            focused: false,
-        };
-        nav::tree_row(ui, &row);
+        TreeRow::new(icon, tint, text).depth(depth).twistie(twistie).selected(selected).show(ui, |_, _| {});
     }
 }
 
@@ -178,7 +160,7 @@ fn editor(ui: &mut Ui) {
     });
     // The editing area is edge to edge (a code editor draws its own gutter); its text keeps
     // the panel's margin.
-    layout::inset(tokens::PANEL_MARGIN).show(ui, |ui| {
+    layout::inset(tokens::shell::PANEL_MARGIN).show(ui, |ui| {
         ui.add_space(tokens::SPACE_S);
         ui.label(RichText::new("fn main() {\n    trellis_gallery::run();\n}").monospace());
     });
@@ -186,15 +168,11 @@ fn editor(ui: &mut Ui) {
 
 /// The editing area split into panes.
 fn panes(ui: &mut Ui, state: &mut State) {
-    if let Some(split) =
-        nav::segmented(ui, state.split, &[(Split::One, "One"), (Split::Two, "Two"), (Split::Four, "Four")])
-    {
-        state.split = split;
-    }
+    nav::segmented(ui, &mut state.split, [(Split::One, "One"), (Split::Two, "Two"), (Split::Four, "Four")]);
     ui.add_space(tokens::SPACE_S);
     boxed(ui, 160.0, |ui| {
         Panes::new(ui, state.split).show(ui, |ui, pane| {
-            layout::inset(tokens::PANEL_MARGIN).show(ui, |ui| {
+            layout::inset(tokens::shell::PANEL_MARGIN).show(ui, |ui| {
                 ui.label(format!("Pane {}", pane + 1));
             });
         });
@@ -204,27 +182,25 @@ fn panes(ui: &mut Ui, state: &mut State) {
 /// A welcome page: its heading, the links that start something, and what was opened lately.
 fn welcome_page(ui: &mut Ui) {
     welcome::page(ui, "gallery-welcome", 0.08, |ui| {
+        // The gallery has no logo of its own: an icon in the accent stands in, at a logo's size.
+        let (logo, _) = ui.allocate_exact_size(Vec2::splat(tokens::shell::LOGO_SIZE), Sense::hover());
+        icons::paint(ui.painter(), logo, Icon::Dashboard, Ink::Accent);
         welcome::heading(ui, "Trellis", "The frame every program shares");
         ui.columns(2, |columns| {
             if let [left, right] = columns {
                 welcome::section(left, "Start");
                 let starts = [
-                    Start {
-                        icon: Icon::NewFile.into(),
-                        label: "New file…".to_string(),
-                        hint: String::new(),
-                        enabled: true,
-                    },
+                    Start { icon: Icon::NewFile.into(), label: "New file…".to_string(), hint: None, enabled: true },
                     Start {
                         icon: Icon::FolderOpen.into(),
                         label: "Open folder…".to_string(),
-                        hint: String::new(),
+                        hint: None,
                         enabled: true,
                     },
                     Start {
                         icon: Icon::Remote.into(),
                         label: "Connect to a server…".to_string(),
-                        hint: "No server saved".to_string(),
+                        hint: Some("No server saved".to_string()),
                         enabled: false,
                     },
                 ];
@@ -235,7 +211,7 @@ fn welcome_page(ui: &mut Ui) {
                     .map(|name| Recent {
                         name: name.to_string(),
                         place: format!("~/projects/{name}"),
-                        hint: String::new(),
+                        hint: None,
                         full: format!("~/projects/{name}"),
                     })
                     .collect();

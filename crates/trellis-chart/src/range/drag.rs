@@ -1,9 +1,9 @@
 //! A range picker's arithmetic, apart from the screen: the axis it draws, which part a pointer
 //! takes, and where a drag or a key leaves the range, always inside the axis. An axis may run
 //! from `-f64::MAX` to `f64::MAX`, whose width overflows: widths are taken as shares of it
-//! ([`share_of_span`]) or compared, never subtracted whole.
+//! ([`part_of`]) or compared, never subtracted whole.
 
-use crate::stats::value_at;
+use crate::stats::part_of;
 
 /// The least a range keeps between its ends, of the axis' span.
 pub(super) const MIN_GAP: f64 = 1e-3;
@@ -37,9 +37,10 @@ impl Grab {
 }
 
 /// A drag in progress: the range it started from, what it holds, how far the pointer has
-/// moved (in values) and the axis it started on (kept while dragging so the scale does not
-/// move). The range is worked out from the start each frame, so a pointer pushed past an end
-/// and brought back takes the range back only once it is over it again.
+/// moved (in the axis' widths, so it stays finite however far the pointer goes past an axis
+/// as wide as the finite numbers) and the axis it started on (kept while dragging so the
+/// scale does not move). The range is worked out from the start each frame, so a pointer
+/// pushed past an end and brought back takes the range back only once it is over it again.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Held {
     pub start: (f64, f64),
@@ -49,11 +50,28 @@ pub(super) struct Held {
 }
 
 impl Held {
+    /// A drag of `grab` begun on `start`, over `axis`.
+    pub fn new(start: (f64, f64), grab: Grab, axis: (f64, f64)) -> Held {
+        Held { start, grab, moved: 0.0, axis }
+    }
+
+    /// The pointer moved on by `share` of the axis' width (a share that is not finite is no
+    /// move).
+    pub fn move_by(&mut self, share: f64) {
+        if share.is_finite() {
+            self.moved = (self.moved + share).clamp(-MOVED_MOST, MOVED_MOST);
+        }
+    }
+
     /// The range as dragged so far, inside the axis.
     pub fn range(&self) -> (f64, f64) {
-        dragged(self.start, self.grab, self.moved, self.axis)
+        dragged(self.start, self.grab, part_of(self.axis, self.moved), self.axis)
     }
 }
+
+/// The farthest a drag counts the pointer past the axis, in its widths: past one width every
+/// end is held at the axis' end already, so it only bounds the sum.
+const MOVED_MOST: f64 = 1e6;
 
 /// The part of the range a pointer at `x` takes, the edges drawn at `left` and `right`: an
 /// edge within `grab` points of it (the nearer one when both are, as when the range is
@@ -82,7 +100,7 @@ pub(super) fn grab_at(x: f32, (left, right): (f32, f32), grab: f32) -> Grab {
 /// the domain's ends with the width kept (a range wider than the domain is the domain). A
 /// start outside the domain comes back inside it at once.
 pub(super) fn dragged(start: (f64, f64), grab: Grab, moved: f64, domain: (f64, f64)) -> (f64, f64) {
-    let gap = share_of_span(domain, MIN_GAP);
+    let gap = part_of(domain, MIN_GAP);
     // `max`/`min`, not `clamp`: they cannot panic, whatever the numbers.
     let inside = |value: f64| value.max(domain.0).min(domain.1);
     let (low, high) = (inside(start.0), inside(start.1));
@@ -108,17 +126,11 @@ pub(super) fn dragged(start: (f64, f64), grab: Grab, moved: f64, domain: (f64, f
     }
 }
 
-/// `share` of the width of `domain`, worked out without overflow ([`value_at`]): a key's
-/// step, the least gap.
-pub(super) fn share_of_span(domain: (f64, f64), share: f64) -> f64 {
-    value_at(domain, share) - domain.0
-}
-
 /// The range `start` widened by `by` at each end (narrowed when negative) about its middle,
 /// kept inside `domain` and no narrower than the least gap: an end that meets the domain's
 /// end stops there while the other still moves.
 pub(super) fn widened(start: (f64, f64), by: f64, domain: (f64, f64)) -> (f64, f64) {
-    let gap = share_of_span(domain, MIN_GAP);
+    let gap = part_of(domain, MIN_GAP);
     let inside = |value: f64| value.max(domain.0).min(domain.1);
     let (low, high) = (inside(start.0), inside(start.1));
     let (low, high) = ((low - by).max(domain.0), (high + by).min(domain.1));
@@ -240,10 +252,33 @@ mod tests {
         let gap = 4095.0 * MIN_GAP;
         assert_eq!(dragged(start, Grab::Low, 9000.0, TWELVE_BIT), (3000.0 - gap, 3000.0), "nor past the other end");
         assert_eq!(dragged(start, Grab::High, -9000.0, TWELVE_BIT), (500.0, 500.0 + gap));
-        let mut held = Held { start, grab: Grab::Low, moved: -5000.0, axis: TWELVE_BIT };
+        let mut held = Held::new(start, Grab::Low, TWELVE_BIT);
+        held.move_by(-5000.0 / 4095.0);
         assert_eq!(held.range(), (0.0, 3000.0));
-        held.moved += 4800.0;
-        assert_eq!(held.range(), (300.0, 3000.0), "pushed past the end and brought back");
+        held.move_by(4800.0 / 4095.0);
+        assert!((held.range().0 - 300.0).abs() < 1e-9, "pushed past the end and brought back: {:?}", held.range());
+    }
+
+    /// A drag pushed far past an axis as wide as the finite numbers, then back, keeps a finite
+    /// state and a finite range, and comes back with the pointer.
+    #[test]
+    fn a_drag_far_past_the_widest_axis_stays_finite() {
+        let whole = (-f64::MAX, f64::MAX);
+        for grab in [Grab::Low, Grab::High, Grab::Both] {
+            let mut held = Held::new((-1e300, 1e300), grab, whole);
+            for share in [-0.01, -5.0, -1e9, 3.0, f64::INFINITY, f64::NAN, 1e9, 2e9] {
+                held.move_by(share);
+                let (low, high) = held.range();
+                assert!(held.moved.is_finite(), "{grab:?} {share}: moved {}", held.moved);
+                assert!(low.is_finite() && high.is_finite() && low <= high, "{grab:?} {share}: {low}..{high}");
+            }
+            let mut back = Held::new((-1e300, 1e300), grab, whole);
+            back.move_by(-0.01);
+            back.move_by(-5.0);
+            back.move_by(5.0);
+            let (low, high) = back.range();
+            assert!(low.is_finite() && high.is_finite() && low > -f64::MAX, "{grab:?} brought back: {low}..{high}");
+        }
     }
 
     #[test]

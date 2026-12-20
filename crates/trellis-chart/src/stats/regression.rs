@@ -8,7 +8,7 @@
 //! the bootstrap band's half-width is 0.89 to 1.03 times this one's. With heavy tails or
 //! unequal noise the bootstrap's would be wider.
 
-use super::{StatError, extent, linspace, mean, student_t_quantile};
+use super::{StatError, extent, linspace, mean, root_mean_square, student_t_quantile};
 
 /// A least-squares line and what its band needs.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -43,7 +43,9 @@ pub struct RegressionCurve {
 }
 
 /// The least-squares line through the pairs of `x` and `y` where both are finite (rows past the
-/// shorter are ignored); it needs two pairs and x that varies.
+/// shorter are ignored); it needs two pairs and x that varies. A line steeper than the largest
+/// `f64` (y spanning more than `f64::MAX` over one unit of x) has an infinite slope and
+/// intercept: it cannot be drawn, and a chart leaves it out.
 pub fn linear_fit(x: &[f64], y: &[f64]) -> Result<LinearFit, StatError> {
     let (xs, ys): (Vec<f64>, Vec<f64>) =
         x.iter().zip(y).filter(|(a, b)| a.is_finite() && b.is_finite()).map(|(a, b)| (*a, *b)).unzip();
@@ -60,8 +62,8 @@ pub fn linear_fit(x: &[f64], y: &[f64]) -> Result<LinearFit, StatError> {
     let sxy: f64 = xs.iter().zip(&ys).map(|(a, b)| (a - x_mean) * (b - y_mean)).sum();
     let slope = sxy / sxx;
     let intercept = y_mean - slope * x_mean;
-    let sse: f64 = xs.iter().zip(&ys).map(|(a, b)| (b - intercept - slope * a).powi(2)).sum();
-    let residual_sd = if n > 2 { (sse / (n - 2) as f64).sqrt() } else { f64::NAN };
+    let residuals: Vec<f64> = xs.iter().zip(&ys).map(|(a, b)| b - intercept - slope * a).collect();
+    let residual_sd = if n > 2 { root_mean_square(&residuals, (n - 2) as f64) } else { f64::NAN };
     let x_range = extent(&xs).unwrap_or((x_mean, x_mean));
     Ok(LinearFit { intercept, slope, n, x_mean, sxx, residual_sd, x_range })
 }
@@ -87,14 +89,21 @@ impl LinearFit {
         Ok(t * self.residual_sd * (1.0 / n + (x - self.x_mean).powi(2) / self.sxx).sqrt())
     }
 
-    /// The line and its `level`-percent band at `points` evenly spaced points over the data's x
-    /// range (seaborn: 100 points, 95%).
-    pub fn curve(&self, points: usize, level: f64) -> Result<RegressionCurve, StatError> {
+    /// The line alone at `points` evenly spaced points over the data's x range: x and the line
+    /// there. Two pairs have a line but no band ([`LinearFit::curve`]).
+    pub fn line(&self, points: usize) -> Result<(Vec<f64>, Vec<f64>), StatError> {
         if points == 0 {
             return Err(StatError::InvalidParameter("points"));
         }
         let x = linspace(self.x_range.0, self.x_range.1, points);
-        let y: Vec<f64> = x.iter().map(|v| self.predict(*v)).collect();
+        let y = x.iter().map(|v| self.predict(*v)).collect();
+        Ok((x, y))
+    }
+
+    /// The line and its `level`-percent band at `points` evenly spaced points over the data's x
+    /// range (seaborn: 100 points, 95%); the band needs three pairs ([`LinearFit::half_width`]).
+    pub fn curve(&self, points: usize, level: f64) -> Result<RegressionCurve, StatError> {
+        let (x, y) = self.line(points)?;
         let half = x.iter().map(|v| self.half_width(*v, level)).collect::<Result<Vec<f64>, StatError>>()?;
         let low = y.iter().zip(&half).map(|(y, h)| y - h).collect();
         let high = y.iter().zip(&half).map(|(y, h)| y + h).collect();

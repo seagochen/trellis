@@ -6,7 +6,7 @@ use egui::epaint::ClippedShape;
 use egui::{Color32, Event, Modifiers, MouseWheelUnit, PointerButton, Pos2, Shape, Vec2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
-use trellis_egui::look::chart::{CHART_BAR_MAX, CHART_GAP, CHART_LINE, CHART_MARKER};
+use trellis_egui::look::chart::{CHART_BAR_MAX, CHART_GAP, CHART_LINE_WIDTH, CHART_MARKER};
 use trellis_egui::look::{self, ChartColours, Look, Theme};
 use trellis_egui::testing;
 
@@ -14,6 +14,7 @@ use crate::frame::Frame;
 use crate::spec::{self, Chart, Kind};
 use crate::view::{ChartState, Semantic};
 
+mod extremes;
 mod live;
 
 /// Six rows: x, y, a group of two (a, b).
@@ -91,7 +92,7 @@ const PLOT_SCHEME: &str = "version = 1\n[slot.plot]\nlight = \"#FFFFFF\"\ndark =
 fn with_scheme(scheme: &look::Scheme, theme: Theme) -> (ChartColours, bool) {
     let frame = frame();
     let mut harness = harness(|| spec::scatter(&frame).x("x").y("y").hue("g"), theme.look, theme.dark);
-    look::install_scheme(&harness.ctx, scheme.clone());
+    scheme.clone().install(&harness.ctx);
     harness.run_steps(2);
     let colours = look::Palette::of_ctx(&harness.ctx).chart();
     let painted = shapes(&harness)
@@ -181,7 +182,7 @@ fn sizes_come_from_the_look() {
             _ => None,
         })
         .collect();
-    assert_eq!(widths, [CHART_LINE]);
+    assert_eq!(widths, [CHART_LINE_WIDTH]);
     let bars = harness(|| spec::bar(&frame).x("g").y("y"), Look::STANDARD, false);
     let thick: Vec<f32> = shapes(&bars)
         .iter()
@@ -384,7 +385,7 @@ fn the_plot_is_named_and_described() {
 /// map's high end, through the look's one door for data colours.
 #[test]
 fn a_heatmap_paints_its_colour_map() {
-    use crate::colormap::Colormap;
+    use trellis_colormap::Colormap;
     let frame = Frame::default()
         .with_categorical("c", ["a", "b"])
         .and_then(|f| f.with_categorical("r", ["r", "r"]))
@@ -393,7 +394,7 @@ fn a_heatmap_paints_its_colour_map() {
     let harness =
         harness(|| spec::heatmap(&frame).x("c").y("r").value("v").colormap(Colormap::Viridis), Look::STANDARD, false);
     let [r, g, b] = Colormap::Viridis.sample(1.0);
-    let high = look::chart::data_colour([r, g, b, 255]);
+    let high = look::data_colour([r, g, b, 255]);
     assert!(shapes(&harness).iter().any(|shape| matches!(shape, Shape::Rect(rect) if rect.fill == high)));
     let sequential = colours(Look::STANDARD, false).sequential;
     assert!(!shapes(&harness).iter().any(|shape| matches!(shape, Shape::Rect(rect) if rect.fill == sequential[6])));
@@ -542,7 +543,8 @@ fn look_colours(theme: Theme) -> Vec<Color32> {
     let mut allowed = vec![colours.plot, colours.grid, colours.axis, colours.other, palette.text, Color32::TRANSPARENT];
     allowed.extend(colours.categorical);
     allowed.extend(colours.diverging);
-    let washed: Vec<Color32> = allowed.iter().map(|colour| colour.gamma_multiply(look::chart::CHART_WASH)).collect();
+    let washed: Vec<Color32> =
+        allowed.iter().map(|colour| colour.gamma_multiply(look::chart::CHART_WASH_OPACITY)).collect();
     allowed.extend(washed);
     allowed.extend(ramp_colours(&colours));
     allowed

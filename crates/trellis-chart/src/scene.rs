@@ -157,8 +157,8 @@ pub(crate) enum Mark {
     Area { tag: Tag, x: Vec<f64>, low: Vec<f64>, high: Vec<f64> },
     /// A bar from `base` to `tip`, its tip end rounded.
     Bar { tag: Tag, span: Span, base: f64, tip: f64 },
-    /// An error bar along y at x.
-    ErrorBar { x: f64, low: f64, high: f64 },
+    /// An error bar along y at x, of its bar's series.
+    ErrorBar { tag: Tag, x: f64, low: f64, high: f64 },
     /// A box summary in a slot.
     Box { tag: Tag, centre: f64, width: f64, stats: BoxStats },
     /// A violin in a slot: its half-widths (0 to 1 of the slot's half) along y.
@@ -200,7 +200,7 @@ impl Mark {
             Mark::Path { points, .. } => !points.is_empty(),
             Mark::Area { x, .. } => !x.is_empty(),
             Mark::Bar { span, base, tip, .. } => span.is_finite() && all_finite(&[*base, *tip]),
-            Mark::ErrorBar { x, low, high } => all_finite(&[*x, *low, *high]),
+            Mark::ErrorBar { x, low, high, .. } => all_finite(&[*x, *low, *high]),
             Mark::Box { centre, width, stats, .. } => all_finite(&[*centre, *width]) && stats.is_finite(),
             Mark::Violin { centre, width, support, inner, .. } => {
                 all_finite(&[*centre, *width]) && !support.is_empty() && inner.is_finite()
@@ -209,16 +209,17 @@ impl Mark {
         }
     }
 
-    /// The series it belongs to; `None` for marks of every series (error bars, cells).
+    /// The series it belongs to; `None` for marks of every series (cells).
     pub fn tag(&self) -> Option<Tag> {
         match self {
             Mark::Point { tag, .. }
             | Mark::Path { tag, .. }
             | Mark::Area { tag, .. }
             | Mark::Bar { tag, .. }
+            | Mark::ErrorBar { tag, .. }
             | Mark::Box { tag, .. }
             | Mark::Violin { tag, .. } => Some(*tag),
-            Mark::ErrorBar { .. } | Mark::Cell { .. } => None,
+            Mark::Cell { .. } => None,
         }
     }
 }
@@ -297,7 +298,7 @@ pub(crate) struct ColourScale {
     pub low: f64,
     pub high: f64,
     pub diverging: bool,
-    pub map: Option<crate::colormap::Shading>,
+    pub map: Option<trellis_colormap::Shading>,
 }
 
 /// How a legend entry keys its series, mirroring the mark.

@@ -6,8 +6,9 @@ use egui::{Pos2, Rect};
 use trellis_egui::data::TableState;
 
 use crate::scene::{Axis, Scene};
-use crate::stats::{share_of, value_at};
+use crate::stats::{part_of, saturate, value_at};
 use crate::ticks::{Ticks, ends, nice_ticks, ticks_within};
+use trellis_colormap::share_of;
 
 /// A range of an axis in the data's units, low to high.
 pub(crate) type Range = (f64, f64);
@@ -116,10 +117,12 @@ impl Scale {
         value_at((self.low, self.high), share)
     }
 
-    /// How many screen points one unit of the data takes (its magnitude).
+    /// How many screen points one unit of the data takes (its magnitude), held within `f32`
+    /// (a span narrower than a screen point's share of `f32` takes `f32::MAX`).
     pub fn points_per_unit(&self) -> f32 {
         let span = self.high - self.low;
-        if span != 0.0 { ((f64::from(self.to - self.from)) / span).abs() as f32 } else { 0.0 }
+        let per = if span != 0.0 { (f64::from(self.to - self.from) / span).abs() } else { 0.0 };
+        per.min(f64::from(f32::MAX)) as f32
     }
 }
 
@@ -174,15 +177,17 @@ pub(crate) fn zoomed(range: Range, centre: f64, factor: f64) -> Range {
     (centre - (centre - range.0) / factor, centre + (range.1 - centre) / factor)
 }
 
-/// The window after moving `range` by `points` screen points on `scale`.
+/// The window after moving `range` by `points` screen points on `scale`: the shift is the
+/// points' share of the screen span ([`part_of`] the scale's range, in `f64`), so a window
+/// however narrow or wide moves with the pointer, and stays finite.
 pub(crate) fn panned(range: Range, scale: &Scale, points: f32) -> Range {
-    let per = scale.points_per_unit();
-    if per == 0.0 {
+    let span = f64::from(scale.to) - f64::from(scale.from);
+    let share = -f64::from(points) / span;
+    if !share.is_finite() {
         return range;
     }
-    let sign = if scale.to >= scale.from { 1.0 } else { -1.0 };
-    let shift = -f64::from(points) / f64::from(per) * sign;
-    (range.0 + shift, range.1 + shift)
+    let shift = part_of((scale.low, scale.high), share);
+    (saturate(range.0 + shift), saturate(range.1 + shift))
 }
 
 #[cfg(test)]
@@ -212,6 +217,27 @@ mod tests {
         assert_eq!(panned((0.0, 10.0), &along, 10.0), (-1.0, 9.0));
         // Up the screen is up the axis on y: dragging up shows lower values.
         assert_eq!(panned((0.0, 10.0), &scale(), -10.0), (-1.0, 9.0));
+    }
+
+    /// A pan moves a window of any width by the points' share of the plot: a span too narrow
+    /// or too wide for `f32` points per unit (a subnormal one too, while a tenth of it is
+    /// still a step between numbers) moves, and one as wide as the finite numbers stays
+    /// finite.
+    #[test]
+    fn pans_move_windows_of_any_width() {
+        for span in [1e-40, 1e-310, 1e300, f64::MAX] {
+            let along = Scale { low: 0.0, high: span, from: 0.0, to: 400.0 };
+            let (low, high) = panned((0.0, span), &along, -40.0);
+            assert!(low > 0.0 && high > span || span == f64::MAX, "span {span:e}: {low:e}..{high:e}");
+            assert!(low.is_finite() && high.is_finite(), "span {span:e}");
+        }
+        let whole = Scale { low: -f64::MAX, high: f64::MAX, from: 0.0, to: 400.0 };
+        let (low, high) = panned((-f64::MAX, f64::MAX), &whole, -40.0);
+        assert!(low.is_finite() && high == f64::MAX && low > -f64::MAX, "{low:e}..{high:e}");
+        let flat = Scale { low: 0.0, high: 1.0, from: 5.0, to: 5.0 };
+        assert_eq!(panned((0.0, 1.0), &flat, 3.0), (0.0, 1.0), "no screen span, no pan");
+        let narrow = Scale { low: 0.0, high: 1e-40, from: 0.0, to: 400.0 };
+        assert_eq!(narrow.points_per_unit(), f32::MAX);
     }
 
     /// The data's view spans nice ticks; a zoomed window keeps only the ticks inside it.

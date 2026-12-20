@@ -7,12 +7,18 @@
 //! removed with Delete, and on a polygon a click on the line between two of them puts a new
 //! point there. The points being placed are not undo steps: the program stores the shape when
 //! it is done.
+//!
+//! A press on a placed point drags it once the pointer moves past the slop; a press that
+//! moves that far is no click. Delete and Backspace wait for the button to be up, so a point
+//! is never taken away under a drag. An outline too small to hand over ([`big_enough`]) is
+//! given up when it closes.
 
 use egui::Pos2;
 use trellis_egui::canvas::View;
 use trellis_egui::look::annotate::ANNOTATE_GRAB;
 
-use super::{Edit, Event, Key, slipped};
+use super::gesture::{Button, big_enough};
+use super::{Edit, Event, Key};
 use crate::geometry::{Geometry, snap_45};
 use crate::hit::{edge_at, nearest_point};
 
@@ -26,17 +32,6 @@ pub enum PathKind {
     Quad,
 }
 
-/// What the primary button is doing.
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum Phase {
-    /// Up.
-    Idle,
-    /// Pressed at `origin` (screen), on placed point `point` if any; not moved far yet.
-    Pressed { origin: Pos2, point: Option<usize> },
-    /// Dragging placed point `index`.
-    Dragging(usize),
-}
-
 /// Places a polygon or a quadrilateral one click at a time.
 #[derive(Clone, Debug)]
 pub struct PolygonTool {
@@ -45,7 +40,8 @@ pub struct PolygonTool {
     points: Vec<Pos2>,
     /// The point picked with a click, for Delete.
     picked: Option<usize>,
-    phase: Phase,
+    /// Pressed on the placed point there is, if any; dragging placed point `index`.
+    button: Button<Option<usize>, usize>,
     /// Where the pointer last was (screen) and whether Shift was held: the next point's
     /// preview.
     hover: Option<(Pos2, bool)>,
@@ -60,7 +56,7 @@ impl Default for PolygonTool {
 impl PolygonTool {
     /// A tool placing a `kind`, no point placed.
     pub fn new(kind: PathKind) -> Self {
-        Self { kind, points: Vec::new(), picked: None, phase: Phase::Idle, hover: None }
+        Self { kind, points: Vec::new(), picked: None, button: Button::Up, hover: None }
     }
 
     /// What it places.
@@ -85,10 +81,10 @@ impl PolygonTool {
     }
 
     /// Where the next point would go with the pointer where it last was (content units):
-    /// what the line from the last point is drawn to.
+    /// what the line from the last point is drawn to. None while a placed point is dragged.
     pub fn preview(&self, view: &View) -> Option<Pos2> {
         let (at, shift) = self.hover?;
-        self.is_placing().then(|| self.next_point(view, at, shift))
+        (self.is_placing() && self.button.dragging().is_none()).then(|| self.next_point(view, at, shift))
     }
 
     /// Whether a click at `pointer` (screen) would close the polygon: on its first point,
@@ -103,37 +99,32 @@ impl PolygonTool {
     pub fn cancel(&mut self) {
         self.points.clear();
         self.picked = None;
-        self.phase = Phase::Idle;
+        self.button = Button::Up;
     }
 
     /// What `event` does to the outline being placed.
     pub fn event(&mut self, view: &View, event: &Event) -> Edit<Geometry> {
         match *event {
             Event::Press { at, .. } => {
-                self.phase = Phase::Pressed { origin: at, point: self.point_at(view, at) };
+                self.button = Button::Pressed { origin: at, on: self.point_at(view, at) };
                 Edit::Nothing
             }
             Event::Move { at, modifiers } => {
                 self.hover = Some((at, modifiers.shift));
                 self.moved(view, at)
             }
-            Event::Release { at, modifiers } => match std::mem::replace(&mut self.phase, Phase::Idle) {
-                Phase::Dragging(_) => Edit::Going,
-                Phase::Pressed { .. } => self.click(view, at, modifiers.shift),
-                Phase::Idle => Edit::Nothing,
+            Event::Release { at, modifiers } => match self.button.release() {
+                Button::Dragging(_) => Edit::Going,
+                Button::Pressed { .. } => self.click(view, at, modifiers.shift),
+                Button::Up => Edit::Nothing,
             },
-            Event::Key(key) => self.key(key),
+            Event::Key(key) => self.key(view, key),
         }
     }
 
     /// The pointer moved to `at` (screen): a placed point pressed on starts to follow it.
     fn moved(&mut self, view: &View, at: Pos2) -> Edit<Geometry> {
-        let index = match self.phase {
-            Phase::Pressed { origin, point: Some(index) } if slipped(origin, at) => index,
-            Phase::Dragging(index) => index,
-            _ => return Edit::Nothing,
-        };
-        self.phase = Phase::Dragging(index);
+        let Some((&mut index, _)) = self.button.moved(at, |_, point| point) else { return Edit::Nothing };
         self.picked = Some(index);
         match self.points.get_mut(index) {
             Some(point) => {
@@ -148,7 +139,7 @@ impl PolygonTool {
     /// point, puts a point on the line between two, or places the next one.
     fn click(&mut self, view: &View, pointer: Pos2, shift: bool) -> Edit<Geometry> {
         if self.closes_at(view, pointer) {
-            return self.finish();
+            return self.finish(view);
         }
         if let Some(index) = self.point_at(view, pointer) {
             self.picked = Some(index);
@@ -165,19 +156,21 @@ impl PolygonTool {
         self.points.push(point);
         self.picked = None;
         match (self.kind, self.points.len()) {
-            (PathKind::Quad, 4) => self.finish(),
+            (PathKind::Quad, 4) => self.finish(view),
             (_, 1) => Edit::Started,
             _ => Edit::Going,
         }
     }
 
-    /// What a key does to the outline being placed.
-    fn key(&mut self, key: Key) -> Edit<Geometry> {
-        if self.points.is_empty() {
+    /// What a key does to the outline being placed. Delete and Backspace wait for the button
+    /// to be up: a point taken away under a drag would shift the one dragged.
+    fn key(&mut self, view: &View, key: Key) -> Edit<Geometry> {
+        let removes = matches!(key, Key::Delete | Key::Back);
+        if self.points.is_empty() || (removes && !self.button.is_up()) {
             return Edit::Nothing;
         }
         match key {
-            Key::Close => self.finish(),
+            Key::Close => self.finish(view),
             Key::Delete | Key::Back => {
                 let picked = self.picked.take().filter(|index| *index < self.points.len());
                 match (key, picked) {
@@ -217,14 +210,15 @@ impl PolygonTool {
         }
     }
 
-    /// Close the outline: the shape when it has points enough (else nothing, the points kept).
-    fn finish(&mut self) -> Edit<Geometry> {
+    /// Close the outline: the shape when it has points enough (else nothing, the points
+    /// kept); given up when it is too small to hand over.
+    fn finish(&mut self, view: &View) -> Edit<Geometry> {
         let geometry = match (self.kind, self.points.as_slice()) {
             (PathKind::Quad, [a, b, c, d]) => Geometry::Quad([*a, *b, *c, *d]),
             (PathKind::Polygon, points) if points.len() >= 3 => Geometry::Polygon(points.to_vec()),
             _ => return Edit::Nothing,
         };
         self.cancel();
-        Edit::Done(geometry)
+        if big_enough(view, &geometry) { Edit::Done(geometry) } else { Edit::Cancelled }
     }
 }

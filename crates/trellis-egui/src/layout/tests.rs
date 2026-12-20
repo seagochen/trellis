@@ -3,7 +3,7 @@
 
 use egui::{Color32, Context, Event, Id, Pos2, RawInput, Rect, Shape, Vec2, pos2, vec2};
 
-use super::overlay::{overlay_badge, overlay_badge_with_icon};
+use super::overlay::overlay_badge;
 use super::*;
 use crate::look::{
     DARK, LIGHT, OVERLAY_BACKDROP, OVERLAY_BAR_HEIGHT, OVERLAY_SIZE, PROGRESS_HEIGHT, Palette, SPACE_L, SPACE_XS, Tone,
@@ -34,18 +34,15 @@ fn draw(ctx: &Context, name: &str, fill: bool) -> Layout {
         RawInput { screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(640.0, 400.0))), ..Default::default() };
     let mut output = ctx.run_ui(input, |ui| {
         layout.available = ui.available_rect_before_wrap();
-        layout.scroll = ui.id().with(egui::IdSalt::new(name)).with(egui::IdSalt::new("page-body"));
-        let spec = PageSpec {
-            id: name,
-            title: Some("Title"),
-            subtitle: "Subtitle",
-            body: if fill { Body::Fill } else { Body::Scroll { max_width: Some(320.0) } },
-        };
-        page(
+        let id_salt = Id::new(name);
+        layout.scroll = ui.id().with(egui::IdSalt::new(id_salt)).with(egui::IdSalt::new("page-body"));
+        let page = Page::new(name).title("Title").subtitle("Subtitle");
+        let body = if fill { Body::Fill } else { Body::Scroll { max_width: Some(320.0) } };
+        page.body(body).show(
             ui,
-            spec,
-            |ui| layout.heading = ui.min_rect(),
-            |ui| {
+            &mut (),
+            |ui, ()| layout.heading = ui.min_rect(),
+            |ui, ()| {
                 layout.body = ui.available_rect_before_wrap();
                 layout.content_top = ui.cursor().top();
                 if fill {
@@ -97,14 +94,34 @@ fn a_heading_s_actions_sit_at_its_right() {
         let ctx = crate::testing::in_theme(theme);
         let mut action = Rect::NOTHING;
         frame_ctx(&ctx, Vec::new(), |ui| {
-            action = page_header_with(ui, "Overview", "What the project holds", |ui| {
+            action = page_header(ui, "Overview", Some("What the project holds"), |ui| {
                 crate::controls::secondary_button(ui, "New").rect
-            });
-            page_header(ui, "Plain", "");
+            })
+            .inner;
+            page_header(ui, "Plain", None, |_| {});
             card_title(ui, "Card");
         });
         assert!(action.right() > crate::testing::screen().width() - 40.0, "{action:?}");
     }
+}
+
+/// A heading's row is as tall as the taller of its title and its actions: the title's own
+/// height without actions, a button's with one, the button at the row's top.
+#[test]
+fn a_heading_s_row_is_as_tall_as_its_tallest_part() {
+    let ctx = themed(false);
+    let (mut rows, mut button, mut gap) = ([0.0; 2], Rect::NOTHING, 0.0);
+    frame_ctx(&ctx, Vec::new(), |ui| {
+        gap = ui.spacing().item_spacing.y;
+        let top = ui.cursor().top();
+        page_header(ui, "Plain", None, |_| {});
+        let middle = ui.cursor().top();
+        button = page_header(ui, "Runs", None, |ui| crate::controls::secondary_button(ui, "New").rect).inner;
+        rows = [middle - top - gap, ui.cursor().top() - middle - gap];
+        assert_eq!(button.top(), middle, "the button at the row's top");
+    });
+    assert!(rows[0] > 0.0 && rows[0] < crate::look::CONTROL_HEIGHT, "{rows:?}");
+    assert_eq!(rows[1], button.height(), "{rows:?}");
 }
 
 #[test]
@@ -124,14 +141,15 @@ fn badges_sit_in_their_corner_and_stay_within_the_picture() {
     let picture = Rect::from_min_size(Pos2::new(20.0, 20.0), Vec2::new(180.0, 135.0));
     let mut rects = (Rect::NOTHING, Rect::NOTHING, Rect::NOTHING);
     frame_ctx(&ctx, Vec::new(), |ui| {
-        rects.0 = overlay_badge(ui, picture, OverlayCorner::TopLeft, "OK", Tone::Success);
-        rects.1 = overlay_badge(ui, picture, OverlayCorner::TopRight, "Failed", Tone::Danger);
+        rects.0 = overlay_badge(ui, picture, OverlayCorner::TopLeft, "OK", Tone::Success, None);
+        rects.1 = overlay_badge(ui, picture, OverlayCorner::TopRight, "Failed", Tone::Danger, None);
         rects.2 = overlay_badge(
             ui,
             picture,
             OverlayCorner::TopRight,
             "A very long status badge label that would overflow a thumbnail",
             Tone::Warning,
+            None,
         );
     });
     assert_eq!(rects.0.min, picture.min + Vec2::splat(SPACE_XS));
@@ -149,8 +167,8 @@ fn an_icon_badge_makes_room_for_its_icon() {
         let ctx = crate::testing::in_theme(theme);
         let (mut plain, mut with_icon) = (Rect::NOTHING, Rect::NOTHING);
         let output = frame_ctx(&ctx, Vec::new(), |ui| {
-            plain = overlay_badge(ui, picture, OverlayCorner::TopRight, "Pro", Tone::Info);
-            with_icon = overlay_badge_with_icon(ui, picture, OverlayCorner::TopRight, "Pro", Tone::Info, Some(icon()));
+            plain = overlay_badge(ui, picture, OverlayCorner::TopRight, "Pro", Tone::Info, None);
+            with_icon = overlay_badge(ui, picture, OverlayCorner::TopRight, "Pro", Tone::Info, Some(icon()));
         });
         let palette = theme.palette();
         assert!(fills(&output.shapes).iter().any(|(rect, fill)| *rect == with_icon && *fill == palette.accent_solid));
@@ -164,17 +182,16 @@ fn an_icon_badge_makes_room_for_its_icon() {
 fn overlay_bar_and_caption_bar_paint_backdrop_at_the_foot() {
     let ctx = themed(false);
     let picture = Rect::from_min_size(Pos2::new(10.0, 10.0), Vec2::new(180.0, 135.0));
-    let (mut bar, mut empty, mut caption) = (None, Some(Rect::NOTHING), None);
+    let (mut bar, mut empty, mut empty_bar, mut caption) = (Rect::NOTHING, picture, picture, Rect::NOTHING);
     let output = frame_ctx(&ctx, Vec::new(), |ui| {
-        bar = overlay_bar(ui.painter(), picture, "cat · dog");
-        empty = overlay_caption_bar(ui.painter(), picture, "   ", 15.0);
-        caption = overlay_caption_bar(ui.painter(), picture, "A bright afternoon scene", 10.0);
+        bar = paint_overlay_bar(ui.painter(), picture, "cat · dog");
+        empty_bar = paint_overlay_bar(ui.painter(), picture, "");
+        empty = paint_overlay_caption(ui.painter(), picture, "   ", 15.0);
+        caption = paint_overlay_caption(ui.painter(), picture, "A bright afternoon scene", 10.0);
     });
-    let bar = bar.expect("bar painted");
     assert_eq!(bar.height(), OVERLAY_BAR_HEIGHT);
     assert_eq!(bar.max, picture.max);
-    assert!(empty.is_none());
-    let caption = caption.expect("caption painted");
+    assert_eq!((empty, empty_bar), (Rect::NOTHING, Rect::NOTHING), "nothing painted for no text");
     assert_eq!(caption.max, picture.max);
     assert!(caption.min.y >= picture.min.y);
     assert!(fills(&output.shapes).iter().any(|(rect, fill)| *rect == bar && *fill == OVERLAY_BACKDROP));
@@ -203,8 +220,8 @@ fn overlay_text_cut_short_ends_between_graphemes() {
         for width in (20..240).step_by(3) {
             let picture = Rect::from_min_size(Pos2::new(10.0, 10.0), Vec2::new(width as f32, 120.0));
             let output = frame_ctx(&ctx, Vec::new(), |ui| {
-                overlay_bar(ui.painter(), picture, text);
-                overlay_badge(ui, picture, OverlayCorner::TopLeft, text, Tone::Info);
+                paint_overlay_bar(ui.painter(), picture, text);
+                overlay_badge(ui, picture, OverlayCorner::TopLeft, text, Tone::Info, None);
             });
             let galleys: Vec<_> = crate::testing::shapes(&output.shapes)
                 .into_iter()
@@ -371,7 +388,7 @@ fn a_board_keeps_to_its_room_in_every_theme() {
 }
 
 /// A foldable card opens on a click on its title; a choice card answers clicks only while
-/// choosable; an option card is disabled the same way.
+/// its `Ui` is enabled; an option card is disabled the same way.
 #[test]
 fn foldable_and_choice_cards_answer_clicks() {
     for theme in crate::look::Theme::ALL {
@@ -379,26 +396,33 @@ fn foldable_and_choice_cards_answer_clicks() {
         let ctx = crate::testing::in_theme(theme);
         let mut shown = false;
         let draw = |ui: &mut egui::Ui, shown: &mut bool, clicked: &mut (bool, bool)| {
-            collapsible_card(ui, "card", "Advanced", "3 set", |ui| {
+            collapsible_card(ui, "card", "Advanced", Some("3 set"), |ui| {
                 *shown = true;
                 ui.label("inside");
             });
-            let choice = choice_card(ui, true, false, |ui| {
+            let choice = choice_card(ui, false, |ui| {
                 ui.label("Local");
             });
-            let disabled = option_card(ui, icon(), "Remote", "Over SSH", false);
+            let disabled = ui.add_enabled_ui(false, |ui| option_card(ui, icon(), "Remote", "Over SSH")).inner;
+            let unchoosable = ui
+                .add_enabled_ui(false, |ui| {
+                    choice_card(ui, false, |ui| {
+                        ui.label("Cloud");
+                    })
+                })
+                .inner;
             let stat = stat_tile(ui, "mAP", "0.71");
             clicked.0 |= choice.clicked();
-            clicked.1 |= disabled.clicked();
-            (choice.rect, disabled.rect, stat.rect)
+            clicked.1 |= disabled.clicked() || unchoosable.clicked();
+            (choice.rect, disabled.rect, stat.rect, unchoosable.rect)
         };
         let mut clicked = (false, false);
-        let mut rects = (Rect::NOTHING, Rect::NOTHING, Rect::NOTHING);
+        let mut rects = (Rect::NOTHING, Rect::NOTHING, Rect::NOTHING, Rect::NOTHING);
         frame_ctx(&ctx, Vec::new(), |ui| rects = draw(ui, &mut shown, &mut clicked));
         assert!(!shown, "closed at first");
         let header = egui::pos2(rects.0.center().x, rects.0.top() - 40.0);
-        let (choice, disabled) = (rects.0.center(), rects.1.center());
-        for at in [header, choice, disabled] {
+        let (choice, disabled, unchoosable) = (rects.0.center(), rects.1.center(), rects.3.center());
+        for at in [header, choice, disabled, unchoosable] {
             for event in click(at) {
                 frame_ctx(&ctx, vec![event], |ui| {
                     draw(ui, &mut shown, &mut clicked);
@@ -412,6 +436,34 @@ fn foldable_and_choice_cards_answer_clicks() {
         assert_eq!(clicked, (true, false), "{dark}");
         assert!(rects.2.width() >= crate::look::STAT_TILE_MIN_WIDTH);
     }
+}
+
+/// Two foldable cards with the same salt under different parents keep their own state:
+/// opening the first leaves the second closed.
+#[test]
+fn foldable_cards_with_one_salt_under_two_parents_fold_apart() {
+    let ctx = themed(false);
+    let draw = |ui: &mut egui::Ui, shown: &mut [bool; 2], tops: &mut [Pos2; 2]| {
+        *shown = [false; 2];
+        for (at, parent) in ["first", "second"].into_iter().enumerate() {
+            ui.push_id(parent, |ui| {
+                tops[at] = ui.cursor().min;
+                collapsible_card(ui, "card", "Advanced", None, |ui| {
+                    shown[at] = true;
+                    ui.label("inside");
+                });
+            });
+        }
+    };
+    let (mut shown, mut tops) = ([false; 2], [Pos2::ZERO; 2]);
+    frame_ctx(&ctx, Vec::new(), |ui| draw(ui, &mut shown, &mut tops));
+    assert_eq!(shown, [false, false], "both closed at first");
+    let header = tops[0] + vec2(40.0, f32::from(crate::look::CARD_MARGIN.top) + crate::look::NAV_ROW_HEIGHT / 2.0);
+    for event in click(header) {
+        frame_ctx(&ctx, vec![event], |ui| draw(ui, &mut shown, &mut tops));
+    }
+    frame_ctx(&ctx, Vec::new(), |ui| draw(ui, &mut shown, &mut tops));
+    assert_eq!(shown, [true, false], "only the clicked card opens");
 }
 
 /// A copy block's button puts its text on the clipboard.
@@ -436,7 +488,9 @@ fn a_copy_block_copies_its_text() {
         .expect("the copy button");
     let mut copied = None;
     for event in click(at.center()) {
-        let output = frame_ctx(&ctx, vec![event], |ui| copy_block(ui, "Command", "pip install trellis-demo"));
+        let output = frame_ctx(&ctx, vec![event], |ui| {
+            copy_block(ui, "Command", "pip install trellis-demo");
+        });
         for command in output.platform_output.commands {
             if let egui::OutputCommand::CopyText(text) = command {
                 copied = Some(text);
@@ -598,11 +652,13 @@ fn every_folding_title_keeps_one_gap_after_its_mark() {
             collapsing("Log").show(ui, |ui| ui.label("inside"));
         }),
         ("collapsible_card", |ui| {
-            collapsible_card(ui, "card", "Advanced", "", |ui| {
+            collapsible_card(ui, "card", "Advanced", None, |ui| {
                 ui.label("inside");
-            })
+            });
         }),
-        ("section_header", |ui| crate::nav::section_header(ui, "Outline", None, &mut true, |_| {})),
+        ("section_header", |ui| {
+            crate::nav::section_header(ui, "Outline", None, &mut true, |_| {});
+        }),
         ("nav_group", |ui| {
             crate::nav::nav_group(ui, "Project", 3, false);
         }),

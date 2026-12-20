@@ -3,11 +3,12 @@
 
 use egui::{Event, Key, Modifiers, Pos2, Rect, Sense};
 
-use super::table::{next_sort, one_line, refresh_for_tests, sort_key};
+use super::table::{Sort, next_sort, one_line, refresh_for_tests, sort_key};
 use super::*;
 use crate::look::{ROW_HEIGHT, TABLE_NUMBER_WIDTH};
 use crate::testing::{click, fills, frame_ctx, key, screen, texts, themed};
 
+mod keyboard;
 mod sequences;
 
 #[test]
@@ -93,7 +94,7 @@ fn sorting_orders_what_is_shown_numbers_as_numbers() {
     let model = Cells::of(&[&["b", "10"], &["a", "9"], &["c", "x"]]);
     let ctx = egui::Context::default();
     let mut state = TableState::default();
-    state.sort = Some((1, true));
+    state.sort = Some(Sort { column: 1, ascending: true });
     frame_ctx(&ctx, Vec::new(), |ui| refresh_for_tests(&mut state, &model, ui));
     let shown: Vec<usize> = (0..3).map(|at| state.model_row(at)).collect();
     assert_eq!(shown, [1, 0, 2], "9 before 10, text after numbers");
@@ -123,10 +124,11 @@ fn sorting_is_a_total_order() {
 
 #[test]
 fn a_title_clicked_sorts_up_then_down_then_not() {
-    assert_eq!(next_sort(None, 1), Some((1, true)));
-    assert_eq!(next_sort(Some((1, true)), 1), Some((1, false)));
-    assert_eq!(next_sort(Some((1, false)), 1), None);
-    assert_eq!(next_sort(Some((0, false)), 1), Some((1, true)), "another column starts up");
+    let sort = |column, ascending| Some(Sort { column, ascending });
+    assert_eq!(next_sort(None, 1), sort(1, true));
+    assert_eq!(next_sort(sort(1, true), 1), sort(1, false));
+    assert_eq!(next_sort(sort(1, false), 1), None);
+    assert_eq!(next_sort(sort(0, false), 1), sort(1, true), "another column starts up");
 }
 
 #[test]
@@ -135,6 +137,49 @@ fn editing_offers_the_column_s_values_that_begin_with_what_is_typed() {
     assert_eq!(suggestions(&model, 0, "pa"), ["Paris", "paris", "Pa"]);
     assert_eq!(suggestions(&model, 0, "Pa"), ["Paris", "paris"], "what is typed itself aside");
     assert!(suggestions(&model, 0, "").is_empty());
+}
+
+/// Typing one character a frame into a fresh edit, from the very frame after the key that
+/// began it or after idle frames, keeps every character: only the first replaces the
+/// selected text.
+#[test]
+fn characters_typed_a_frame_apart_into_a_fresh_edit_are_all_kept() {
+    for idle in 0..4 {
+        let ctx = themed(false);
+        let model = Cells::of(&[&["alpha"]]);
+        let mut state = TableState::default();
+        state.selected = Some((0, 0));
+        table_frame(&ctx, &model, &mut state, Vec::new());
+        table_frame(&ctx, &model, &mut state, over_table(Key::F2));
+        for _ in 0..idle {
+            table_frame(&ctx, &model, &mut state, Vec::new());
+        }
+        table_frame(&ctx, &model, &mut state, vec![Event::Text("x".into())]);
+        table_frame(&ctx, &model, &mut state, vec![Event::Text("y".into())]);
+        assert_eq!(state.pending_edit(&model), Some((0, 0, "xy")), "{idle} idle frames first");
+    }
+}
+
+/// Two tables in one `ui`, told apart by their salts, have ids of their own: egui finds no
+/// clash, which it does find when both have the same salt.
+#[test]
+fn two_tables_in_one_ui_have_ids_of_their_own() {
+    let clashes = |salts: [&str; 2]| {
+        let ctx = themed(false);
+        let (first, second) = (Cells::sized(5, 2), Cells::sized(5, 2));
+        let (mut first_state, mut second_state) = (TableState::default(), TableState::default());
+        let mut said = Vec::new();
+        for _ in 0..3 {
+            let output = frame_ctx(&ctx, Vec::new(), |ui| {
+                table(ui, salts[0], &first, &mut first_state, None);
+                table(ui, salts[1], &second, &mut second_state, None);
+            });
+            said = texts(&output.shapes).into_iter().filter(|text| text.contains("ID")).collect();
+        }
+        said
+    };
+    assert!(!clashes(["same", "same"]).is_empty(), "egui finds a clash");
+    assert_eq!(clashes(["first", "second"]), Vec::<String>::new());
 }
 
 /// Where the table's top left is in a frame.
@@ -157,8 +202,14 @@ fn table_frame(
     events: Vec<Event>,
 ) -> (Vec<TableAction>, egui::FullOutput) {
     let mut actions = Vec::new();
-    let output = frame_ctx(ctx, events, |ui| actions = table_ui(ui, model, state, None));
+    let output = frame_ctx(ctx, events, |ui| actions = table(ui, "table", model, state, None));
     (actions, output)
+}
+
+/// `pressed` with the pointer resting on the table (it fills the screen): its keys while no
+/// widget holds the keyboard.
+fn over_table(pressed: Key) -> Vec<Event> {
+    vec![Event::PointerMoved(screen().center()), key(pressed)]
 }
 
 #[test]
@@ -192,14 +243,15 @@ fn escape_drops_an_edit_and_a_table_that_cannot_be_edited_is_not() {
     let mut model = Cells::of(&[&["alpha"]]);
     let mut state = TableState::default();
     state.selected = Some((0, 0));
-    table_frame(&ctx, &model, &mut state, vec![key(Key::F2)]);
+    table_frame(&ctx, &model, &mut state, Vec::new());
+    table_frame(&ctx, &model, &mut state, over_table(Key::F2));
     table_frame(&ctx, &model, &mut state, Vec::new());
     table_frame(&ctx, &model, &mut state, vec![Event::Text("beta".into())]);
     assert_eq!(state.pending_edit(&model), Some((0, 0, "beta")));
     let (actions, _) = table_frame(&ctx, &model, &mut state, vec![key(Key::Escape)]);
     assert!(actions.is_empty() && !state.editing());
     model.editable = false;
-    table_frame(&ctx, &model, &mut state, vec![key(Key::Enter)]);
+    table_frame(&ctx, &model, &mut state, over_table(Key::Enter));
     assert!(!state.editing(), "disabled: no edit begins");
 }
 
@@ -247,7 +299,7 @@ fn a_list_row_is_lit_with_the_keyboard_and_muted_without() {
         for (focused, fill) in [(true, palette.accent_soft), (false, palette.muted)] {
             let mut rect = Rect::NOTHING;
             let output =
-                frame_ctx(&ctx, Vec::new(), |ui| rect = list_row(ui, ROW_HEIGHT, Sense::click(), true, focused).0);
+                frame_ctx(&ctx, Vec::new(), |ui| rect = list_row(ui, ROW_HEIGHT, Sense::click(), true, focused).rect);
             assert_eq!(rect.height(), ROW_HEIGHT);
             assert!(
                 fills(&output.shapes).iter().any(|(at, painted)| *at == rect && *painted == fill),
@@ -269,7 +321,7 @@ fn quick_frame(ctx: &egui::Context, pick: &mut QuickPick, rows: &[Option<&str>],
         let popup = QuickPopup { id: egui::Id::new("quick"), area: screen(), hint: "Search" };
         answer = pick.show(ui, popup, count, |ui, selected, moved| {
             pick_rows(ui, rows, selected, moved, "Nothing", |ui, row, lit| {
-                row.map(|text| crate::nav::quick_row(ui, None, text, "", "", lit))
+                row.map(|text| crate::nav::quick_row(ui, None, text, None, None, lit))
             })
         });
     });
@@ -281,13 +333,13 @@ fn quick_pick_chooses_with_the_arrows_and_enter_and_closes_with_escape() {
     for theme in crate::look::Theme::ALL {
         let ctx = crate::testing::in_theme(theme);
         let rows = [Some("one"), None, Some("two"), Some("three")];
-        let mut pick = QuickPick::with("");
+        let mut pick = QuickPick::with_text("");
         assert_eq!(quick_frame(&ctx, &mut pick, &rows, Vec::new()), QuickAnswer::Open);
         quick_frame(&ctx, &mut pick, &rows, vec![key(Key::ArrowDown)]);
         assert_eq!(pick.selected, 1, "the note is passed over");
         assert_eq!(quick_frame(&ctx, &mut pick, &rows, vec![key(Key::Enter)]), QuickAnswer::Chosen(1));
         assert_eq!(quick_frame(&ctx, &mut pick, &rows, vec![key(Key::Escape)]), QuickAnswer::Closed);
-        let mut empty = QuickPick::with("zzz");
+        let mut empty = QuickPick::with_text("zzz");
         assert_eq!(quick_frame(&ctx, &mut empty, &[], vec![key(Key::Enter)]), QuickAnswer::Open, "nothing to take");
     }
 }
@@ -296,7 +348,7 @@ fn quick_pick_chooses_with_the_arrows_and_enter_and_closes_with_escape() {
 fn quick_pick_takes_a_row_clicked_and_closes_on_a_click_elsewhere() {
     let ctx = themed(false);
     let rows = [Some("one"), Some("two")];
-    let mut pick = QuickPick::with("");
+    let mut pick = QuickPick::with_text("");
     quick_frame(&ctx, &mut pick, &rows, Vec::new());
     let area = ctx.memory(|memory| memory.area_rect(egui::Id::new("quick"))).expect("the box");
     // The second row: under the field, the list's rows a row high.
@@ -323,7 +375,7 @@ fn quick_pick_box_grows_back_with_its_rows_and_after_reopening() {
     let ctx = themed(false);
     let seven = ["one", "two", "three", "four", "five", "six", "seven"].map(Some);
     let height = |ctx: &egui::Context| ctx.memory(|memory| memory.area_rect(egui::Id::new("quick"))).expect("the box");
-    let mut pick = QuickPick::with("");
+    let mut pick = QuickPick::with_text("");
     quick_frame(&ctx, &mut pick, &seven, Vec::new());
     let opened = height(&ctx);
     quick_frame(&ctx, &mut pick, &seven[..1], Vec::new());
@@ -332,7 +384,7 @@ fn quick_pick_box_grows_back_with_its_rows_and_after_reopening() {
     assert_eq!(height(&ctx), opened, "the rows back: as tall as when opened");
     quick_frame(&ctx, &mut pick, &seven[..1], Vec::new());
     frame_ctx(&ctx, Vec::new(), |_| {});
-    let mut pick = QuickPick::with("");
+    let mut pick = QuickPick::with_text("");
     quick_frame(&ctx, &mut pick, &seven, Vec::new());
     assert_eq!(height(&ctx), opened, "opened again after closing small: as tall as at first");
     let last =
@@ -368,10 +420,10 @@ fn a_selection_past_a_shrunk_model_is_held_within_it() {
         let mut state = TableState::default();
         table_frame(&ctx, &model, &mut state, Vec::new());
         state.selected = Some((9, 2));
-        state.sort = Some((2, true));
+        state.sort = Some(Sort { column: 2, ascending: true });
         // A new answer of three rows and two columns.
         model.shrink(3, 2);
-        table_frame(&ctx, &model, &mut state, vec![key(pressed)]);
+        table_frame(&ctx, &model, &mut state, over_table(pressed));
         let selected = state.selected.unwrap_or((usize::MAX, usize::MAX));
         assert!(selected.0 < 3 && selected.1 < 2, "{pressed:?}: {selected:?}");
         assert_eq!(state.sort, None, "sorted by a column gone");
@@ -389,7 +441,7 @@ fn a_selection_past_a_shrunk_model_is_held_within_it() {
     let mut state = TableState::default();
     state.selected = Some((4, 1));
     model.shrink(0, 2);
-    table_frame(&ctx, &model, &mut state, vec![key(Key::Enter)]);
+    table_frame(&ctx, &model, &mut state, over_table(Key::Enter));
     assert_eq!((state.selected, state.editing()), (None, false));
 }
 
@@ -399,7 +451,8 @@ fn an_edit_going_on_is_given_up_when_the_model_changes() {
     let mut model = Cells::sized(10, 2);
     let mut state = TableState::default();
     state.selected = Some((8, 1));
-    table_frame(&ctx, &model, &mut state, vec![key(Key::F2)]);
+    table_frame(&ctx, &model, &mut state, Vec::new());
+    table_frame(&ctx, &model, &mut state, over_table(Key::F2));
     table_frame(&ctx, &model, &mut state, Vec::new());
     table_frame(&ctx, &model, &mut state, vec![Event::Text("draft".into())]);
     assert_eq!(state.pending_edit(&model), Some((8, 1, "draft")));

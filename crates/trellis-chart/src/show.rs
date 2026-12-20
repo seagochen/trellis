@@ -12,7 +12,7 @@
 
 use egui::{Align, Layout, Rect, Response, Sense, Ui, UiBuilder, Vec2, WidgetInfo, WidgetType};
 use trellis_egui::canvas::wheel_zoom;
-use trellis_egui::controls::{ButtonVariant, compact_button, icon_action_lit};
+use trellis_egui::controls::{Button, IconAction};
 use trellis_egui::icons::Icon;
 use trellis_egui::look::chart::CHART_HEIGHT;
 use trellis_egui::look::{Palette, RADIUS, SPACE_S, SPACE_XS, Tone};
@@ -71,7 +71,9 @@ fn header(ui: &mut Ui, id: egui::Id, title: Option<&str>, drawable: bool, state:
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let label = word(if state.table { "trellis-chart-chart-view" } else { "trellis-chart-table-view" });
                 let toggle = ui
-                    .push_id(id.with("table-toggle"), |ui| icon_action_lit(ui, Icon::Table, &label, state.table))
+                    .push_id(id.with("table-toggle"), |ui| {
+                        IconAction::new(Icon::Table, &label).selected(state.table).show(ui)
+                    })
                     .inner;
                 if toggle.on_hover_text(&label).clicked() {
                     state.table = !state.table;
@@ -128,7 +130,7 @@ fn body(ui: &mut Ui, id: egui::Id, scene: &Scene, ink: &Inks, height: f32, name:
         resume(ui, id, transform.plot, ink, state);
     }
     if let Some(found) = found {
-        let tip = tip(scene, &found);
+        let tip = tip(scene, &found, &shown);
         egui::containers::Tooltip::for_widget(&response).at_pointer().show(|ui| tip_ui(ui, scene, ink, &tip));
     }
 }
@@ -143,7 +145,7 @@ fn resume(ui: &mut Ui, id: egui::Id, plot: Rect, ink: &Inks, state: &mut ChartSt
     );
     corner.set_clip_rect(area.intersect(ui.clip_rect()));
     let ground = corner.painter().add(egui::Shape::Noop);
-    let button = compact_button(&mut corner, true, word("trellis-chart-follow-resume"), ButtonVariant::Secondary);
+    let button = Button::new(word("trellis-chart-follow-resume")).compact().show(&mut corner);
     corner.painter().set(ground, egui::Shape::rect_filled(button.rect, RADIUS, ink.colours.plot));
     if button.clicked() {
         state.window = None;

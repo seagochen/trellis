@@ -56,16 +56,19 @@ fn text_files(root: &Path, dir: &Path, found: &mut Vec<PathBuf>) {
     }
 }
 
-/// `/home/<name>/`, `/Users/<name>/` or `C:\Users\<name>\` where the name is a person's.
+/// `/home/<name>/`, `/Users/<name>/`, `C:\Users\<name>\` or, escaped in a string literal,
+/// `C:\\Users\\<name>\\`, where the name is a person's.
 fn home_paths(line: &str) -> Vec<String> {
-    let unix = ["/ho".to_owned() + "me/", "/Us".to_owned() + "ers/"];
     let windows = ":\\Us".to_owned() + "ers\\";
+    let escaped = windows.replace('\\', "\\\\");
+    let needles =
+        [("/ho".to_owned() + "me/", "/"), ("/Us".to_owned() + "ers/", "/"), (windows, "\\"), (escaped, "\\\\")];
     let mut found = Vec::new();
-    for (needle, separator) in [(&unix[0], '/'), (&unix[1], '/'), (&windows, '\\')] {
+    for (needle, separator) in &needles {
         for (at, _) in line.match_indices(needle.as_str()) {
             let rest = &line[at + needle.len()..];
             let user: String = rest.chars().take_while(|c| c.is_alphanumeric() || "._-".contains(*c)).collect();
-            let closed = rest[user.len()..].starts_with(separator);
+            let closed = rest[user.len()..].starts_with(*separator);
             if !user.is_empty() && closed && !PLACEHOLDER_USERS.contains(&user.to_lowercase().as_str()) {
                 found.push(format!("{}{user}", needle.trim_start_matches(':')));
             }
@@ -184,6 +187,12 @@ fn the_checks_tell_references_from_look_alikes() {
     assert_eq!(home_paths(&format!("{home}alice/projects")), [format!("{home}alice")]);
     assert!(home_paths(&format!("{home}someone/projects")).is_empty());
     assert!(home_paths(&format!("C{}", ":\\Us".to_owned() + "ers\\")).is_empty());
+    let windows = ":\\Us".to_owned() + "ers\\";
+    assert_eq!(home_paths(&format!("C{windows}alice\\x")), [format!("{}alice", &windows[1..])]);
+    // As a string literal spells it in source, every backslash doubled.
+    let escaped = windows.replace('\\', "\\\\");
+    assert_eq!(home_paths(&format!("let p = \"C{escaped}alice\\\\x\";")), [format!("{}alice", &escaped[1..])]);
+    assert!(home_paths(&format!("let p = \"C{escaped}someone\\\\x\";")).is_empty());
     assert_eq!(mail_addresses(&format!("mail bob{}corp.io", '@')).len(), 1);
     assert!(mail_addresses(&format!("sk-ssh-ed25519{}openssh.com, x {} 1..=3, pkg{}1.2.3", '@', '@', '@')).is_empty());
     assert_eq!(plan_files(&("see ".to_owned() + "PLAN" + "_UI.md")).len(), 1);

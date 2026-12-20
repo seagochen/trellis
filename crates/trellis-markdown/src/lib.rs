@@ -21,9 +21,11 @@
 //!   arguments as deep ([`math`]): deeper, the block or the formula is shown as its source;
 //! - a formula is at most [`math::SOURCE_LIMIT`] bytes long, and its size is held between the
 //!   look's least and greatest maths size;
-//! - a document is read up to [`DOCUMENT_LIMIT`] bytes, and a note says the rest is not shown:
-//!   laying out text takes egui some 170 bytes of memory a byte (a 4 MB document drawn whole
-//!   would take some 0.7 GB), so the limit bounds what drawing any document takes;
+//! - a document is read up to [`DOCUMENT_LIMIT`] bytes, and the text read from it is no more
+//!   (links by reference repeat their address each time they are used), a note saying the
+//!   rest is not shown: laying out text takes egui some 170 bytes of memory a byte (a 4 MB
+//!   document drawn whole would take some 0.7 GB), so the limit bounds what drawing any
+//!   document takes;
 //! - a flowchart has at most [`mermaid::NODE_LIMIT`] nodes and [`mermaid::LINK_LIMIT`] links,
 //!   more and its source is shown under a note saying it is too large;
 //! - a document and a flowchart are read once while their source stays the same, not every frame.
@@ -35,7 +37,6 @@ mod render;
 #[cfg(test)]
 mod tests;
 
-use std::hash::Hash;
 use std::sync::Arc;
 
 use egui::text::LayoutJob;
@@ -51,9 +52,10 @@ pub use render::{code_frame, code_header, heading_size};
 /// a bounded stack whatever its source, well within a thread's 2 MiB.
 pub const NESTING_LIMIT: usize = 32;
 
-/// The longest document read, in bytes of its source: the rest of a longer one is not shown,
-/// a note says so ([`parse`], [`Block::Omitted`]). Text laid out by egui takes some 170 bytes of
-/// memory a byte, so a document drawn takes at most some 90 MB whatever its source.
+/// The longest document read, in bytes of its source, and the most text read from it, in bytes:
+/// the rest of a longer one is not shown, a note says so ([`parse`], [`Block::Omitted`]). Text
+/// laid out by egui takes some 170 bytes of memory a byte, so a document drawn takes at most
+/// some 90 MB whatever its source.
 pub const DOCUMENT_LIMIT: usize = 512 * 1024;
 
 /// What the program showing Markdown adds: how links open, code is coloured, diagrams are
@@ -104,13 +106,14 @@ pub struct Markdown<'s> {
 impl<'s> Markdown<'s> {
     /// `source` to draw.
     pub fn new(source: &'s str) -> Self {
-        Self { source, salt: egui::Id::new("trellis-markdown"), streaming: false }
+        Self { source, salt: egui::Id::NULL, streaming: false }
     }
 
     /// Keys this document's scroll areas, tables and diagrams apart from another's in the same
-    /// place (a transcript's messages).
-    pub fn id_salt(mut self, salt: impl Hash + std::fmt::Debug) -> Self {
-        self.salt = egui::Id::new(("trellis-markdown", salt));
+    /// place (a transcript's messages). Salted with the id of the `Ui` it is shown in, as
+    /// egui's `id_salt`s are: documents with the same salt under different parents stay apart.
+    pub fn id_salt(mut self, id_salt: impl egui::AsIdSalt) -> Self {
+        self.salt = egui::Id::new(id_salt);
         self
     }
 
@@ -122,10 +125,12 @@ impl<'s> Markdown<'s> {
     }
 
     /// Draw the document in `ui`, `host` adding what is its own. The source is read once while
-    /// it stays the same from frame to frame ([`parse`] bounds what it reads).
-    pub fn show(self, ui: &mut Ui, host: &mut dyn Host) {
+    /// it stays the same from frame to frame ([`parse`] bounds what it reads). The response
+    /// is the whole document's.
+    pub fn show(self, ui: &mut Ui, host: &mut dyn Host) -> egui::Response {
         let blocks = read(ui.ctx(), self.source);
-        render::show(ui, &blocks, &mut render::Context::new(host, self.salt, self.streaming));
+        let salt = ui.make_persistent_id(("trellis-markdown", self.salt));
+        ui.scope(|ui| render::show(ui, &blocks, &mut render::Context::new(host, salt, self.streaming))).response
     }
 }
 

@@ -30,7 +30,7 @@ use std::time::Instant;
 
 use egui::{Align2, Rect, Response, Sense, TextureId, TextureOptions, Ui, Vec2, WidgetInfo, WidgetType};
 
-use crate::canvas::{Canvas, View};
+use crate::canvas::{Canvas, CanvasResponse, Pan, View};
 use crate::layout::{OverlayCorner, overlay_badge};
 use crate::look::{BODY_SIZE, NO_TINT, Palette, SPACE_L, Tone, ink_on};
 use crate::texture::{Texture, WHOLE};
@@ -279,14 +279,12 @@ impl Live {
     pub fn show_frames_at(&mut self, ui: &mut Ui, slot: &FrameSlot, now: Instant) -> LiveResponse {
         let ctx = ui.ctx().clone();
         slot.attach(&ctx);
-        let new_frame = match slot.take() {
-            Some(frame) => {
-                self.texture.set(&ctx, frame.into_image());
-                self.rate.record(now);
-                true
-            }
-            None => false,
-        };
+        // A frame always has pixels (`Frame`'s constructors refuse one without), so its
+        // upload is not refused.
+        let new_frame = slot.take().is_some_and(|frame| self.texture.set(&ctx, frame.into_image()).is_ok());
+        if new_frame {
+            self.rate.record(now);
+        }
         self.ctx = Some(ctx);
         let picture = match (self.texture.id(), self.texture.size()) {
             (Some(id), Some([width, height])) => Some(Picture { id, size: Vec2::new(width as f32, height as f32) }),
@@ -305,7 +303,7 @@ impl Live {
         let (response, view, input) = match self.mode {
             Mode::Canvas => {
                 let size = picture.map_or(Vec2::splat(1.0), |picture| picture.size);
-                let (response, view) = self.canvas.show(ui, size, true);
+                let CanvasResponse { response, view } = self.canvas.show(ui, size, Pan::Primary);
                 if let Some(picture) = picture {
                     paint(ui, view.rect, view.content_rect(), picture.id);
                 }
@@ -331,10 +329,10 @@ impl Live {
         }
         let figures = self.figures(dropped, now);
         if self.status_badge {
-            overlay_badge(ui, rect, OverlayCorner::TopLeft, &self.status.word(), self.status.tone());
+            overlay_badge(ui, rect, OverlayCorner::TopLeft, &self.status.word(), self.status.tone(), None);
         }
         if let Some(figures) = &figures {
-            overlay_badge(ui, rect, OverlayCorner::TopRight, figures, Tone::Muted);
+            overlay_badge(ui, rect, OverlayCorner::TopRight, figures, Tone::Muted, None);
         }
         self.describe(ui, &response, figures.as_deref());
         if self.pace == Pace::Continuous {

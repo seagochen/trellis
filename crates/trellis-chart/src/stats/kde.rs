@@ -7,7 +7,7 @@
 //! plus `cut` bandwidths. Fewer than two values, or values that do not vary, have no density:
 //! seaborn skips them with a warning, here they are a [`StatError`].
 
-use super::{StatError, extent, finite, linspace, variance};
+use super::{StatError, extent, finite, linspace, saturate, variance};
 
 /// How to estimate a density.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -58,7 +58,9 @@ pub fn kde(values: &[f64], options: KdeOptions) -> Result<Density, StatError> {
     let data = finite(values);
     let bandwidth = scott_bandwidth(&data)? * options.bw_adjust;
     let (low, high) = extent(&data).ok_or(StatError::TooFew { needed: 2, found: 0 })?;
-    let support = linspace(low - bandwidth * options.cut, high + bandwidth * options.cut, options.gridsize);
+    // Held within the finite numbers: a cut past values near `f64::MAX` would overflow.
+    let reach = bandwidth * options.cut;
+    let support = linspace(saturate(low - reach), saturate(high + reach), options.gridsize);
     let density = support.iter().map(|x| gaussian_density(&data, bandwidth, *x)).collect();
     Ok(Density { bandwidth, support, density })
 }

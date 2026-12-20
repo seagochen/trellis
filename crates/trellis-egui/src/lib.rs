@@ -22,6 +22,9 @@
 //!   newest frame handed from any thread, or a GPU target rendered with the program's wgpu
 //!   device (feature `wgpu`); looked at as a canvas or a 3D scene, with its status in words;
 //! - [`texture`]: RGBA bytes checked into an image, and one texture replaced whole or in part;
+//! - [`input`]: who this frame's keys and presses belong to: a text field holding the
+//!   keyboard, the top layer under a press, no modal or popup above, Escape and Enter taken by
+//!   the innermost holder;
 //! - [`shortcuts`]: chords, how they read and match, the user's bindings and their conflicts,
 //!   the table that changes them and the sheet that lists them;
 //! - [`history`]: bounded undo and redo;
@@ -47,7 +50,7 @@
 //!
 //! Every colour and size comes from [`look`]; a program adds its pages, its words and its
 //! logo and illustrations, never a look or icons of its own. Where it gives colours at run
-//! time (a class's, a colour map's), they enter through [`look::chart::data_colour`]; its own
+//! time (a class's, a colour map's), they enter through [`look::data_colour`]; its own
 //! named colours come from a [`look::Scheme`] it installs, checked in every theme.
 //! Some state is the whole process's, not one egui `Context`'s, as a process serves one
 //! program: the user's shortcut bindings and the shortcut sheet ([`shortcuts`]), and what
@@ -66,6 +69,7 @@ pub mod fonts;
 pub mod history;
 pub mod host_key;
 pub mod icons;
+pub mod input;
 pub mod layout;
 pub mod live;
 pub mod look;

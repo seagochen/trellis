@@ -3,14 +3,14 @@
 //! a colour map when the chart names one.
 
 use super::{categories, empty, numbers};
-use crate::colormap::Shading;
 use crate::frame::Frame;
-use crate::scale::position;
 use crate::scene::{Axis, ColourScale, Hit, HitArea, Hover, Key, Mark, Scene, Tip, TipRow};
 use crate::semantic::Levels;
 use crate::spec::{ChartError, Mapping, Spec};
 use crate::stats::{extent, mean};
 use crate::words::{number, pair_words, word};
+use trellis_colormap::Shading;
+use trellis_colormap::position;
 
 /// The heatmap of `spec` over `frame`.
 pub(crate) fn build(frame: &Frame, spec: &Spec) -> Result<Scene, ChartError> {
@@ -30,7 +30,7 @@ pub(crate) fn build(frame: &Frame, spec: &Spec) -> Result<Scene, ChartError> {
         .enumerate()
         .flat_map(|(y, row)| row.iter().enumerate().filter_map(move |(x, cell)| Some((x, y, mean(cell)?, cell.len()))))
         .collect();
-    let scale = colour_scale(&means, spec.options.centre, spec.options.shading()).ok_or(ChartError::NoData)?;
+    let scale = colour_scale(&means, spec.options.centre, spec.options.colormap).ok_or(ChartError::NoData)?;
     let value_title = spec.column(Mapping::Value).unwrap_or_default().to_owned();
     let mut scene = empty(spec, &Levels::single(0), Key::Swatch);
     scene.table.titles =

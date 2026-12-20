@@ -19,6 +19,7 @@
 use egui::{Align2, FontId, ImageSource, Rect, Sense, Ui, Vec2};
 
 use crate::icons;
+use crate::input;
 use crate::look::{
     BODY_SIZE, ICON_SIZE, Ink, LABEL_SIZE, MENU_MIN_WIDTH, POPUP_MARGIN, Palette, ROW_HEIGHT, SPACE_S, SPACE_XS,
     SPACE_XXS, TABLE_COLUMN_MAX_WIDTH, TABLE_COLUMN_MIN_WIDTH, TABLE_NUMBER_WIDTH, Tone, VEIL_STRIPE,
@@ -140,9 +141,8 @@ pub struct TableState {
     /// as in a spreadsheet: a few, as the click that began it may still move the cursor in
     /// the field just placed.
     fresh_edit: u8,
-    /// The column sorted by and whether ascending: dropped at a frame whose model has no such
-    /// column.
-    pub sort: Option<(usize, bool)>,
+    /// The column sorted by and which way: dropped at a frame whose model has no such column.
+    pub sort: Option<Sort>,
     /// The order rows are shown in, and the model version and sort it is for.
     order: Option<Order>,
     /// Each column's width, for a model version.
@@ -151,7 +151,7 @@ pub struct TableState {
 
 /// The rows of a table in the order shown: for which model version and sort, and the
 /// model's row of each one shown.
-type Order = (u64, Option<(usize, bool)>, Vec<usize>);
+type Order = (u64, Option<Sort>, Vec<usize>);
 
 /// For how many frames a new edit keeps its text selected.
 const SELECTED_FOR: u8 = 3;
@@ -210,7 +210,7 @@ impl TableState {
             self.cancel_edit();
             self.version = Some(version);
         }
-        self.sort = self.sort.filter(|(column, _)| *column < model.columns());
+        self.sort = self.sort.filter(|sort| sort.column < model.columns());
         let last = model.rows().checked_sub(1).zip(model.columns().checked_sub(1));
         self.selected = self
             .selected
@@ -223,7 +223,7 @@ impl TableState {
         let version = model.version();
         if self.order.as_ref().is_none_or(|(of, sort, _)| *of != version || *sort != self.sort) {
             let mut order: Vec<usize> = (0..model.rows()).collect();
-            if let Some((column, ascending)) = self.sort {
+            if let Some(Sort { column, ascending }) = self.sort {
                 order.sort_by(|a, b| {
                     let ordered = sort_key(model.cell(*a, column)).cmp(&sort_key(model.cell(*b, column)));
                     if ascending { ordered } else { ordered.reverse() }
@@ -257,12 +257,30 @@ fn column_width(model: &dyn TableModel, column: usize, char_width: f32) -> f32 {
     (longest as f32 * char_width + 2.0 * PADDING + ICON_SIZE).clamp(TABLE_COLUMN_MIN_WIDTH, TABLE_COLUMN_MAX_WIDTH)
 }
 
+/// The column a table is sorted by, and which way.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Sort {
+    /// The model's column.
+    pub column: usize,
+    /// Smallest first; otherwise largest first.
+    pub ascending: bool,
+}
+
+/// Where a cell sorts ([`sort_key`]): numbers first, by value, then text, by its chars.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum SortKey<'a> {
+    /// A cell that reads as a number.
+    Number(Number),
+    /// Any other cell, as it is written.
+    Text(&'a str),
+}
+
 /// How a cell sorts: numbers first, by value, then text, by its chars: a total order,
 /// whatever the column mixes (a partial order made sorting loop on mixed columns).
-pub fn sort_key(cell: &str) -> (bool, Number, &str) {
+pub fn sort_key(cell: &str) -> SortKey<'_> {
     match cell.trim().parse::<f64>() {
-        Ok(value) => (false, Number(value), ""),
-        Err(_) => (true, Number(0.0), cell),
+        Ok(value) => SortKey::Number(Number(value)),
+        Err(_) => SortKey::Text(cell),
     }
 }
 
@@ -298,9 +316,11 @@ pub fn one_line(text: &str) -> String {
 /// Draw `model` in `ui` with `state`; what the user did. Click a cell to select it;
 /// double-click, Enter or F2 edits it, its text selected so typing replaces it (Enter keeps
 /// the edit, Escape drops it); click a column's title to sort by it, again to sort the other
-/// way, a third time to stop. A key column's title shows `key_icon` (the program's).
-pub fn table_ui(
+/// way, a third time to stop. A key column's title shows `key_icon` (the program's). `id_salt`
+/// tells the table from others in the same `ui` (its scrolling, cells and edit).
+pub fn table(
     ui: &mut Ui,
+    id_salt: impl egui::AsIdSalt,
     model: &dyn TableModel,
     state: &mut TableState,
     key_icon: Option<ImageSource<'_>>,
@@ -313,10 +333,14 @@ pub fn table_ui(
     let rows = model.rows();
     let mut actions = Vec::new();
     let mut sort_clicked = None;
+    let mut holder = None;
+    let was_editing = state.editing();
     let palette = Palette::of(ui);
-    egui::ScrollArea::both().id_salt("trellis-table").auto_shrink([false, false]).show_viewport(ui, |ui, viewport| {
+    let id = ui.make_persistent_id(("trellis-table", id_salt));
+    egui::ScrollArea::both().id_salt(id).auto_shrink([false, false]).show_viewport(ui, |ui, viewport| {
         ui.set_min_size(Vec2::new(total_width, ROW_HEIGHT * (rows + 1) as f32));
         let grid = Grid {
+            id,
             origin: ui.min_rect().min,
             viewport,
             widths: &widths,
@@ -333,16 +357,57 @@ pub fn table_ui(
             row_ui(ui, &grid, model, state, shown, &mut actions);
         }
         sort_clicked = header_ui(ui, &grid, model, state);
+        holder = Some(holder_ui(ui, id, was_editing, state.editing()));
     });
     if let Some(column) = sort_clicked {
         state.sort = next_sort(state.sort, column);
     }
-    keys(ui, model, state);
+    if let Some(holder) = holder {
+        keys(ui, model, state, &holder);
+    }
+    if !was_editing && let Some((row, column, _)) = state.editing.as_ref() {
+        // An edit begun this frame has its field placed in the next: the field takes the
+        // keyboard now, so what is typed before then reaches it.
+        let field = edit_id(cell_id(id, *row, *column));
+        ui.memory_mut(|memory| memory.request_focus(field));
+    }
     actions
+}
+
+/// The id of cell (`row`, `column`) of the table `table`.
+fn cell_id(table: egui::Id, row: usize, column: usize) -> egui::Id {
+    table.with(("cell", row, column))
+}
+
+/// The id of the field that edits the cell `cell`.
+fn edit_id(cell: egui::Id) -> egui::Id {
+    cell.with("edit")
+}
+
+/// The table's (`table`) hold on the keyboard, over its view in `ui`: a click on it while no cell is
+/// being edited (`editing`) gives it focus, as does an edit that just ended (`was_editing`)
+/// while no other widget took the keyboard; holding focus, the arrows stay with it rather
+/// than moving focus on. Reached with Tab too.
+fn holder_ui(ui: &Ui, table: egui::Id, was_editing: bool, editing: bool) -> egui::Response {
+    let view = ui.clip_rect();
+    let holder = ui.interact(view, table.with("keys"), Sense::focusable_noninteractive());
+    // The click, not the press: the release of a press elsewhere takes focus from it.
+    let clicked = !editing && input::clicked_in(ui, view).is_some();
+    let ended = was_editing && !editing && input::nobody_focused(ui.ctx());
+    if clicked || ended {
+        holder.request_focus();
+    }
+    if holder.has_focus() {
+        let keep = egui::EventFilter { horizontal_arrows: true, vertical_arrows: true, ..Default::default() };
+        ui.memory_mut(|memory| memory.set_focus_lock_filter(holder.id, keep));
+    }
+    holder
 }
 
 /// Where the table is laid out in its view, and how it is drawn.
 struct Grid<'a> {
+    /// The table's id, which its cells' and titles' are made from.
+    id: egui::Id,
     /// The table's top left corner.
     origin: egui::Pos2,
     /// The part of the table in view.
@@ -356,11 +421,11 @@ struct Grid<'a> {
 }
 
 /// The sort after a click on `column`'s title: up, then down, then none.
-pub fn next_sort(sort: Option<(usize, bool)>, column: usize) -> Option<(usize, bool)> {
+pub fn next_sort(sort: Option<Sort>, column: usize) -> Option<Sort> {
     match sort {
-        Some((sorted, true)) if sorted == column => Some((column, false)),
-        Some((sorted, false)) if sorted == column => None,
-        _ => Some((column, true)),
+        Some(Sort { column: sorted, ascending: true }) if sorted == column => Some(Sort { column, ascending: false }),
+        Some(Sort { column: sorted, ascending: false }) if sorted == column => None,
+        _ => Some(Sort { column, ascending: true }),
     }
 }
 
@@ -406,7 +471,7 @@ fn row_ui(
         if !ui.is_rect_visible(rect) {
             continue;
         }
-        let id = ui.id().with(("cell", row, column));
+        let id = cell_id(grid.id, row, column);
         if state.editing.as_ref().is_some_and(|(r, c, _)| (*r, *c) == (row, column)) {
             edit_ui(ui, grid, model, state, (rect, id), actions);
         } else {
@@ -429,12 +494,23 @@ fn offered_keys(ui: &Ui, offered: usize) -> (bool, bool, bool) {
     })
 }
 
-/// Select the edit's whole text in the field `edit_id` while the edit is fresh.
+/// Select the edit's whole text in the field `edit_id` while the edit is fresh, until text is
+/// typed into it: the frame the field takes typing in selects it a last time, so the first
+/// character replaces it, and the next ones follow it.
 fn select_fresh(ui: &Ui, state: &mut TableState, edit_id: egui::Id) {
     if state.fresh_edit == 0 {
         return;
     }
-    state.fresh_edit -= 1;
+    let typed = ui.memory(|memory| memory.has_focus(edit_id))
+        && ui.input(|input| {
+            input.events.iter().any(|event| {
+                matches!(
+                    event,
+                    egui::Event::Text(_) | egui::Event::Paste(_) | egui::Event::Ime(egui::ImeEvent::Commit(_))
+                )
+            })
+        });
+    state.fresh_edit = if typed { 0 } else { state.fresh_edit - 1 };
     ui.ctx().request_repaint();
     let chars = state.editing.as_ref().map_or(0, |(_, _, text)| text.chars().count());
     let mut text_state = egui::text_edit::TextEditState::load(ui.ctx(), edit_id).unwrap_or_default();
@@ -466,7 +542,7 @@ fn edit_ui(
     if up {
         state.suggestion = state.suggestion.and_then(|at| at.checked_sub(1));
     }
-    let edit_id = id.with("edit");
+    let edit_id = edit_id(id);
     select_fresh(ui, state, edit_id);
     let Some((_, _, text)) = state.editing.as_mut() else { return };
     let margin = Vec2::new(SPACE_XS, SPACE_XXS);
@@ -474,7 +550,8 @@ fn edit_ui(
         ui.put(rect.shrink(1.0), egui::TextEdit::singleline(text).id(edit_id).font(grid.font.clone()).margin(margin));
     edit.request_focus();
     let taken = suggestions_ui(ui, (rect, id), &offered, state.suggestion);
-    let (enter, escape) = ui.input(|input| (input.key_pressed(egui::Key::Enter), input.key_pressed(egui::Key::Escape)));
+    // Taken, so a dialog around the table neither closes nor answers with them.
+    let (enter, escape) = (input::take_key(ui, egui::Key::Enter), input::take_key(ui, egui::Key::Escape));
     let clicked = taken.is_some();
     let at = match (tab, enter) {
         (true, _) => Some(state.suggestion.unwrap_or(0)),
@@ -526,7 +603,7 @@ fn suggestions_ui(ui: &Ui, (rect, id): (Rect, egui::Id), offered: &[String], cho
             ui.set_min_width(rect.width().max(MENU_MIN_WIDTH));
             ui.spacing_mut().item_spacing.y = 0.0;
             for (at, value) in offered.iter().enumerate() {
-                let row = crate::nav::quick_row(ui, None, &one_line(value), "", "", chosen == Some(at));
+                let row = crate::nav::quick_row(ui, None, &one_line(value), None, None, chosen == Some(at));
                 if row.clicked() {
                     taken = Some(value.clone());
                 }
@@ -594,10 +671,10 @@ fn cell_ui(
 const NULL: &str = "NULL";
 
 /// The arrow after the title of the column sorted by.
-fn sort_arrow(sort: Option<(usize, bool)>, column: usize) -> &'static str {
+fn sort_arrow(sort: Option<Sort>, column: usize) -> &'static str {
     match sort {
-        Some((sorted, true)) if sorted == column => " ↑",
-        Some((sorted, false)) if sorted == column => " ↓",
+        Some(Sort { column: sorted, ascending: true }) if sorted == column => " ↑",
+        Some(Sort { column: sorted, ascending: false }) if sorted == column => " ↓",
         _ => "",
     }
 }
@@ -615,7 +692,7 @@ fn header_ui(ui: &mut Ui, grid: &Grid<'_>, model: &dyn TableModel, state: &Table
     for (column, width) in grid.widths.iter().enumerate() {
         let rect = Rect::from_min_size(egui::pos2(left, top), Vec2::new(*width, ROW_HEIGHT));
         left += width;
-        let response = ui.interact(rect, ui.id().with(("title", column)), Sense::click());
+        let response = ui.interact(rect, grid.id.with(("title", column)), Sense::click());
         title_ui(ui, grid, model, state, column, rect);
         if response.clicked() {
             clicked = Some(column);
@@ -649,22 +726,24 @@ fn title_ui(ui: &Ui, grid: &Grid<'_>, model: &dyn TableModel, state: &TableState
     painter.vline(rect.right(), rect.y_range(), palette.line(palette.border));
 }
 
-/// The keys over a selected cell: arrows move, Enter or F2 edits.
-fn keys(ui: &Ui, model: &dyn TableModel, state: &mut TableState) {
-    if state.editing.is_some() || ui.ctx().memory(|memory| memory.focused().is_some()) {
+/// The keys over a selected cell, while the table holds the keyboard (`holder`, as
+/// [`input::holds_keys`] decides): arrows move, Enter or F2 edits; each taken.
+fn keys(ui: &Ui, model: &dyn TableModel, state: &mut TableState, holder: &egui::Response) {
+    if state.editing.is_some() || !input::holds_keys(holder) {
         return;
     }
     let Some((row, column)) = state.selected else { return };
     let shown = state.order.as_ref().and_then(|(_, _, order)| order.iter().position(|r| *r == row)).unwrap_or(row);
-    let (up, down, left, right, edit) = ui.input(|input| {
-        (
-            input.key_pressed(egui::Key::ArrowUp),
-            input.key_pressed(egui::Key::ArrowDown),
-            input.key_pressed(egui::Key::ArrowLeft),
-            input.key_pressed(egui::Key::ArrowRight),
-            input.key_pressed(egui::Key::Enter) || input.key_pressed(egui::Key::F2),
-        )
-    });
+    let [up, down, left, right, enter, f2] = [
+        egui::Key::ArrowUp,
+        egui::Key::ArrowDown,
+        egui::Key::ArrowLeft,
+        egui::Key::ArrowRight,
+        egui::Key::Enter,
+        egui::Key::F2,
+    ]
+    .map(|key| input::take_key(ui, key));
+    let edit = enter || f2;
     if edit {
         state.edit(model, row, column);
         return;

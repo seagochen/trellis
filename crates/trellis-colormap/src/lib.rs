@@ -1,11 +1,15 @@
-//! Colour maps for numeric images (depth maps, thermal frames, float rasters) and heatmaps: a
-//! number placed 0..=1 on a range becomes a colour. Pure functions of numbers returning
-//! `[u8; 3]` (RGB) or `[u8; 4]` (RGBA, not premultiplied): no egui type in a signature, so a
-//! renderer without a UI can use them as is.
+//! Colour maps and display ranges of Trellis charts, for numeric images (depth maps, thermal
+//! frames, float rasters) and heatmaps: the values set a range, and a number placed 0..=1 on
+//! it becomes a colour. Pure functions of numbers returning `[u8; 3]` (RGB) or `[u8; 4]`
+//! (RGBA, not premultiplied), with no dependency at all: a program without a user interface
+//! (an imaging library, a renderer, a command-line tool) chooses a range and colours a value
+//! on it with the same rules and the same maps as a Trellis chart and its colour bar do.
 //!
-//! [`Colormap`] names the maps; [`Shading`] adds what a picture needs around one: reversed or
-//! not, and the colours of values under the range, over it and invalid ([`crate::scale`] says
-//! where a value falls).
+//! [`Range`] chooses the range from the values (their least and greatest, two percentiles of
+//! them, or two numbers given) and [`ValueHistogram`] counts them, to see where they lie
+//! before choosing; [`place`] says where a value falls on a range; [`Colormap`] names the
+//! maps; [`Shading`] adds what a picture needs around one: reversed or not, and the colours of
+//! values under the range, over it and invalid.
 //!
 //! # Which map
 //!
@@ -23,26 +27,34 @@
 //!   through violet and red to white; black through red and yellow to white), for readers
 //!   used to them.
 //!
-//! A chart's own sequential and diverging ramps stay the look's (`ChartColours`): a heatmap
-//! takes one of these maps only when asked ([`crate::Chart::colormap`]).
+//! A chart's own sequential and diverging ramps stay the look's (the egui module's
+//! `ChartColours`): a chart's heatmap takes one of these maps only when asked.
 //!
 //! # Sources
 //!
 //! Each map is a table of 256 colours read as matplotlib reads its maps: the colour at `t` is
 //! entry `floor(t × 256)` (the last for `t = 1`), so the colours at 0, 0.5 and 1 are
-//! matplotlib's to the unit. The tables were generated with matplotlib 3.11 from:
+//! matplotlib's to the unit. `tools/generate_tables.py` regenerates the tables with
+//! matplotlib 3.11.2 from:
 //!
 //! - viridis and inferno: Nathaniel J. Smith, Stéfan van der Walt and Eric Firing's maps
 //!   for matplotlib, released under CC0 (public domain dedication);
 //! - turbo: Anton Mikhailov's map, Copyright 2019 Google LLC, under the Apache License,
-//!   Version 2.0 (<https://www.apache.org/licenses/LICENSE-2.0>), as matplotlib ships it;
-//! - jet and hot: matplotlib's piecewise-linear segment data, sampled at 256 points;
+//!   Version 2.0, as matplotlib ships it;
+//! - jet and hot: matplotlib's piecewise-linear segment data, sampled at 256 points,
+//!   Copyright (c) 2012- Matplotlib Development Team, under the matplotlib License;
 //! - grayscale: the identity ramp; ironbow: seven stops (black, blue-violet, violet, red,
 //!   orange, yellow, white) interpolated linearly.
+//!
+//! The full licence texts and a summary of the changes made to the matplotlib data are in the
+//! crate's `THIRD_PARTY_NOTICES.md`.
 
+mod place;
+mod range;
 mod tables;
 
-use crate::scale::{Place, place};
+pub use place::{Place, place, position, share_of};
+pub use range::{DEFAULT_PERCENTILE, HISTOGRAM_BINS, Range, ValueHistogram};
 
 /// The colour maps there are.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -154,6 +166,14 @@ impl Default for Shading {
     }
 }
 
+impl From<Colormap> for Shading {
+    /// [`Shading::new`]: the map forwards, its ends past the range, [`INVALID_COLOUR`] for
+    /// `NaN`.
+    fn from(colormap: Colormap) -> Shading {
+        Shading::new(colormap)
+    }
+}
+
 impl Shading {
     /// `colormap` forwards, its ends past the range, [`INVALID_COLOUR`] for `NaN`.
     pub const fn new(colormap: Colormap) -> Shading {
@@ -180,13 +200,16 @@ impl Shading {
         self
     }
 
-    /// The map's colour at `t` (0..=1), reversed if it is; opaque.
+    /// The map's colour at `t` (0..=1, kept there; `NaN` is 0, the range's low end), reversed
+    /// if it is; opaque.
     pub fn mapped(&self, t: f64) -> [u8; 4] {
+        // `NaN` is the low end before reversing, as `sample` takes it for an unreversed map.
+        let t = if t.is_nan() { 0.0 } else { t };
         let [r, g, b] = self.colormap.sample(if self.reverse { 1.0 - t } else { t });
         [r, g, b, 255]
     }
 
-    /// The colour of `value` shown over `range` ([`crate::scale::place`]): invalid, under,
+    /// The colour of `value` shown over `range` ([`place`]): invalid, under,
     /// over, or the map's colour at its position.
     pub fn shade(&self, value: f64, range: (f64, f64)) -> [u8; 4] {
         match place(value, range) {
@@ -215,7 +238,22 @@ impl Shading {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::scale::Range;
+
+    /// The crate's notices and the repository's are one text: the crate ships on its own.
+    #[test]
+    fn third_party_notices_are_the_same_in_the_crate_and_the_repository() {
+        let crate_notices = include_str!("../THIRD_PARTY_NOTICES.md");
+        let repository_notices = include_str!("../../../THIRD_PARTY_NOTICES.md");
+        assert_eq!(crate_notices, repository_notices);
+        for needle in [
+            "Copyright (c) 2012- Matplotlib Development Team; All Rights Reserved",
+            "Copyright 2019 Google LLC",
+            "TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION",
+            "License agreement for matplotlib versions 1.3.0 and later",
+        ] {
+            assert!(crate_notices.contains(needle), "{needle}");
+        }
+    }
 
     /// The colours at 0, 0.5 and 1 straight from matplotlib 3.11's own call
     /// (`round(cmap(t)[:3] * 255)`, the map resampled to 256 entries where it is segment data).
@@ -271,7 +309,7 @@ mod tests {
     fn shading_reverses_and_colours_what_lies_past_the_range() {
         let grey = Shading::default();
         assert_eq!(grey.reversed(true).colour_bar(3), [[255, 255, 255], [128, 128, 128], [0, 0, 0]]);
-        let range = Range::Manual(250.0, 750.0).resolve(&[]);
+        let range = (250.0, 750.0);
         let shaded = |shading: Shading| [0.0, 500.0, 1000.0].map(|value| shading.shade(value, range));
         let ends = shaded(grey);
         assert_eq!((ends[0], ends[2]), ([0, 0, 0, 255], [255, 255, 255, 255]));
@@ -290,17 +328,39 @@ mod tests {
         let (over, under) = ([255, 0, 0, 255], [0, 0, 255, 255]);
         let shading = Shading::default().past(Some(under), Some(over));
         let values = [5.0, f64::INFINITY, f64::NEG_INFINITY, 5.0];
-        let range = Range::Auto.resolve(&values);
+        // The range of the finite values: the one repeated value.
+        let range = (5.0, 5.0);
         let mut rgba = Vec::new();
         shading.shade_into(&values, range, &mut rgba);
         let low = shading.mapped(0.0);
         assert_eq!(rgba, [low, over, under, low].concat());
         let infinite = [f64::INFINITY, f64::NEG_INFINITY];
-        let range = Range::Auto.resolve(&infinite);
-        assert_eq!(range, (0.0, 0.0));
+        // No finite value: the empty range at 0.
+        let range = (0.0, 0.0);
         assert_eq!(infinite.map(|value| shading.shade(value, range)), [over, under]);
         let plain = Shading::default();
         assert_eq!(infinite.map(|value| plain.shade(value, range)), [plain.mapped(1.0), plain.mapped(0.0)]);
+    }
+
+    /// `NaN` is the range's low end whether the map runs forwards or reversed, as any value
+    /// below the range is.
+    #[test]
+    fn mapped_nan_is_the_low_end_either_way() {
+        for map in Colormap::ALL {
+            for reverse in [false, true] {
+                let shading = Shading::new(map).reversed(reverse);
+                assert_eq!(shading.mapped(f64::NAN), shading.mapped(0.0), "{map:?} reversed {reverse}");
+                assert_eq!(shading.mapped(-3.0), shading.mapped(0.0), "{map:?} reversed {reverse}");
+            }
+        }
+    }
+
+    /// A map alone is its shading forwards, with the default colours past the range.
+    #[test]
+    fn a_map_is_its_forward_shading() {
+        for map in Colormap::ALL {
+            assert_eq!(Shading::from(map), Shading::new(map));
+        }
     }
 
     #[test]

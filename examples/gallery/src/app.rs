@@ -47,6 +47,9 @@ pub struct Gallery {
     /// then shows it, else the gallery's own backdrop. Never for a PNG, which stays the same
     /// on every system.
     system_backdrop: bool,
+    /// Whether the system's material was last given in its dark kind (Mica has a light and a
+    /// dark one): given again whenever the theme's darkness changes.
+    backdrop_dark: bool,
 }
 
 impl Gallery {
@@ -64,6 +67,7 @@ impl Gallery {
             quick: None,
             pages: Pages::default(),
             system_backdrop: false,
+            backdrop_dark: false,
         }
     }
 
@@ -102,17 +106,10 @@ impl Gallery {
         }
         let look = self.look_in_effect();
         if self.installed_look != Some(look) {
-            tokens::install_look(ctx, look);
+            look.install(ctx);
             self.installed_look = Some(look);
         }
-        let choice = trellis::fonts::Choice {
-            language: i18n::language(),
-            named: None,
-            general: trellis::fonts::GENERAL,
-            system_text: true,
-            files: &trellis::fonts::LocalFiles,
-        };
-        trellis::egui::fonts::install(ctx, &choice);
+        trellis::egui::fonts::install(ctx, &trellis::fonts::Choice::new(i18n::language()));
     }
 
     /// Draw a frame of the gallery in `ui`, the whole window's.
@@ -166,13 +163,13 @@ impl Gallery {
                 let width = ui.available_width();
                 let text = format!("Trellis gallery · {}", self.section.name());
                 if shell::command_centre(ui, Icon::Search, &text, width).clicked() {
-                    self.quick = Some(QuickPick::with(""));
+                    self.quick = Some(QuickPick::with_text(""));
                 }
             }
             Slot::Trailing => {
-                let dark = ctx.theme() == egui::Theme::Dark;
+                let mut dark = ctx.theme() == egui::Theme::Dark;
                 // The slot lays out right to left: Dark first reads Light, Dark.
-                if let Some(dark) = nav::segmented(ui, dark, &[(true, "Dark"), (false, "Light")]) {
+                if nav::segmented(ui, &mut dark, [(true, "Dark"), (false, "Light")]).changed() {
                     ctx.set_theme(if dark { egui::Theme::Dark } else { egui::Theme::Light });
                 }
             }
@@ -201,8 +198,8 @@ impl Gallery {
             for (material, name) in [(Material::Solid, "Solid"), (Material::Glass, "Glass")] {
                 let item = MenuItem::new(name).checked(self.look.material == material);
                 // High contrast is always solid: glass waits until it is off.
-                let item = item.enabled(self.look.contrast == Contrast::Standard);
-                if item.show(ui).clicked() {
+                let standard = self.look.contrast == Contrast::Standard;
+                if ui.add_enabled_ui(standard, |ui| item.show(ui)).inner.clicked() {
                     self.look.material = material;
                 }
             }
@@ -243,7 +240,7 @@ impl Gallery {
     /// The page shown, under its heading.
     fn page(&mut self, ui: &mut Ui) {
         layout::inset(tokens::WINDOW_MARGIN).show(ui, |ui| {
-            layout::page_header(ui, self.section.name(), self.section.about());
+            layout::page_header(ui, self.section.name(), Some(self.section.about()), |_| {});
             ui.add_space(tokens::SPACE_L);
             self.pages.show(ui, self.section);
         });
@@ -266,8 +263,8 @@ impl Gallery {
                     ui,
                     Some((section.icon().into(), tint)),
                     section.name(),
-                    section.about(),
-                    "",
+                    Some(section.about()),
+                    None,
                     chosen,
                 ))
             })
@@ -293,9 +290,26 @@ fn status(ui: &mut Ui, section: Section) {
     nav::status_item(ui, Some(section.icon().into()), section.name(), StatusEmphasis::Plain);
 }
 
+impl Gallery {
+    /// The kind of the system's material to give the window again, when the window has one
+    /// and the theme's darkness (`dark`) is no longer the one it was given in: the material
+    /// follows the theme, not the theme the window started in.
+    fn backdrop_due(&mut self, dark: bool) -> Option<bool> {
+        let due = self.system_backdrop && self.backdrop_dark != dark;
+        if due {
+            self.backdrop_dark = dark;
+        }
+        due.then_some(dark)
+    }
+}
+
 impl eframe::App for Gallery {
-    fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {
         Gallery::ui(self, ui);
+        if let Some(dark) = self.backdrop_due(ui.ctx().theme() == egui::Theme::Dark) {
+            // Refused now, the window keeps the material it has: glass still shows it.
+            let _ = trellis::winframe::apply_system_backdrop(frame, dark);
+        }
     }
 
     /// Cleared to nothing over the system's material, so it shows through glass.
@@ -325,7 +339,7 @@ pub fn run_window() -> eframe::Result {
             // gallery's own backdrop where not (Linux, older systems).
             let dark = creation.egui_ctx.theme() == egui::Theme::Dark;
             let system_backdrop = trellis::winframe::apply_system_backdrop(creation, dark).is_ok();
-            let gallery = Gallery { system_backdrop, ..Gallery::new() };
+            let gallery = Gallery { system_backdrop, backdrop_dark: dark, ..Gallery::new() };
             Ok(Box::new(gallery.with_render_state(creation.wgpu_render_state.clone())))
         }),
     )
@@ -354,5 +368,18 @@ mod tests {
             gallery.follow_system = true;
             assert_eq!(gallery.look_in_effect(), followed, "{system:?}, backdrop {system_backdrop}");
         }
+    }
+
+    /// The system's material follows the theme: given again in the other kind when the theme's
+    /// darkness changes, once; never where the window has none.
+    #[test]
+    fn the_system_s_material_is_given_again_when_the_theme_turns() {
+        let mut gallery = Gallery { system_backdrop: true, backdrop_dark: false, ..Gallery::new() };
+        assert_eq!(gallery.backdrop_due(false), None, "as given");
+        assert_eq!(gallery.backdrop_due(true), Some(true), "turned dark");
+        assert_eq!(gallery.backdrop_due(true), None, "given once");
+        assert_eq!(gallery.backdrop_due(false), Some(false), "turned light");
+        let mut without = Gallery::new();
+        assert_eq!(without.backdrop_due(true), None, "no material to give again");
     }
 }

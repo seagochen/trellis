@@ -3,8 +3,7 @@
 //!
 //! - [`geometry`]: polygons, quadrilaterals, boxes upright and turned, points; point in
 //!   polygon, the nearest point on an edge, vertices inserted, removed and moved, moving within
-//!   the content, a turned box's corners and eight handles, area, simplicity, a polygon filled
-//!   into pixels;
+//!   the content, a turned box's corners and eight handles, area and simplicity;
 //! - [`hit`]: what the pointer is on (a handle, a vertex, an edge, a shape), reaching as far
 //!   on the screen at every zoom;
 //! - [`tools`]: state machines that take pointer and key events and say what an edit made:
@@ -17,7 +16,8 @@
 //! The program holds the shapes and the undo history: a tool hands over what an edit made
 //! ([`tools::Edit::Done`]) and the program stores it as one step. Sizes, widths and the marks'
 //! colours are the look's (`trellis_egui::look::annotate`); a shape's colour is the program's
-//! data, given as a `trellis_egui::look::chart::ClassColour`.
+//! data, given as a `trellis_egui::look::Ink` (`Ink::Data` with the class's
+//! `trellis_egui::look::ClassColour`).
 //!
 //! Pixel editing (masks, brushes, pixel selections) is not here: a program that needs it
 //! holds its own pixels and builds on `trellis_egui::canvas` (where the content is, what the

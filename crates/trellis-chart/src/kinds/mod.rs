@@ -179,14 +179,18 @@ fn with_extents(mut scene: Scene, follow: Option<f64>) -> Scene {
         mark.reach(None, &mut x, &mut y);
     }
     let padded = |extent: Extent| padded(scene.kind, extent.range());
-    if scene.x.is_continuous() {
+    let continuous = scene.x.is_continuous();
+    if continuous {
         scene.x = axis(padded(x));
     }
     if scene.y.is_continuous() {
         scene.y = axis(padded(y));
     }
-    if let (Some(span), Axis::Continuous { high, .. }) = (follow, &scene.x) {
-        scene.follow = Some(followed(&scene, (*high - span, *high)));
+    // The newest span of the data itself, not of the padded axis (whose padding grows with
+    // the whole history); the window is then padded as the axis is.
+    if let (Some(span), Some((_, newest)), true) = (follow, x.range(), continuous) {
+        let window = padded_range(scene.kind, (newest - span, newest));
+        scene.follow = Some(followed(&scene, window));
     }
     scene
 }
@@ -209,16 +213,20 @@ fn followed(scene: &Scene, window: (f64, f64)) -> ((f64, f64), (f64, f64)) {
 /// The share of their spread points' axes reach past the data each way.
 const POINT_MARGIN: f64 = 0.03;
 
-/// `range` as a chart of `kind` shows it: points are padded off the plot's edges, so none sits
-/// half cut on the frame.
+/// `range` as a chart of `kind` shows it ([`padded_range`]), when there is one.
 fn padded(kind: Kind, range: Option<(f64, f64)>) -> Option<(f64, f64)> {
-    let (low, high) = range?;
+    range.map(|range| padded_range(kind, range))
+}
+
+/// `(low, high)` as a chart of `kind` shows it: points are padded off the plot's edges, so
+/// none sits half cut on the frame.
+fn padded_range(kind: Kind, (low, high): (f64, f64)) -> (f64, f64) {
     let reach = (high - low) * POINT_MARGIN;
-    Some(if matches!(kind, Kind::Scatter | Kind::Reg) && reach.is_finite() && reach > 0.0 {
+    if matches!(kind, Kind::Scatter | Kind::Reg) && reach.is_finite() && reach > 0.0 {
         (low - reach, high + reach)
     } else {
         (low, high)
-    })
+    }
 }
 
 /// A numeric axis over `range`; 0 to 1 when there is none.
@@ -251,7 +259,7 @@ impl Mark {
             Mark::Bar { span: Span::Slot { centre, .. }, base, tip, .. } if inside(*centre) => {
                 y.add_all(&[*base, *tip])
             }
-            Mark::ErrorBar { x: centre, low, high } if inside(*centre) => y.add_all(&[*low, *high]),
+            Mark::ErrorBar { x: centre, low, high, .. } if inside(*centre) => y.add_all(&[*low, *high]),
             Mark::Box { centre, stats, .. } if inside(*centre) => {
                 y.add_all(&[stats.whisker_low, stats.whisker_high]);
                 y.add_all(&stats.outliers);

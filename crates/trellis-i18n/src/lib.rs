@@ -166,10 +166,11 @@ pub fn system_language() -> &'static str {
     language_for(&sys_locale::get_locale().unwrap_or_default())
 }
 
-/// The language a saved setting asks for: `saved` itself, or the system's
-/// ([`system_language`]) when it is empty.
-pub fn language_or_system(saved: &str) -> &str {
-    if saved.is_empty() { system_language() } else { saved }
+/// The language a saved setting asks for: `saved` itself when it is one of [`LANGUAGES`],
+/// else the system's ([`system_language`]): when nothing was saved, and when what was saved
+/// is no language Trellis has (an older version's code, a hand-edited setting).
+pub fn language_or_system(saved: &str) -> &'static str {
+    known(saved).unwrap_or_else(system_language)
 }
 
 /// An argument of a message (`{ $name }`): a text or a number, which Fluent's plural rules
@@ -205,6 +206,22 @@ impl Fitted {
     }
 }
 
+/// A message formatted in one language: its text, and whether it formatted cleanly.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Formatted {
+    /// The message's text, with whatever Fluent wrote in place of what was missing.
+    pub text: String,
+    /// Whether it formatted cleanly: every argument it names given.
+    pub clean: bool,
+}
+
+impl Formatted {
+    /// The text, when it formatted cleanly.
+    fn clean_text(self) -> Option<String> {
+        self.clean.then_some(self.text)
+    }
+}
+
 /// One program's (or crate's) messages in every language it has.
 pub struct Catalog {
     bundles: HashMap<&'static str, FluentBundle<FluentResource>>,
@@ -236,21 +253,20 @@ impl Catalog {
     }
 
     /// Whether language `code` has message `id`.
-    pub fn has(&self, code: &str, id: &str) -> bool {
+    pub fn has_in(&self, code: &str, id: &str) -> bool {
         self.bundles.get(code).is_some_and(|bundle| bundle.has_message(id))
     }
 
     /// Message `id` in language `code` with `args`, and whether it formatted cleanly (every
     /// argument it names given); none when that language lacks it.
-    pub fn format(&self, code: &str, id: &str, args: Option<&FluentArgs<'_>>) -> Option<(String, bool)> {
+    pub fn format_in(&self, code: &str, id: &str, args: Option<&FluentArgs<'_>>) -> Option<Formatted> {
         self.format_part(code, id, None, args)
     }
 
     /// Attribute `attribute` of message `id` (`.short` under `id = …`) in language `code`
     /// with `args`, if it has it and it formats cleanly.
     pub fn attribute_in(&self, code: &str, id: &str, attribute: &str, args: &[(&str, Arg<'_>)]) -> Option<String> {
-        let (text, clean) = self.format_part(code, id, Some(attribute), fluent_args(args).as_ref())?;
-        clean.then_some(text)
+        self.format_part(code, id, Some(attribute), fluent_args(args).as_ref())?.clean_text()
     }
 
     /// Message `id`'s value, or its `attribute` when one is named, in language `code` with
@@ -261,7 +277,7 @@ impl Catalog {
         id: &str,
         attribute: Option<&str>,
         args: Option<&FluentArgs<'_>>,
-    ) -> Option<(String, bool)> {
+    ) -> Option<Formatted> {
         let bundle = self.bundles.get(code)?;
         let message = bundle.get_message(id)?;
         let pattern = match attribute {
@@ -270,14 +286,13 @@ impl Catalog {
         };
         let mut errors = Vec::new();
         let text = bundle.format_pattern(pattern, args, &mut errors).into_owned();
-        Some((text, errors.is_empty()))
+        Some(Formatted { text, clean: errors.is_empty() })
     }
 
     /// Message `id` in language `code` with `args`, if that language has it and it formats
     /// cleanly (every argument it names given).
     pub fn text_in(&self, code: &str, id: &str, args: &[(&str, Arg<'_>)]) -> Option<String> {
-        let (text, clean) = self.format(code, id, fluent_args(args).as_ref())?;
-        clean.then_some(text)
+        self.format_in(code, id, fluent_args(args).as_ref())?.clean_text()
     }
 
     /// Message `id` with `args` in the language in effect, else in English; none when
@@ -316,14 +331,24 @@ impl Catalog {
 
 /// Checks a program runs on its own message files.
 pub mod testing {
-    use fluent_bundle::FluentResource;
+    use fluent_bundle::{FluentError, FluentResource, concurrent::FluentBundle};
 
     use crate::LANGUAGES;
 
-    /// The message ids of a Fluent file, sorted; an error for a syntax error.
+    /// The message ids of a Fluent file, sorted; an error for a syntax error, or naming each
+    /// message or term defined twice (a catalog keeps only the first).
     pub fn message_ids(source: &str) -> Result<Vec<String>, String> {
-        if let Err((_, errors)) = FluentResource::try_new(source.to_string()) {
-            return Err(format!("{errors:?}"));
+        let resource = FluentResource::try_new(source.to_string()).map_err(|(_, errors)| format!("{errors:?}"))?;
+        let mut bundle: FluentBundle<FluentResource> = FluentBundle::new_concurrent(Vec::new());
+        if let Err(errors) = bundle.add_resource(resource) {
+            let twice: Vec<String> = errors
+                .iter()
+                .map(|error| match error {
+                    FluentError::Overriding { kind, id } => format!("{kind} {id} is defined twice"),
+                    other => other.to_string(),
+                })
+                .collect();
+            return Err(twice.join("; "));
         }
         let mut ids: Vec<String> = messages(source).into_iter().map(|(id, _)| id).collect();
         ids.sort();
@@ -354,8 +379,8 @@ pub mod testing {
     }
 
     /// Each message of a Fluent file, by id, with its whole text: the `id = …` line and the
-    /// indented lines that follow it (its variants and attributes such as `.short`). Terms
-    /// (`-term = …`) and comments are left out.
+    /// indented lines that follow it, blank lines between them included (its variants and
+    /// attributes such as `.short`). Terms (`-term = …`) and comments are left out.
     pub fn messages(source: &str) -> Vec<(String, String)> {
         let mut messages: Vec<(String, String)> = Vec::new();
         let mut inside = false;
@@ -367,7 +392,10 @@ pub mod testing {
                 inside = true;
                 continue;
             }
-            let continues = line.starts_with(|first: char| first.is_whitespace() || first == '}');
+            // A message runs to the next entry: a line starting with anything but a space or
+            // the `}` that closes a placeable (a message, a term, a comment).
+            let continues =
+                line.trim().is_empty() || line.starts_with(|first: char| first.is_whitespace() || first == '}');
             inside &= continues;
             if inside
                 && !line.trim().is_empty()
@@ -454,12 +482,16 @@ pub mod testing {
         pub except: &'static [&'static str],
     }
 
-    /// Whether no message of `sources` uses a term of `retired` (outside its exceptions);
-    /// each use found otherwise, one line each.
+    /// Whether no message of `sources` uses a term of `retired` (outside its exceptions), its
+    /// value or any attribute; each use found otherwise, and each term whose language has no
+    /// file in `sources`, one line each.
     pub fn no_retired_terms(sources: &[(&str, &str)], retired: &[Retired]) -> Result<(), String> {
         let mut found = Vec::new();
         for term in retired {
-            let source = sources.iter().find(|(code, _)| *code == term.code).map_or("", |(_, source)| *source);
+            let Some((_, source)) = sources.iter().find(|(code, _)| *code == term.code) else {
+                found.push(format!("{}: no file for the retired term “{}”", term.code, term.term));
+                continue;
+            };
             let lower = term.term.to_lowercase();
             for (id, text) in messages(source) {
                 if !term.except.contains(&id.as_str()) && text.to_lowercase().contains(&lower) {
@@ -468,6 +500,47 @@ pub mod testing {
             }
         }
         if found.is_empty() { Ok(()) } else { Err(found.join("\n")) }
+    }
+
+    #[cfg(test)]
+    mod checks {
+        use super::*;
+
+        /// The same file for every language.
+        fn everywhere(source: &'static str) -> Vec<(&'static str, &'static str)> {
+            LANGUAGES.iter().map(|code| (*code, source)).collect()
+        }
+
+        #[test]
+        fn an_attribute_after_a_blank_line_stays_with_its_message() {
+            let source = "a = A\n\n    .short = BIN\n\n# A comment.\nb = B\n";
+            assert_eq!(message_ids(source), Ok(vec!["a".to_string(), "b".to_string()]));
+            assert_eq!(messages(source), [("a".into(), " A\n    .short = BIN".into()), ("b".into(), " B".into())]);
+            let retired = [Retired { code: "en", term: "bin", instead: "trash", except: &[] }];
+            let found = no_retired_terms(&[("en", source)], &retired).unwrap_err();
+            assert!(found.starts_with("en a:"), "{found}");
+        }
+
+        #[test]
+        fn a_retired_term_of_a_language_without_a_file_is_refused() {
+            let retired = [Retired { code: "EN", term: "bin", instead: "trash", except: &[] }];
+            let found = no_retired_terms(&[("en", "a = Bin\n")], &retired).unwrap_err();
+            assert!(found.starts_with("EN: no file"), "{found}");
+        }
+
+        #[test]
+        fn a_message_defined_twice_is_named_with_its_file() {
+            let twice = message_ids("a = one\nb = B\na = two\n").unwrap_err();
+            assert_eq!(twice, "message a is defined twice");
+            let found = same_messages(&everywhere("a = one\na = two\n")).unwrap_err();
+            assert!(found.starts_with("en: message a is defined twice"), "{found}");
+            let mut sources = everywhere("a = one\n");
+            sources[3].1 = "a = one\na = two\n";
+            let found = same_messages(&sources).unwrap_err();
+            assert_eq!(found, format!("{}: message a is defined twice", LANGUAGES[3]));
+            let term = message_ids("-term = T\n-term = U\na = { -term }\n").unwrap_err();
+            assert!(term.starts_with("term ") && term.ends_with("term is defined twice"), "{term}");
+        }
     }
 }
 
@@ -513,10 +586,18 @@ mod tests {
     #[test]
     fn a_catalog_keeps_what_it_could_read_and_skips_bad_codes() {
         let catalog = Catalog::parse(&[("en", "a = One { $n }\n!!! junk\nb = Two"), ("not a tag!", "a = x")]);
-        assert!(catalog.has("en", "a") && catalog.has("en", "b") && !catalog.has("not a tag!", "a"));
+        assert!(catalog.has_in("en", "a") && catalog.has_in("en", "b") && !catalog.has_in("not a tag!", "a"));
         set_thread_language(Some("en"));
         assert_eq!(catalog.text_with("a", &[("n", Arg::from(3usize))]), "One 3", "no isolation marks");
-        assert_eq!(catalog.format("en", "a", None).map(|(_, clean)| clean), Some(false), "an argument missing");
+        assert_eq!(
+            catalog.format_in("en", "a", None).map(|formatted| formatted.clean),
+            Some(false),
+            "an argument missing"
+        );
+        let args = fluent_args(&[("n", Arg::from(3usize))]);
+        let formatted = Formatted { text: "One 3".into(), clean: true };
+        assert_eq!(catalog.format_in("en", "a", args.as_ref()), Some(formatted));
+        assert_eq!(catalog.format_in("en", "missing", None), None);
     }
 
     #[test]
@@ -630,6 +711,15 @@ mod tests {
         assert_eq!(language_or_system("ja"), "ja");
         assert_eq!(language_or_system(""), system_language());
         assert!(LANGUAGES.contains(&system_language()));
+    }
+
+    /// A saved code Trellis has no language for (an older version's) is not kept: the
+    /// interface would stay in the language it started in.
+    #[test]
+    fn a_saved_language_that_is_none_gives_way_to_the_system_s() {
+        for saved in ["xx-OLD", "zh", "JA", " ja"] {
+            assert_eq!(language_or_system(saved), system_language(), "{saved:?}");
+        }
     }
 
     #[test]

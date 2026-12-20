@@ -280,21 +280,23 @@ fn lock(shared: &Shared) -> MutexGuard<'_, State> {
 
 /// Open `dialog` for the caller `id`. Nothing opens, and `false` is the
 /// answer, while another dialog is open.
-pub fn open(ctx: &egui::Context, id: egui::Id, dialog: Dialog) -> bool {
-    start(ctx, id, move || dialog.show())
+pub fn open(ctx: &egui::Context, id: impl Into<egui::Id>, dialog: Dialog) -> bool {
+    start(ctx, id.into(), move || dialog.show())
 }
 
 /// Wait for `answer` as for a dialog's, for the caller `id`: a picker of the program's own,
 /// or a test's stand-in for the system's panel. `false`, and `answer` dropped, while another
 /// dialog is open.
-pub fn open_with(ctx: &egui::Context, id: egui::Id, answer: Answer) -> bool {
-    start(ctx, id, move || answer)
+pub fn open_with(ctx: &egui::Context, id: impl Into<egui::Id>, answer: Answer) -> bool {
+    start(ctx, id.into(), move || answer)
 }
 
 /// Start the answer `show` makes (which may show a panel at once), for the
 /// caller `id`, and poll it once: on Windows and Linux the panel comes up
-/// only then.
+/// only then. The dialog open is polled first: one that has answered, though
+/// no frame has polled it yet, is no longer open and does not refuse this one.
 fn start(ctx: &egui::Context, id: egui::Id, show: impl FnOnce() -> Answer) -> bool {
+    poll(ctx);
     let shared = shared(ctx);
     {
         let mut state = lock(&shared);
@@ -349,7 +351,8 @@ pub fn beside(field: egui::Id) -> egui::Id {
 
 /// What the dialog the caller `id` opened answered, once it has; taken, so
 /// given once.
-pub fn take(ctx: &egui::Context, id: egui::Id) -> Option<Chosen> {
+pub fn take(ctx: &egui::Context, id: impl Into<egui::Id>) -> Option<Chosen> {
+    let id = id.into();
     poll(ctx);
     let shared = shared(ctx);
     let mut state = lock(&shared);
@@ -362,7 +365,12 @@ pub fn take(ctx: &egui::Context, id: egui::Id) -> Option<Chosen> {
 /// The caller's dialog: opened with what `dialog` makes when `clicked`;
 /// the one path chosen in it once it answers (`None` until then, and when
 /// it was cancelled).
-pub fn path(ctx: &egui::Context, id: egui::Id, clicked: bool, dialog: impl FnOnce() -> Dialog) -> Option<PathBuf> {
+pub fn path(
+    ctx: &egui::Context,
+    id: impl Into<egui::Id>,
+    clicked: bool,
+    dialog: impl FnOnce() -> Dialog,
+) -> Option<PathBuf> {
     paths(ctx, id, clicked, dialog).and_then(|paths| paths.into_iter().next())
 }
 
@@ -371,10 +379,11 @@ pub fn path(ctx: &egui::Context, id: egui::Id, clicked: bool, dialog: impl FnOnc
 /// was cancelled).
 pub fn paths(
     ctx: &egui::Context,
-    id: egui::Id,
+    id: impl Into<egui::Id>,
     clicked: bool,
     dialog: impl FnOnce() -> Dialog,
 ) -> Option<Vec<PathBuf>> {
+    let id = id.into();
     if clicked {
         open(ctx, id, dialog());
     }
@@ -579,5 +588,19 @@ mod tests {
         let field = id("field");
         assert_eq!(beside(field), field.with("browse"));
         assert_ne!(beside(field), beside(id("another")));
+    }
+
+    /// A dialog that answered between two frames is over: the next click opens another.
+    #[test]
+    fn a_dialog_answered_but_not_yet_polled_does_not_refuse_the_next() {
+        let (ctx, _) = context();
+        let first = Fake::default();
+        assert!(start(&ctx, id("first"), || first.answer()));
+        first.give(Chosen::Cancelled);
+        let second = Fake::default();
+        assert!(start(&ctx, id("second"), || second.answer()), "the first had answered");
+        assert_eq!(take(&ctx, id("first")), None, "its answer is superseded");
+        second.give(Chosen::One(PathBuf::from("b")));
+        assert_eq!(take(&ctx, id("second")), Some(Chosen::One(PathBuf::from("b"))));
     }
 }

@@ -6,7 +6,7 @@
 //! quieter, so its state does not rest on colour.
 
 use egui::{Color32, Pos2, Rect, Sense, Stroke, Ui, Vec2, WidgetInfo, WidgetType};
-use trellis_egui::look::chart::{CHART_GAP, CHART_KEY, CHART_LEGEND_VEIL, CHART_LINE, CHART_MARKER};
+use trellis_egui::look::chart::{CHART_GAP, CHART_KEY, CHART_LEGEND_VEIL, CHART_LINE_WIDTH, CHART_MARKER};
 use trellis_egui::look::{MarkerShape, Palette, SPACE_L, SPACE_XS};
 
 use crate::paint::{Inks, line, marker, marker_shapes, rect_edge};
@@ -140,7 +140,7 @@ fn paint_key(
             let points = vec![Pos2::new(rect.left(), centre.y), Pos2::new(rect.right(), centre.y)];
             line(painter, points, if hidden { Color32::TRANSPARENT } else { colour }, dash);
             if hidden {
-                painter.rect_stroke(swatch, 0, Stroke::new(CHART_LINE, colour), egui::StrokeKind::Inside);
+                painter.rect_stroke(swatch, 0, Stroke::new(CHART_LINE_WIDTH, colour), egui::StrokeKind::Inside);
             } else if !dash.is_empty() || marker_shape != MarkerShape::Circle {
                 marker(painter, centre, CHART_MARKER, marker_shape, colour, ink.colours.plot);
             }
@@ -149,7 +149,7 @@ fn paint_key(
             marker(painter, centre, CHART_MARKER, marker_shape, colour, ink.colours.plot);
         }
         (Key::Marker, true) => {
-            painter.extend(marker_shapes(centre, CHART_MARKER / 2.0 + CHART_LINE, marker_shape, colour));
+            painter.extend(marker_shapes(centre, CHART_MARKER / 2.0 + CHART_LINE_WIDTH, marker_shape, colour));
             painter.extend(marker_shapes(centre, CHART_MARKER / 2.0, marker_shape, ink.colours.plot));
         }
     }
@@ -165,7 +165,7 @@ fn swatch_key(
     hidden: bool,
 ) {
     if hidden {
-        painter.rect_stroke(swatch, 0, Stroke::new(CHART_LINE, colour), egui::StrokeKind::Inside);
+        painter.rect_stroke(swatch, 0, Stroke::new(CHART_LINE_WIDTH, colour), egui::StrokeKind::Inside);
     } else {
         painter.rect_filled(swatch, 0, colour);
     }
@@ -179,7 +179,7 @@ fn swatch_key(
 fn outline_key(painter: &egui::Painter, swatch: Rect, colour: Color32, dash: &[f32], hidden: bool) {
     rect_edge(painter, swatch, colour, dash);
     if !hidden {
-        painter.rect_filled(swatch.shrink(CHART_LINE + CHART_GAP), 0, colour);
+        painter.rect_filled(swatch.shrink(CHART_LINE_WIDTH + CHART_GAP), 0, colour);
     }
 }
 

@@ -16,9 +16,18 @@ pub struct Column<T> {
     pub empty: String,
 }
 
+/// A card dropped on a [`kanban`] column this frame.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Dropped<T> {
+    /// The card's payload (see [`kanban_card`]).
+    pub item: T,
+    /// The index of the column it was dropped on.
+    pub column: usize,
+}
+
 /// A board: `columns` side by side, each its title and count over a drop zone whose cards
-/// (`card`, one per item) scroll on their own; `salt` keeps the columns' scroll positions.
-/// What was dropped this frame (a card's payload, see [`kanban_card`]) and the column it was
+/// (`card`, one per item) scroll on their own; `id_salt` keeps the columns' scroll positions.
+/// What was dropped this frame: a card's payload (see [`kanban_card`]) and the column it was
 /// dropped on.
 #[expect(
     clippy::disallowed_methods,
@@ -26,10 +35,10 @@ pub struct Column<T> {
 )]
 pub fn kanban<T: Clone + Send + Sync + 'static>(
     ui: &mut Ui,
-    salt: &str,
+    id_salt: impl egui::AsIdSalt,
     columns: &[Column<T>],
     mut card: impl FnMut(&mut Ui, &T),
-) -> Option<(T, usize)> {
+) -> Option<Dropped<T>> {
     let mut dropped = None;
     let count = columns.len().max(1) as f32;
     let gap = ui.spacing().item_spacing;
@@ -64,10 +73,10 @@ pub fn kanban<T: Clone + Send + Sync + 'static>(
                 let (_, payload) = ui.dnd_drop_zone::<T, ()>(frame, |ui| {
                     ui.set_width(width - inner.x);
                     ui.set_min_height(body);
-                    column_cards(ui, (salt, index), column, body, &mut card);
+                    column_cards(ui, (&id_salt, index), column, body, &mut card);
                 });
                 if let Some(item) = payload {
-                    dropped = Some(((*item).clone(), index));
+                    dropped = Some(Dropped { item: (*item).clone(), column: index });
                 }
             });
         }
@@ -78,12 +87,12 @@ pub fn kanban<T: Clone + Send + Sync + 'static>(
 /// A column's cards in their own scroll area `height` tall, or what an empty one says.
 fn column_cards<T>(
     ui: &mut Ui,
-    salt: impl egui::AsIdSalt,
+    id_salt: impl egui::AsIdSalt,
     column: &Column<T>,
     height: f32,
     card: &mut impl FnMut(&mut Ui, &T),
 ) {
-    egui::ScrollArea::vertical().id_salt(salt).auto_shrink([false, false]).max_height(height).show(ui, |ui| {
+    egui::ScrollArea::vertical().id_salt(id_salt).auto_shrink([false, false]).max_height(height).show(ui, |ui| {
         if column.items.is_empty() {
             crate::text::note(ui, &column.empty);
         }

@@ -1,63 +1,64 @@
-//! Drag out a box from the press point, kept inside the content. A box smaller than
-//! [`ANNOTATE_MIN_BOX`] screen points either way is a slip and makes nothing.
+//! Drag out a box from the press point, kept inside the content. A press starts it once the
+//! pointer moves past the slop (a click makes nothing); a box too small to hand over
+//! ([`big_enough`]) is a slip and makes nothing.
 
 use egui::{Pos2, Rect};
 use trellis_egui::canvas::View;
-use trellis_egui::look::annotate::ANNOTATE_MIN_BOX;
 
+use super::gesture::{Button, big_enough};
 use super::{Edit, Event, Key};
 use crate::geometry::{Geometry, clamp_rect};
 
 /// Drags out a box.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct RectTool {
-    /// Where the drag started and where it is (content units).
-    drag: Option<(Pos2, Pos2)>,
+    /// Pressed where the box starts (content units); dragging from there to where it is.
+    button: Button<Pos2, (Pos2, Pos2)>,
 }
 
-/// Whether `rect` (content units) drawn by dragging is a box and not a slip: at least
-/// [`ANNOTATE_MIN_BOX`] screen points each way and some area.
-pub fn big_enough(view: &View, rect: Rect) -> bool {
-    let screen = view.rect_to_screen(rect);
-    screen.width() >= ANNOTATE_MIN_BOX
-        && screen.height() >= ANNOTATE_MIN_BOX
-        && rect.width() > 0.0
-        && rect.height() > 0.0
+impl Default for RectTool {
+    fn default() -> Self {
+        Self { button: Button::Up }
+    }
 }
 
 impl RectTool {
     /// The box being dragged out (content units).
     pub fn drawing(&self) -> Option<Rect> {
-        self.drag.map(|(start, now)| Rect::from_two_pos(start, now))
+        self.button.dragging().map(|(start, now)| Rect::from_two_pos(*start, *now))
     }
 
     /// Give the box up.
     pub fn cancel(&mut self) {
-        self.drag = None;
+        self.button = Button::Up;
     }
 
     /// What `event` does to the box being dragged out.
     pub fn event(&mut self, view: &View, event: &Event) -> Edit<Geometry> {
-        match (*event, self.drag) {
-            (Event::Press { at, .. }, _) => {
-                let start = view.to_content_clamped(at);
-                self.drag = Some((start, start));
-                Edit::Started
+        match *event {
+            Event::Press { at, .. } => {
+                self.button = Button::Pressed { origin: at, on: view.to_content_clamped(at) };
+                Edit::Nothing
             }
-            (Event::Move { at, .. }, Some((start, _))) => {
-                self.drag = Some((start, view.to_content_clamped(at)));
-                Edit::Going
-            }
-            (Event::Release { at, .. }, Some((start, _))) => {
-                self.drag = None;
-                let rect = clamp_rect(Rect::from_two_pos(start, view.to_content(at)), view.size);
-                if big_enough(view, rect) { Edit::Done(Geometry::Rect(rect)) } else { Edit::Cancelled }
-            }
-            (Event::Key(Key::Cancel), Some(_)) => {
-                self.drag = None;
-                Edit::Cancelled
-            }
-            _ => Edit::Nothing,
+            Event::Move { at, .. } => match self.button.moved(at, |_, start| Some((start, start))) {
+                Some(((_, now), started)) => {
+                    *now = view.to_content_clamped(at);
+                    if started { Edit::Started } else { Edit::Going }
+                }
+                None => Edit::Nothing,
+            },
+            Event::Release { at, .. } => match self.button.release() {
+                Button::Dragging((start, _)) => {
+                    let rect = Geometry::Rect(clamp_rect(Rect::from_two_pos(start, view.to_content(at)), view.size));
+                    if big_enough(view, &rect) { Edit::Done(rect) } else { Edit::Cancelled }
+                }
+                _ => Edit::Nothing,
+            },
+            Event::Key(Key::Cancel) => match self.button.release() {
+                Button::Dragging(_) => Edit::Cancelled,
+                _ => Edit::Nothing,
+            },
+            Event::Key(_) => Edit::Nothing,
         }
     }
 }

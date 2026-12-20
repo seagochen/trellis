@@ -5,7 +5,7 @@
 use crate::look::{FIELD_MARGIN, ICON_SIZE, INFO_BOX, Palette, RADIUS, SEARCH_MARGIN, SPACE_XXS};
 use egui::{ImageSource, Response, RichText, TextBuffer, TextEdit, Ui, Vec2};
 
-use super::button::{ButtonVariant, icon_button};
+use super::button::{Button, ButtonVariant};
 use crate::icons::Icon;
 
 /// A single-line text field with the look's margin.
@@ -37,23 +37,23 @@ pub fn field_label(ui: &mut Ui, text: &str, required: bool) -> Response {
 
 /// The line under a form field: what it takes, or (`problem`) what is wrong with what was
 /// typed, in the danger colour; small, and no line starts with punctuation.
-pub fn field_hint(ui: &mut Ui, text: &str, problem: bool) {
+pub fn field_hint(ui: &mut Ui, text: &str, problem: bool) -> Response {
     let text = crate::text::held_lines(ui, text);
     let colours = Palette::of(ui);
     let colour = if problem { colours.danger } else { colours.text_muted };
-    ui.add(egui::Label::new(RichText::new(text).small().color(colour)).wrap());
+    ui.add(egui::Label::new(RichText::new(text).small().color(colour)).wrap())
 }
 
 /// What is wrong with the field drawn at `rect`: the field outlined in the danger colour, and
-/// why under it.
-pub fn field_error(ui: &mut Ui, rect: egui::Rect, message: &str) {
+/// why under it; the response is the line saying why.
+pub fn field_error(ui: &mut Ui, rect: egui::Rect, message: &str) -> Response {
     let palette = Palette::of(ui);
     ui.painter().rect_stroke(rect, RADIUS, palette.line(palette.danger), egui::StrokeKind::Outside);
-    field_hint(ui, message, true);
+    field_hint(ui, message, true)
 }
 
 /// A help `icon` saying `text` on hover, in the information ink (softer until hovered).
-pub fn info<'a>(ui: &mut Ui, icon: impl Into<ImageSource<'a>>, text: &str) {
+pub fn info<'a>(ui: &mut Ui, icon: impl Into<ImageSource<'a>>, text: &str) -> Response {
     let (rect, response) = ui.allocate_exact_size(INFO_BOX, egui::Sense::hover());
     let colours = Palette::of(ui);
     let ink = if response.hovered() { colours.info_ink } else { colours.info_resting() };
@@ -63,7 +63,7 @@ pub fn info<'a>(ui: &mut Ui, icon: impl Into<ImageSource<'a>>, text: &str) {
         icon.into(),
         ink,
     );
-    response.on_hover_text(text);
+    response.on_hover_text(text)
 }
 
 /// What a [`path_field`]'s buttons ask for.
@@ -77,6 +77,15 @@ pub enum PathAction {
     Cancel,
 }
 
+/// What a [`path_field`] gives: the field's response and what its buttons asked.
+#[derive(Clone, Debug)]
+pub struct PathFieldResponse {
+    /// The field's response.
+    pub response: Response,
+    /// What was asked this frame, if anything.
+    pub action: Option<PathAction>,
+}
+
 /// A path field with a … button saying `browse` on hover (what it lists: a server's folders),
 /// or, while `browsing`, a green ✓ and a red × in its place. Without `browsable` it is the
 /// field alone. As wide as the space it is in. The field's response and what was asked.
@@ -87,14 +96,14 @@ pub fn path_field(
     browse: &str,
     browsing: bool,
     browsable: bool,
-) -> (Response, Option<PathAction>) {
+) -> PathFieldResponse {
     let buttons = match (browsable, browsing) {
         (false, _) => 0,
         (true, false) => 1,
         (true, true) => 2,
     };
     let width = ui.available_width();
-    path_row(ui, text, hint, width, buttons, |ui, field, size| {
+    let (response, action) = path_row(ui, text, hint, width, buttons, |ui, field, size| {
         let mut action = (browsing && field.clicked()).then_some(PathAction::Confirm);
         if browsable && !browsing {
             if browse_button(ui, browse, size).clicked() {
@@ -103,15 +112,28 @@ pub fn path_field(
         } else if browsable {
             let words = crate::words();
             let (keep, back) = (words.text("trellis-ok"), words.text("trellis-cancel"));
-            if icon_button(ui, Icon::Check, &keep, ButtonVariant::Success, size).on_hover_text(&keep).clicked() {
+            if Button::icon_only(Icon::Check, &keep)
+                .variant(ButtonVariant::Success)
+                .min_size(size)
+                .show(ui)
+                .on_hover_text(&keep)
+                .clicked()
+            {
                 action = Some(PathAction::Confirm);
             }
-            if icon_button(ui, Icon::Close, &back, ButtonVariant::Danger, size).on_hover_text(&back).clicked() {
+            if Button::icon_only(Icon::Close, &back)
+                .variant(ButtonVariant::Danger)
+                .min_size(size)
+                .show(ui)
+                .on_hover_text(&back)
+                .clicked()
+            {
                 action = Some(PathAction::Cancel);
             }
         }
         action
-    })
+    });
+    PathFieldResponse { response, action }
 }
 
 /// A [`path_field`] `width` wide whose … button opens the program's file picker: `pick`, given
@@ -156,7 +178,7 @@ fn path_row<R>(
 
 /// The … button of a path field, saying `browse` (accessible name and tooltip).
 fn browse_button(ui: &mut Ui, browse: &str, size: Vec2) -> Response {
-    icon_button(ui, Icon::Folder, browse, ButtonVariant::Secondary, size).on_hover_text(browse)
+    Button::icon_only(Icon::Folder, browse).min_size(size).show(ui).on_hover_text(browse)
 }
 
 #[cfg(test)]
@@ -201,7 +223,9 @@ mod tests {
         for theme in crate::look::Theme::ALL {
             let ctx = crate::testing::in_theme(theme);
             crate::testing::with_icons(&ctx);
-            let output = frame_ctx(&ctx, Vec::new(), |ui| info(ui, crate::testing::icon(), "Help"));
+            let output = frame_ctx(&ctx, Vec::new(), |ui| {
+                info(ui, crate::testing::icon(), "Help");
+            });
             let resting = theme.palette().info_resting();
             let drawn = crate::testing::shapes(&output.shapes).iter().any(
                 |shape| matches!(shape, egui::Shape::Mesh(mesh) if mesh.vertices.first().is_some_and(|v| v.color == resting)),
@@ -218,8 +242,8 @@ mod tests {
             let mut shown = (Rect::NOTHING, None);
             frame_ctx(&ctx, events, |ui| {
                 ui.set_width(400.0);
-                let (field, action) = path_field(ui, &mut text, "Path", "Browse", browsing, true);
-                shown = (field.rect, action);
+                let shown_field = path_field(ui, &mut text, "Path", "Browse", browsing, true);
+                shown = (shown_field.response.rect, shown_field.action);
             });
             shown
         };
@@ -240,7 +264,7 @@ mod tests {
         let (_, none) = {
             let mut out = (None, None);
             frame_ctx(&ctx, Vec::new(), |ui| {
-                out = (None::<()>, path_field(ui, &mut text, "Path", "Browse", false, false).1)
+                out = (None::<()>, path_field(ui, &mut text, "Path", "Browse", false, false).action)
             });
             out
         };

@@ -12,10 +12,11 @@
 
 use egui::epaint::{Mesh, PathShape, PathStroke};
 use egui::{Color32, CornerRadius, Painter, Pos2, Rect, Shape, Stroke, Vec2};
-use trellis_egui::look::chart::data_colour;
 use trellis_egui::look::chart::{
-    CHART_BAR_MAX, CHART_BAR_RADIUS, CHART_BOX_MAX, CHART_GAP, CHART_LINE, CHART_MARKER, CHART_RULE, CHART_WASH,
+    CHART_BAR_MAX, CHART_BAR_RADIUS, CHART_BOX_MAX, CHART_GAP, CHART_LINE_WIDTH, CHART_MARKER, CHART_RULE_WIDTH,
+    CHART_WASH_OPACITY,
 };
+use trellis_egui::look::data_colour;
 use trellis_egui::look::{ChartColours, MarkerShape, Palette};
 
 use crate::scene::{At, ColourScale, Mark, Scene, Span, Tag};
@@ -196,7 +197,7 @@ impl Mark {
             Mark::Area { tag, x, low, high } => {
                 let lows: Vec<Pos2> = x.iter().zip(low).map(|(x, y)| transform.pos([*x, *y])).collect();
                 let highs: Vec<Pos2> = x.iter().zip(high).map(|(x, y)| transform.pos([*x, *y])).collect();
-                painter.add(strip(&lows, &highs, ink.hue(scene, *tag).gamma_multiply(CHART_WASH)));
+                painter.add(strip(&lows, &highs, ink.hue(scene, *tag).gamma_multiply(CHART_WASH_OPACITY)));
             }
             Mark::Bar { tag, span, base, tip } => {
                 let rect = bar_rect(transform, *span, *base, *tip, most);
@@ -206,9 +207,9 @@ impl Mark {
                     bar_marker(painter, rect, negative, shape, (colour, ink.colours.plot));
                 }
             }
-            Mark::ErrorBar { x, low, high } => {
+            Mark::ErrorBar { x, low, high, .. } => {
                 let (a, b) = (transform.pos([*x, *low]), transform.pos([*x, *high]));
-                painter.line_segment([a, b], Stroke::new(CHART_RULE, ink.text));
+                painter.line_segment([a, b], Stroke::new(CHART_RULE_WIDTH, ink.text));
             }
             Mark::Box { tag, centre, width, stats } => {
                 box_glyph(
@@ -302,10 +303,10 @@ fn bar_marker(painter: &Painter, rect: Rect, negative: bool, shape: MarkerShape,
 /// The edge of `rect` inside it in `colour`, a line's width: solid, or in `dash`.
 pub(crate) fn rect_edge(painter: &Painter, rect: Rect, colour: Color32, dash: &[f32]) {
     if dash.len() < 2 {
-        painter.rect_stroke(rect, 0, Stroke::new(CHART_LINE, colour), egui::StrokeKind::Inside);
+        painter.rect_stroke(rect, 0, Stroke::new(CHART_LINE_WIDTH, colour), egui::StrokeKind::Inside);
         return;
     }
-    let edge = rect.shrink(CHART_LINE / 2.0);
+    let edge = rect.shrink(CHART_LINE_WIDTH / 2.0);
     closed_line(
         painter,
         vec![edge.left_top(), edge.right_top(), edge.right_bottom(), edge.left_bottom()],
@@ -317,7 +318,7 @@ pub(crate) fn rect_edge(painter: &Painter, rect: Rect, colour: Color32, dash: &[
 /// A closed line through `points` in `colour`, a line's width: solid, or in `dash`.
 fn closed_line(painter: &Painter, mut points: Vec<Pos2>, colour: Color32, dash: &[f32]) {
     if dash.len() < 2 {
-        painter.add(PathShape::closed_line(points, PathStroke::from(Stroke::new(CHART_LINE, colour))));
+        painter.add(PathShape::closed_line(points, PathStroke::from(Stroke::new(CHART_LINE_WIDTH, colour))));
         return;
     }
     if let Some(first) = points.first().copied() {
@@ -341,7 +342,7 @@ fn path(painter: &Painter, transform: &Transform, points: &[At], steps: bool, co
 
 /// A line through screen points, 2 points wide, solid or dashed.
 pub(crate) fn line(painter: &Painter, points: Vec<Pos2>, colour: Color32, dash: &[f32]) {
-    let stroke = Stroke::new(CHART_LINE, colour);
+    let stroke = Stroke::new(CHART_LINE_WIDTH, colour);
     if dash.len() < 2 {
         painter.add(PathShape::line(points, PathStroke::from(stroke)));
         return;
@@ -380,11 +381,11 @@ fn box_glyph(
 ) {
     let y = |value: f64| transform.y.place(value);
     let body = Rect::from_x_y_ranges(mid - room / 2.0..=mid + room / 2.0, y(stats.q3)..=y(stats.q1));
-    painter.rect_filled(body, 0, colour.gamma_multiply(CHART_WASH));
+    painter.rect_filled(body, 0, colour.gamma_multiply(CHART_WASH_OPACITY));
     rect_edge(painter, body, colour, dash);
-    let outline = Stroke::new(CHART_LINE, colour);
+    let outline = Stroke::new(CHART_LINE_WIDTH, colour);
     painter.line_segment([Pos2::new(body.left(), y(stats.median)), Pos2::new(body.right(), y(stats.median))], outline);
-    let rule = Stroke::new(CHART_RULE, colour);
+    let rule = Stroke::new(CHART_RULE_WIDTH, colour);
     painter.line_segment([Pos2::new(mid, y(stats.q3)), Pos2::new(mid, y(stats.whisker_high))], rule);
     painter.line_segment([Pos2::new(mid, y(stats.q1)), Pos2::new(mid, y(stats.whisker_low))], rule);
     let cap = room / 4.0;
@@ -410,7 +411,7 @@ fn violin(
         support.iter().zip(widths).map(|(y, w)| Pos2::new(mid - half * *w as f32, transform.y.place(*y))).collect();
     let right: Vec<Pos2> =
         support.iter().zip(widths).map(|(y, w)| Pos2::new(mid + half * *w as f32, transform.y.place(*y))).collect();
-    painter.add(strip(&left, &right, colour.gamma_multiply(CHART_WASH)));
+    painter.add(strip(&left, &right, colour.gamma_multiply(CHART_WASH_OPACITY)));
     let mut outline = left;
     outline.extend(right.into_iter().rev());
     closed_line(painter, outline, colour, dash);
@@ -422,11 +423,11 @@ fn inner_box(painter: &Painter, transform: &Transform, mid: f32, stats: &BoxStat
     let y = |value: f64| transform.y.place(value);
     painter.line_segment(
         [Pos2::new(mid, y(stats.whisker_low)), Pos2::new(mid, y(stats.whisker_high))],
-        Stroke::new(CHART_RULE, colour),
+        Stroke::new(CHART_RULE_WIDTH, colour),
     );
     painter.line_segment(
         [Pos2::new(mid, y(stats.q1)), Pos2::new(mid, y(stats.q3))],
-        Stroke::new(CHART_LINE * 2.0, colour),
+        Stroke::new(CHART_LINE_WIDTH * 2.0, colour),
     );
     painter.circle_filled(Pos2::new(mid, y(stats.median)), CHART_GAP, ground);
 }

@@ -21,11 +21,12 @@
 //!   [`Frame::set_max_rows`]), a chart told of changes by a revision ([`Chart::revision`]),
 //!   following the newest x ([`Chart::follow_x`]), its costly statistics kept to a slower
 //!   pace while the data changes ([`STATS_INTERVAL`], [`STATS_SETTLE`]);
-//! - numeric images: [`colormap`] (grayscale, viridis, inferno, turbo, jet, ironbow, hot, with
-//!   under, over and invalid colours), [`scale`] (auto, percentile and manual display ranges,
-//!   fixed-bin histograms), both pure functions of numbers, and the [`RangePicker`] that sets a
-//!   range by eye over a histogram and the map's colour bar; a heatmap can take a colour map
-//!   too ([`Chart::colormap`]).
+//! - numeric images: the [`RangePicker`] that sets a range by eye over a histogram and the
+//!   map's colour bar; a heatmap can take a colour map too ([`Chart::colormap`]). The display
+//!   ranges and value histograms, and the colour maps themselves (grayscale, viridis, inferno,
+//!   turbo, jet, ironbow, hot, with under, over and invalid colours) are
+//!   [`trellis_colormap`]'s, pure functions of numbers in a crate without egui that a program
+//!   without a user interface shares.
 //!
 //! A chart has one y axis (there is no second-axis API: two scales on one plot invent
 //! correlations). Its colours, marker shapes, dashes and sizes are the look's
@@ -33,7 +34,6 @@
 //! `trellis_egui::look::chart`): this crate never makes a colour or a size of its own.
 
 mod axes;
-pub mod colormap;
 pub mod frame;
 mod hover;
 mod kinds;
@@ -41,7 +41,6 @@ mod legend;
 mod pace;
 mod paint;
 mod range;
-pub mod scale;
 mod scene;
 mod semantic;
 mod show;
@@ -55,7 +54,6 @@ mod words;
 #[cfg(test)]
 mod tests;
 
-pub use colormap::{Colormap, Shading};
 pub use frame::{Categorical, Column, ColumnKind, Frame, FrameError, Value};
 pub use pace::{STATS_INTERVAL, STATS_SETTLE};
 pub use range::{RangePicker, RangeResponse};

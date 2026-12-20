@@ -11,6 +11,8 @@ const SOURCE: &str = r#"# A heading of the first level
 
 Text with **strong**, *emphasis*, ~~struck~~ words, `inline code`, a [link](https://example.com) and a formula $e^{i\pi} + 1 = 0$.
 
+Accents over a letter or a word: $\hat{x}$, $\bar{x}$, $\vec{v}$, $\tilde{x}$, $\dot{x}$ and $\hat{\theta}_{ij}$, $\vec{AB}$, $\tilde{xy}$. A badge links where it points: [![build passing](https://example.com/badge.svg)](https://example.com/ci).
+
 ## The second level
 
 - A list item
@@ -40,7 +42,7 @@ $$\sum_{k=1}^{n} k = \frac{n(n+1)}{2}$$
 flowchart LR
     A[Import] --> B[Label]
     B --> C{Reviewed?}
-    C -->|yes| D[Export]
+    C -->|yes| D((Export))
     C -->|no| B
 ```
 "#;

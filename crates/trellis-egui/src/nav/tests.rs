@@ -13,6 +13,7 @@ use crate::look::{
 };
 use crate::testing::{click, frame_ctx, key, themed, with_icons};
 use crate::testing::{fills, icon};
+use crate::text::Shorten;
 
 /// Text visible after the painter's clip, paired with its string.
 fn painted_text(output: &egui::FullOutput) -> Vec<(String, Rect)> {
@@ -31,18 +32,7 @@ fn painted_text(output: &egui::FullOutput) -> Vec<(String, Rect)> {
 
 /// A plain file row `depth` deep saying `text`.
 fn file_row<'a>(text: &'a str, depth: usize, detail: Option<&'a str>, hint: Option<&'a str>) -> TreeRow<'a> {
-    TreeRow {
-        depth,
-        twistie: None,
-        icon: icon(),
-        tint: Ink::Text,
-        text,
-        tone: None,
-        detail,
-        hint,
-        selected: false,
-        focused: false,
-    }
+    TreeRow::new(icon(), Ink::Text, text).depth(depth).detail(detail).hint(hint)
 }
 
 #[test]
@@ -55,10 +45,11 @@ fn tree_names_and_directories_never_paint_in_the_trailing_controls() {
             let output = frame_ctx(&ctx, Vec::new(), |ui| {
                 ui.set_width(width);
                 let row = file_row("publication_recovery.rs", depth, Some("中文目录/very/deep/path"), None);
-                row_rect = tree_row_with_trailing(ui, &row, |ui, _| {
-                    action = crate::controls::icon_action(ui, icon(), "stage").rect;
-                })
-                .rect;
+                row_rect = row
+                    .show(ui, |ui, _| {
+                        action = crate::controls::icon_action(ui, icon(), "stage").rect;
+                    })
+                    .rect;
             });
             assert!(action.right() <= row_rect.right());
             for (text, rect) in painted_text(&output) {
@@ -70,6 +61,35 @@ fn tree_names_and_directories_never_paint_in_the_trailing_controls() {
                 assert!(texts.iter().any(|text| text == expected), "{texts:?}");
             }
         }
+    }
+}
+
+/// An elided tree row keeps as much of its name as fits, ending in `…`, and shows its detail
+/// only whole: left out when it does not fit, never abbreviated.
+#[test]
+fn an_elided_tree_row_keeps_its_name_s_start_and_its_detail_whole_or_not_at_all() {
+    for (width, detail_shown) in [(110.0, false), (520.0, true)] {
+        let ctx = egui::Context::default();
+        let output = frame_ctx(&ctx, Vec::new(), |ui| {
+            ui.set_width(width);
+            let row = file_row("publication_recovery.rs", 0, Some("upstream/main"), None);
+            row.shorten(Shorten::Elide).show(ui, |_, _| {});
+        });
+        let texts: Vec<_> = painted_text(&output).into_iter().map(|(text, _)| text).collect();
+        // The name's galley: cut short (elided) when narrow, the glyphs kept and the `…`.
+        let name = output.shapes.iter().find_map(|clipped| match &clipped.shape {
+            Shape::Text(text) if text.galley.job.text == "publication_recovery.rs" => {
+                Some((text.galley.elided, text.galley.rows.first().map_or(0, |row| row.glyphs.len())))
+            }
+            _ => None,
+        });
+        let (elided, glyphs) = name.unwrap_or_default();
+        assert_eq!(elided, !detail_shown, "{width}: {texts:?}");
+        if elided {
+            assert!(glyphs > "pub…".chars().count(), "{width}: {glyphs} glyphs");
+        }
+        assert_eq!(texts.iter().any(|text| text == "upstream/main"), detail_shown, "{width}: {texts:?}");
+        assert!(!texts.iter().any(|text| text.starts_with("ups") && text != "upstream/main"), "{texts:?}");
     }
 }
 
@@ -127,7 +147,7 @@ fn a_shortened_tree_row_says_its_full_name_on_hover() {
         (400.0, Some("a table view"), Some("a table view".to_string())),
     ] {
         let mut harness = egui_kittest::Harness::builder().with_size(egui::vec2(width, 60.0)).build_ui(move |ui| {
-            tree_row(ui, &file_row(NAME, 0, None, hint));
+            file_row(NAME, 0, None, hint).show(ui, |_, _| {});
         });
         harness.ctx.all_styles_mut(|style| style.interaction.tooltip_delay = 0.0);
         harness.get_by_label(NAME).hover();
@@ -151,9 +171,8 @@ fn a_tree_row_s_fill_and_ink_follow_its_list_s_focus_and_tone() {
         for (focused, fill) in [(true, palette.accent_soft), (false, palette.muted)] {
             let ctx = crate::testing::in_theme(theme);
             let output = frame_ctx(&ctx, Vec::new(), |ui| {
-                let row =
-                    TreeRow { selected: true, focused, tone: Some(Tone::Danger), ..file_row("a.rs", 1, None, None) };
-                let response = tree_row(ui, &row);
+                let row = file_row("a.rs", 1, None, None).selected(true).focused(focused).tone(Tone::Danger);
+                let response = row.show(ui, |_, _| {});
                 assert_eq!(response.rect.height(), ROW_HEIGHT);
             });
             assert!(fills(&output.shapes).iter().any(|(_, painted)| *painted == fill), "{dark} {focused}");
@@ -184,6 +203,32 @@ fn a_row_being_renamed_answers_enter_and_esc() {
     run(Vec::new(), true);
     assert_eq!(run(Vec::new(), false), RowEdit::Editing);
     assert_eq!(run(vec![key(Key::Enter)], false), RowEdit::Done);
+}
+
+/// Renaming in place inside a dialog: Escape cancels the rename and is gone, so the dialog
+/// stays open; the next Escape is the dialog's.
+#[test]
+fn escape_in_a_rename_inside_a_dialog_cancels_only_the_rename() {
+    let ctx = themed(false);
+    let mut text = String::from("notes.txt");
+    let mut run = |events: Vec<Event>, renaming: bool| {
+        let (mut edit, mut cancelled) = (RowEdit::Editing, false);
+        frame_ctx(&ctx, events, |ui| {
+            let shown = crate::dialog::Dialog::new(egui::Id::new("rename"), "Files").show(ui.ctx(), |dialog| {
+                dialog.body(|ui| {
+                    if renaming {
+                        edit = tree_row_editing(ui, &file_row("notes.txt", 0, None, None), &mut text, false);
+                    }
+                })
+            });
+            cancelled = shown.cancelled;
+        });
+        (edit, cancelled)
+    };
+    run(Vec::new(), true);
+    run(Vec::new(), true);
+    assert_eq!(run(vec![key(Key::Escape)], true), (RowEdit::Cancelled, false));
+    assert_eq!(run(vec![key(Key::Escape)], false), (RowEdit::Editing, true));
 }
 
 /// The name being typed keeps the tag margin inside the field's accent border, in both themes.
@@ -242,7 +287,7 @@ fn a_quick_row_is_filled_when_chosen() {
     let ctx = themed(true);
     let output = frame_ctx(&ctx, Vec::new(), |ui| {
         ui.set_width(300.0);
-        let row = quick_row(ui, Some((icon(), Ink::Accent)), "Open File", "src", "Ctrl+O", true);
+        let row = quick_row(ui, Some((icon(), Ink::Accent)), "Open File", Some("src"), Some("Ctrl+O"), true);
         assert_eq!(row.rect.height(), ROW_HEIGHT);
         tool_separator(ui);
     });
@@ -284,15 +329,17 @@ fn menu_layout(enabled: bool, bar: bool, layout: Layout) -> egui_kittest::Harnes
                     choices.removed |= danger_menu_item(ui, "Remove").clicked();
                     menu_heading(ui, "Recent");
                 }
-                submenu_item(ui, "Open recent", enabled, |ui| {
-                    if matches!(layout, Layout::DisabledFirst) {
-                        MenuItem::new("Unavailable").enabled(false).show(ui);
-                    }
-                    for folder in ["folder-a", "folder-b"] {
-                        if menu_item(ui, folder).clicked() {
-                            choices.recent = Some(folder);
+                ui.add_enabled_ui(enabled, |ui| {
+                    submenu_item(ui, "Open recent", |ui| {
+                        if matches!(layout, Layout::DisabledFirst) {
+                            ui.add_enabled_ui(false, |ui| MenuItem::new("Unavailable").show(ui));
                         }
-                    }
+                        for folder in ["folder-a", "folder-b"] {
+                            if menu_item(ui, folder).clicked() {
+                                choices.recent = Some(folder);
+                            }
+                        }
+                    })
                 });
             };
             if bar {
@@ -428,9 +475,13 @@ fn entries(ui: &mut Ui, drawn: &mut Entries) {
         add(ui);
         Rect::from_x_y_ranges(ui.min_rect().x_range(), top..=ui.min_rect().bottom())
     };
-    drawn.heading = row(ui, &mut |ui| menu_heading(ui, "Clipboard"));
-    MenuItem::new("Paste").enabled(false).show(ui);
-    drawn.separator = row(ui, &mut menu_separator);
+    drawn.heading = row(ui, &mut |ui| {
+        menu_heading(ui, "Clipboard");
+    });
+    ui.add_enabled_ui(false, |ui| MenuItem::new("Paste").show(ui));
+    drawn.separator = row(ui, &mut |ui| {
+        menu_separator(ui);
+    });
     drawn.chosen |= menu_item(ui, "Copy").clicked();
 }
 
@@ -439,14 +490,14 @@ fn opened_by(opener: Opener) -> egui_kittest::Harness<'static, Entries> {
     let mut harness = egui_kittest::Harness::builder().with_size(egui::vec2(600.0, 300.0)).build_ui_state(
         move |ui, drawn: &mut Entries| {
             drawn.opener = match opener {
-                Opener::MenuBar => crate::shell::menu(ui, "Edit", |ui| entries(ui, drawn)).0.rect,
+                Opener::MenuBar => crate::shell::menu(ui, "Edit", |ui| entries(ui, drawn)).response.rect,
                 Opener::Button => {
                     let button = crate::controls::secondary_button(ui, "Edit");
                     menu_popup(&button).show(|ui| entries(ui, drawn));
                     button.rect
                 }
                 Opener::Combo => {
-                    crate::controls::combo_box(ui, "edit", "Edit").show_ui(ui, |ui| entries(ui, drawn)).response.rect
+                    crate::controls::combo_box("edit").show_ui(ui, "Edit", |ui| entries(ui, drawn)).response.rect
                 }
             };
         },
@@ -579,7 +630,7 @@ fn a_disabled_item_is_never_chosen_and_a_checked_one_is_ticked() {
         with_icons(&ctx);
         let mut rects = (Rect::NOTHING, Rect::NOTHING);
         let output = frame_ctx(&ctx, Vec::new(), |ui| {
-            rects.0 = MenuItem::new("Paste").enabled(false).show(ui).rect;
+            rects.0 = ui.add_enabled_ui(false, |ui| MenuItem::new("Paste").show(ui)).inner.rect;
             rects.1 = MenuItem::new("Wrap").checked(true).show(ui).rect;
         });
         let paste_ink = output.shapes.iter().find_map(|shape| match &shape.shape {
@@ -594,15 +645,16 @@ fn a_disabled_item_is_never_chosen_and_a_checked_one_is_ticked() {
         let mut chosen = false;
         for event in click(rects.0.center()) {
             frame_ctx(&ctx, vec![event], |ui| {
-                chosen |= MenuItem::new("Paste").enabled(false).show(ui).clicked();
+                chosen |= ui.add_enabled_ui(false, |ui| MenuItem::new("Paste").show(ui)).inner.clicked();
             });
         }
         assert!(!chosen, "{dark}: a disabled item is not chosen");
     }
 }
 
-/// A segmented control answers a click on another option, never on the current one; a tab
-/// bar the same; a tab with a count is wider by its badge.
+/// A segmented control takes a click on another option as the current one, changed, and a
+/// click on the current one as no change; a tab bar the same; a tab with a count is wider by
+/// its badge.
 #[test]
 fn segments_and_tabs_answer_clicks_on_other_options() {
     #[derive(Clone, Copy, PartialEq, Debug)]
@@ -615,31 +667,83 @@ fn segments_and_tabs_answer_clicks_on_other_options() {
         let dark = theme.dark;
         let ctx = crate::testing::in_theme(theme);
         let mut got = (None, None);
-        let mut find = |ui: &mut Ui| {
-            got.0 = segmented(ui, View::Grid, &options).or(got.0);
-            got.1 = tab_bar(ui, View::Grid, &options).or(got.1);
+        let find = |ui: &mut Ui, got: &mut (Option<View>, Option<View>)| {
+            let (mut segment, mut tab) = (View::Grid, View::Grid);
+            if segmented(ui, &mut segment, options).changed() {
+                got.0 = Some(segment);
+            }
+            if tab_bar(ui, &mut tab, options).changed() {
+                got.1 = Some(tab);
+            }
         };
         // The first segment and the first tab are the current ones: nothing is answered.
         let mut first = (Rect::NOTHING, Rect::NOTHING);
         frame_ctx(&ctx, Vec::new(), |ui| {
-            first.0 = ui.scope(|ui| segmented(ui, View::Grid, &options)).response.rect;
-            first.1 = ui.scope(|ui| tab_bar(ui, View::Grid, &options)).response.rect;
+            first.0 = ui.scope(|ui| segmented(ui, &mut View::Grid, options)).response.rect;
+            first.1 = ui.scope(|ui| tab_bar(ui, &mut View::Grid, options)).response.rect;
         });
         for rect in [first.0, first.1] {
+            for event in click(egui::pos2(rect.left() + 20.0, rect.center().y)) {
+                frame_ctx(&ctx, vec![event], |ui| find(ui, &mut got));
+            }
+        }
+        assert_eq!(got, (None, None), "{dark}: the current one is no change");
+        for rect in [first.0, first.1] {
             for event in click(egui::pos2(rect.right() - 20.0, rect.center().y)) {
-                frame_ctx(&ctx, vec![event], &mut find);
+                frame_ctx(&ctx, vec![event], |ui| find(ui, &mut got));
             }
         }
         assert_eq!(got, (Some(View::List), Some(View::List)), "{dark}");
         let mut widths = (0.0, 0.0);
         frame_ctx(&ctx, Vec::new(), |ui| {
-            let plain = tab(ui, "Problems", false, None);
-            let counted = tab(ui, "Problems", false, Some(3));
+            let plain = tab(ui, "Problems", None, false);
+            let counted = tab(ui, "Problems", Some(3), false);
             assert_eq!(plain.rect.height(), CONTROL_HEIGHT);
             widths = (plain.rect.width(), counted.rect.width());
         });
         assert!(widths.1 > widths.0 + 10.0, "{widths:?}");
     }
+}
+
+/// From the keyboard a focused segment or tab is picked with Enter; in a disabled `Ui` neither
+/// takes a click or a key.
+#[test]
+fn segments_and_tabs_take_the_keyboard_and_respect_a_disabled_ui() {
+    use egui::accesskit::Role;
+    use egui_kittest::kittest::NodeT;
+    let options = [(0_u8, "Grid"), (1, "List"), (2, "Board")];
+    let mut harness = egui_kittest::Harness::builder().build_ui_state(
+        move |ui, state: &mut (u8, u8, bool, u32)| {
+            let (segment, tab, enabled, changes) = state;
+            ui.add_enabled_ui(*enabled, |ui| {
+                *changes += u32::from(segmented(ui, segment, options).changed());
+                *changes += u32::from(tab_bar(ui, tab, options).changed());
+            });
+        },
+        (0, 0, true, 0),
+    );
+    crate::look::Look::STANDARD.install(&harness.ctx);
+    harness.run();
+    let buttons = harness.query_all_by_role_and_label(Role::Button, "List").collect::<Vec<_>>();
+    assert_eq!(buttons.len(), 2, "a segment and a tab");
+    buttons[0].focus();
+    harness.run();
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert_eq!(harness.state(), &(1, 0, true, 1), "Enter picks the focused segment");
+    harness.query_all_by_role_and_label(Role::Button, "Board").nth(1).expect("the tab").focus();
+    harness.run();
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert_eq!(harness.state(), &(1, 2, true, 2), "Enter picks the focused tab");
+    harness.state_mut().2 = false;
+    harness.run();
+    for button in harness.query_all_by_role_and_label(Role::Button, "Grid") {
+        assert!(button.accesskit_node().is_disabled());
+        button.click();
+    }
+    harness.run();
+    assert_eq!(harness.state(), &(1, 2, false, 2), "disabled: nothing is picked");
 }
 
 /// Steps shrink proportionally when the row is too narrow for them.
@@ -746,7 +850,7 @@ fn bar_items_take_their_colours_and_sizes_from_the_look() {
             ui.horizontal(|ui| {
                 rects.push(status_item(ui, Some(icon()), "main", StatusEmphasis::Plain).rect);
                 rects.push(status_item(ui, None, "ssh: host", StatusEmphasis::Accent).rect);
-                rects.push(activity_item(ui, icon(), "Explorer", true, Some(120)).rect);
+                rects.push(activity_item(ui, icon(), "Explorer", Some(120), true).rect);
                 rects.push(activity_text_item(ui, "AI", "Agents", false).rect);
             });
         });
@@ -770,7 +874,7 @@ fn bar_items_take_their_colours_and_sizes_from_the_look() {
                 ui.horizontal(|ui| {
                     status_item(ui, Some(icon()), "main", StatusEmphasis::Plain);
                     status_item(ui, None, "ssh: host", StatusEmphasis::Accent);
-                    activity_item(ui, icon(), "Explorer", true, Some(120));
+                    activity_item(ui, icon(), "Explorer", Some(120), true);
                     clicked |= activity_text_item(ui, "AI", "Agents", false).clicked();
                 });
             });
@@ -811,8 +915,8 @@ fn a_row_background_marks_the_current_and_hovered_rows() {
 fn focused_rows_tabs_and_tool_buttons_have_one_ring_in_every_theme() {
     for theme in crate::look::Theme::ALL {
         let rings = [
-            ("row", crate::testing::focus_rings(theme, |ui| tree_row(ui, &file_row("a.rs", 0, None, None)))),
-            ("tab", crate::testing::focus_rings(theme, |ui| tab(ui, "Problems", true, None))),
+            ("row", crate::testing::focus_rings(theme, |ui| file_row("a.rs", 0, None, None).show(ui, |_, _| {}))),
+            ("tab", crate::testing::focus_rings(theme, |ui| tab(ui, "Problems", None, true))),
             ("tool", crate::testing::focus_rings(theme, |ui| crate::controls::icon_action(ui, icon(), "Copy"))),
         ];
         for (part, count) in rings {
@@ -828,7 +932,7 @@ fn a_count_pill_on_the_chrome_is_the_accent() {
     for theme in crate::look::Theme::ALL {
         let ctx = crate::testing::in_theme(theme);
         let output = crate::testing::frame_ctx(&ctx, Vec::new(), |ui| {
-            tab(ui, "Problems", false, Some(3));
+            tab(ui, "Problems", Some(3), false);
         });
         let palette = theme.palette();
         let pill = crate::testing::fills(&output.shapes)

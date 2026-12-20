@@ -2,7 +2,7 @@
 //! [`crate::feedback`]'s), a narrowed column, cards and sections that fold away, stat tiles, copyable text,
 //! the fade over a scroll area with more below, and cards chosen by a click.
 
-use egui::{Color32, Frame, ImageSource, Response, RichText, Sense, Ui};
+use egui::{Color32, Frame, ImageSource, InnerResponse, Response, RichText, Sense, Ui};
 
 use crate::icons::Icon;
 use crate::look::{
@@ -24,18 +24,18 @@ pub fn card_frame(ui: &Ui) -> Frame {
         .inner_margin(CARD_MARGIN)
 }
 
-/// A rounded box in a `fill` and `border` the program picks (a palette slot, a tone, a colour
+/// A rounded box in a `fill` and `edge` the program picks (a palette slot, a tone, a colour
 /// of its scheme), in `ui`'s theme: a question an agent waits on, a highlighted note. Its
 /// border is the look's line, wider under high contrast like every other border.
 #[expect(
     clippy::disallowed_methods,
     reason = "a Trellis surface: egui's Frame made here in the look's colours and margins"
 )]
-pub fn outlined_frame(ui: &Ui, fill: Fill, border: Edge) -> Frame {
+pub fn outlined_frame(ui: &Ui, fill: Fill, edge: Edge) -> Frame {
     let palette = Palette::of(ui);
     Frame::new()
         .fill(fill.resolve(ui))
-        .stroke(palette.line(border.resolve(ui)))
+        .stroke(palette.line(edge.resolve(ui)))
         .corner_radius(RADIUS)
         .inner_margin(BANNER_MARGIN)
 }
@@ -45,7 +45,7 @@ pub fn outlined_frame(ui: &Ui, fill: Fill, border: Edge) -> Frame {
     clippy::disallowed_methods,
     reason = "a Trellis surface: egui's Frame made here in the look's colours and margins"
 )]
-pub fn well<R>(ui: &mut Ui, add_contents: impl FnOnce(&mut Ui) -> R) -> R {
+pub fn well<R>(ui: &mut Ui, add_contents: impl FnOnce(&mut Ui) -> R) -> InnerResponse<R> {
     let palette = Palette::of(ui);
     let frame = Frame::new().fill(palette.muted).corner_radius(RADIUS).inner_margin(BANNER_MARGIN);
     framed(ui, frame, add_contents)
@@ -63,38 +63,42 @@ pub fn inset(margin: egui::Margin) -> Frame {
 }
 
 /// A card as wide as the space it is in, around `contents`.
-pub fn card<R>(ui: &mut Ui, contents: impl FnOnce(&mut Ui) -> R) -> R {
+pub fn card<R>(ui: &mut Ui, contents: impl FnOnce(&mut Ui) -> R) -> InnerResponse<R> {
     framed(ui, card_frame(ui), contents)
 }
 
 /// `frame` as wide as the space it is in, around `contents`.
-pub fn framed<R>(ui: &mut Ui, frame: Frame, contents: impl FnOnce(&mut Ui) -> R) -> R {
-    frame
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            contents(ui)
-        })
-        .inner
+pub fn framed<R>(ui: &mut Ui, frame: Frame, contents: impl FnOnce(&mut Ui) -> R) -> InnerResponse<R> {
+    frame.show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        contents(ui)
+    })
 }
 
 /// `contents` at most `width` points wide, leaving the rest of the row (a page's header
 /// above it keeps the whole width).
-pub fn narrow<R>(ui: &mut Ui, width: f32, contents: impl FnOnce(&mut Ui) -> R) -> R {
+pub fn narrow<R>(ui: &mut Ui, width: f32, contents: impl FnOnce(&mut Ui) -> R) -> InnerResponse<R> {
     ui.scope(|ui| {
         ui.set_max_width(width.min(ui.available_width()));
         contents(ui)
     })
-    .inner
 }
 
 /// A card that folds away under its title, closed at first (a preferences group, a run's
 /// parameters): the folding mark ([`crate::icons::paint_fold_before`]) then the title, and
-/// `summary` in muted text beside it saying what is folded away; the whole title row folds and
-/// unfolds it. `id` keeps whether it is open.
-pub fn collapsible_card(ui: &mut Ui, id: &str, title: &str, summary: &str, content: impl FnOnce(&mut Ui)) {
+/// `summary` in muted text beside it saying what is folded away (none without it); the whole
+/// title row folds and unfolds it. `id_salt`, salted with `ui`'s id, keeps whether it is open:
+/// cards with the same salt under different parents fold apart. The card's response.
+pub fn collapsible_card(
+    ui: &mut Ui,
+    id_salt: impl egui::AsIdSalt,
+    title: &str,
+    summary: Option<&str>,
+    content: impl FnOnce(&mut Ui),
+) -> InnerResponse<()> {
     let palette = Palette::of(ui);
-    let mut state =
-        egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), egui::Id::new(id), false);
+    let id = ui.make_persistent_id(id_salt);
+    let mut state = egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, false);
     card(ui, |ui| {
         let (rect, header) = ui.allocate_exact_size(egui::vec2(ui.available_width(), NAV_ROW_HEIGHT), Sense::click());
         let open = state.is_open();
@@ -113,16 +117,16 @@ pub fn collapsible_card(ui: &mut Ui, id: &str, title: &str, summary: &str, conte
             ui.add_space(SPACE_S);
             content(ui);
         });
-    });
+    })
 }
 
 /// A [`collapsible_card`]'s title row: `title` in the buttons' text, `summary` small and muted
 /// after it.
-fn card_heading(ui: &Ui, title: &str, summary: &str, palette: &Palette) -> egui::text::LayoutJob {
+fn card_heading(ui: &Ui, title: &str, summary: Option<&str>, palette: &Palette) -> egui::text::LayoutJob {
     let mut heading = egui::text::LayoutJob::default();
     let font = ui.style().text_styles.get(&egui::TextStyle::Button).cloned().unwrap_or_default();
     heading.append(title, 0.0, egui::TextFormat { font_id: font, color: palette.text, ..Default::default() });
-    if !summary.is_empty() {
+    if let Some(summary) = summary {
         let format = egui::TextFormat {
             font_id: egui::FontId::proportional(SMALL_SIZE),
             color: palette.text_muted,
@@ -177,21 +181,26 @@ pub fn stat_tile(ui: &mut Ui, label: &str, value: &str) -> Response {
 }
 
 /// `text` to copy as is (a command, a configuration) in a [`well`], under
-/// its `title` with a Copy button.
-pub fn copy_block(ui: &mut Ui, title: &str, text: &str) {
-    ui.horizontal(|ui| {
-        ui.label(RichText::new(title).strong());
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let copy = crate::words().text("trellis-copy");
-            if crate::controls::secondary_button(ui, copy).clicked() {
-                ui.ctx().copy_text(text.to_string());
-            }
-        });
-    });
-    well(ui, |ui| {
-        ui.add(egui::Label::new(RichText::new(text).monospace()).wrap());
-    });
+/// its `title` with a Copy button. The response is the whole block's.
+pub fn copy_block(ui: &mut Ui, title: &str, text: &str) -> Response {
+    let response = ui
+        .scope(|ui| {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(title).strong());
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let copy = crate::words().text("trellis-copy");
+                    if crate::controls::secondary_button(ui, copy).clicked() {
+                        ui.ctx().copy_text(text.to_string());
+                    }
+                });
+            });
+            well(ui, |ui| {
+                ui.add(egui::Label::new(RichText::new(text).monospace()).wrap());
+            });
+        })
+        .response;
     ui.add_space(SPACE_M);
+    response
 }
 
 /// How far the content of a scroll area goes on below what it shows.
@@ -223,10 +232,12 @@ pub fn more_below<R>(ui: &Ui, output: &egui::scroll_area::ScrollAreaOutput<R>) {
 }
 
 /// A card that is chosen by a click (an environment, a model directory, a way to go on)
-/// around `contents`: with `choosable` a click on it (not on its buttons, which stay on top)
-/// chooses it, its border stronger under the pointer; `selected` is outlined in the accent.
-pub fn choice_card(ui: &mut Ui, choosable: bool, selected: bool, contents: impl FnOnce(&mut Ui)) -> Response {
+/// around `contents`: a click on it (not on its buttons, which stay on top) chooses it, its
+/// border stronger under the pointer; `selected` is outlined in the accent. Disabled with the
+/// `Ui` (`ui.add_enabled_ui`), it cannot be chosen, and its contents are disabled with it.
+pub fn choice_card(ui: &mut Ui, selected: bool, contents: impl FnOnce(&mut Ui)) -> Response {
     let palette = Palette::of(ui);
+    let choosable = ui.is_enabled();
     let sense = if choosable { egui::Sense::click() } else { egui::Sense::hover() };
     let scoped = ui.scope_builder(egui::UiBuilder::new().sense(sense), |ui| {
         let hovered = choosable && ui.response().hovered();
@@ -246,25 +257,18 @@ pub fn choice_card(ui: &mut Ui, choosable: bool, selected: bool, contents: impl 
 }
 
 /// One of a few ways to go on, as a [`choice_card`]: `icon`, `title` in bold and what it
-/// does (`about`) as a note below; faint and not choosable unless `enabled`. Clicked when
-/// chosen.
-pub fn option_card<'a>(
-    ui: &mut Ui,
-    icon: impl Into<ImageSource<'a>>,
-    title: &str,
-    about: &str,
-    enabled: bool,
-) -> Response {
+/// does (`about`) as a note below; disabled with the `Ui` (`ui.add_enabled_ui`), not
+/// choosable and faded by egui's fade of the disabled `Ui` alone, as a button is. Clicked
+/// when chosen.
+pub fn option_card<'a>(ui: &mut Ui, icon: impl Into<ImageSource<'a>>, title: &str, about: &str) -> Response {
     let palette = Palette::of(ui);
     let icon = icon.into();
-    choice_card(ui, enabled, false, |ui| {
+    choice_card(ui, false, |ui| {
         ui.horizontal(|ui| {
-            let ink = if enabled { Ink::Accent } else { Ink::Muted };
-            ui.add(crate::icons::image(icon, ICON_SIZE, ink));
+            ui.add(crate::icons::image(icon, ICON_SIZE, Ink::Accent));
             ui.add_space(SPACE_XS);
             ui.vertical(|ui| {
-                let text = if enabled { palette.text } else { palette.text_muted };
-                ui.label(RichText::new(title).strong().color(text));
+                ui.label(RichText::new(title).strong().color(palette.text));
                 crate::text::note(ui, about);
             });
         });

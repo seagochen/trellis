@@ -1,19 +1,19 @@
 //! Empty views measured at the available width before centering.
 use crate::icons::{self, Icon};
 use crate::look::{EMPTY_BADGE, EMPTY_BADGE_ICON, HEADLINE_SIZE, Ink, Palette, SPACE_M};
-use egui::{Rect, RichText, Sense, Ui, UiBuilder, Vec2};
+use egui::{Rect, Response, RichText, Sense, Ui, UiBuilder, Vec2};
 
 /// Draw `icon` in a soft circle, `title`, `body` and `actions` (buttons, or nothing; a
 /// caller wanting room above them adds it), centred in the space left, which it takes. The
 /// actions take part in an invisible measurement pass before display. An unbounded scroll
-/// area takes only the measured content height. The group's rect.
+/// area takes only the measured content height. The response is the group's.
 pub fn empty_state(
     ui: &mut Ui,
     icon: Option<Icon>,
     title: Option<&str>,
     body: &str,
     mut actions: impl FnMut(&mut Ui),
-) -> Rect {
+) -> Response {
     let colours = Palette::of(ui);
     let mut content = |ui: &mut Ui| {
         ui.vertical_centered(|ui| {
@@ -39,7 +39,7 @@ pub fn empty_state(
     let rect = Rect::from_min_max(egui::pos2(available.left(), top), available.right_bottom());
     let group = ui.scope_builder(UiBuilder::new().id_salt("empty-state").max_rect(rect), content);
     ui.allocate_rect(if room.is_finite() { available } else { group.response.rect }, Sense::hover());
-    group.response.rect
+    group.response
 }
 
 #[cfg(test)]
@@ -71,7 +71,8 @@ mod tests {
                                     ui.add_space(SPACE_M);
                                     let _ = crate::controls::primary_button(ui, "New project");
                                 }
-                            });
+                            })
+                            .rect;
                             assert!((group.center().x - available.center().x).abs() < 1.0);
                             assert!((group.center().y - available.center().y).abs() < 1.0);
                             assert!(group.top() >= available.top());

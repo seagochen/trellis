@@ -23,8 +23,8 @@ fn numbers_given_to_sizes_are_found_with_their_line() {
 #[test]
 fn widths_veils_tints_and_mixes_written_as_numbers_are_found() {
     let text = "Stroke::new(1.0, ink);\nStroke::new(palette.line_width(), ink);\npalette.veil(0x14);\n\
-                palette.veil(VEIL_HOVER);\nink.gamma_multiply(0.5);\nink.gamma_multiply(CHART_WASH);\n\
-                look::mix(a, b, 0.18);\nmix(a, b, MIX_HOVER);\nremix(a, 0.5);\nStroke::new(CHART_LINE * 2.0, ink);\n";
+                palette.veil(VEIL_HOVER);\nink.gamma_multiply(0.5);\nink.gamma_multiply(CHART_WASH_OPACITY);\n\
+                look::mix(a, b, 0.18);\nmix(a, b, MIX_HOVER);\nremix(a, 0.5);\nStroke::new(CHART_LINE_WIDTH * 2.0, ink);\n";
     assert_eq!(found(text), vec![("line-width", 1), ("alpha", 3), ("alpha", 5), ("mix", 7)]);
 }
 
@@ -42,6 +42,72 @@ fn a_number_in_an_expression_or_across_lines_is_found() {
     assert_eq!(found("ui.add_space(SPACE_S + 2.0);"), vec![("space", 1)]);
     assert_eq!(found("ui.add_space(\n    SPACE_S + 2.0,\n);"), vec![("space", 1)]);
     assert_eq!(found("Margin { left: 4, right: 0, top: 0, bottom: 0 }"), vec![("margin", 1)]);
+}
+
+#[test]
+fn spacing_set_by_hand_and_a_grid_s_spacing_as_numbers_are_found() {
+    let text = "ui.spacing_mut().item_spacing.x = 4.0;\nspacing.item_spacing = Vec2::new(SPACE_S, 2.0);\n\
+                ui.spacing_mut().interact_size.y += 6.0;\negui::Grid::new(\"g\").spacing([16.0, 4.0]);\n\
+                ui.spacing_mut().interact_size.y = CONTROL_HEIGHT;\nspacing.item_spacing.x *= 0.5;\n\
+                let same = item_spacing.x == 4.0;\nlet across = ui.spacing().item_spacing.x;\n\
+                ui.spacing_mut().item_spacing.y = 0.0;\negui::Grid::new(\"g\").spacing(GRID_GAP);\n\
+                let f = |ui: &mut Ui| ui.spacing_mut().item_spacing.x = 3.0;\n";
+    assert_eq!(found(text), vec![("spacing", 1), ("spacing", 2), ("spacing", 3), ("grid-spacing", 4), ("spacing", 11)]);
+}
+
+#[test]
+fn a_painted_shape_s_radius_as_a_number_is_found_not_its_rectangle_s() {
+    let text = "painter.rect_filled(rect.expand(2.0), 3.0, fill);\n\
+                painter.rect_filled(rect.expand(2.0), RADIUS, fill);\npainter.circle_filled(at, 2.5, ink);\n\
+                painter.circle_filled(at, size / 2.0, ink);\npainter.rect(rect, 0.0, fill, stroke, kind);\n\
+                Shape::rect_stroke(rect, 4, stroke, StrokeKind::Inside);\n\
+                painter.circle_stroke(pos2(1.0, 2.0), REACH, stroke);\nlet r = response.rect;\n";
+    assert_eq!(found(text), vec![("shape-radius", 1), ("shape-radius", 3), ("shape-radius", 6)]);
+}
+
+#[test]
+fn a_constant_named_as_a_look_token_is_found() {
+    let text = "const CODE_SIZE: f32 = 13.0;\npub(crate) const NAV_WIDTH: f32 = 230.0;\n\
+                const ABOUT_LOGO_SIZE: f32 = 64.0;\nconst fn ROW_HEIGHT() {}\nlet x = look::ROW_HEIGHT;\n";
+    assert_eq!(found(text), vec![("shadow", 1), ("shadow", 2)]);
+}
+
+/// The look's names the shadow rule knows are those the look declares, no more and no less.
+#[test]
+fn the_look_s_names_are_the_look_s_tokens() -> io::Result<()> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut declared = Vec::new();
+    let files =
+        ["tokens", "palette", "annotate", "chart", "markdown", "shell"].map(|file| format!("src/look/{file}.rs"));
+    for file in files {
+        let text = std::fs::read_to_string(root.join(file))?;
+        declared.extend(text.lines().filter_map(|line| {
+            let rest = line.strip_prefix("pub const ")?;
+            Some(rest[..rest.find(':')?].trim().to_string())
+        }));
+    }
+    declared.sort();
+    declared.dedup();
+    let mut names: Vec<String> = LOOK_NAMES.iter().map(|name| name.to_string()).collect();
+    names.sort();
+    assert_eq!(names, declared, "conventions/names.rs is out of step with the look");
+    Ok(())
+}
+
+/// A value chosen with an `if` on high contrast alone is found; a branch of behaviour (a
+/// statement in an arm, more in the condition, an `else if`, no `else`) is not.
+#[test]
+fn a_value_chosen_by_high_contrast_is_found_but_a_branch_of_behaviour_is_not() {
+    let text = "let w = if palette.is_high_contrast() { 2.0 } else { 1.0 };\n\
+                let e = if self.palette().is_high_contrast() { line(a, [b, c]) } else { Stroke::NONE };\n\
+                if palette.is_high_contrast() { paint(p); } else { other(p); }\n\
+                if palette.is_high_contrast() && on { a } else { b }\n\
+                if !palette.is_high_contrast() { a } else { b }\n\
+                if palette.is_high_contrast() { a } else if dark { b } else { c }\n\
+                if palette.is_high_contrast() { let x = 1; x } else { 0 }\n\
+                if palette.is_high_contrast() { draw(); }\n\
+                let v = palette.by_contrast(1.0, 2.0);\nif palette.is_dark() { a } else { b }\n";
+    assert_eq!(found(text), vec![("high-contrast-value", 1), ("high-contrast-value", 2)]);
 }
 
 #[test]
@@ -136,7 +202,9 @@ fn sources_are_read_with_paths_from_the_root() -> io::Result<()> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let sources = read(root, &["src/conventions"])?;
     let paths: Vec<&str> = sources.iter().map(|source| source.path.as_str()).collect();
-    assert_eq!(paths, vec!["src/conventions/mod.rs", "src/conventions/scan.rs", "src/conventions/tests.rs"]);
+    let wanted =
+        ["src/conventions/mod.rs", "src/conventions/names.rs", "src/conventions/scan.rs", "src/conventions/tests.rs"];
+    assert_eq!(paths, wanted);
     assert!(read(root, &["no-such-folder"]).is_err());
     Ok(())
 }
@@ -146,12 +214,18 @@ const LOOK: &[&str] = &[
     "crates/trellis-egui/src/look.rs",
     "crates/trellis-egui/src/look/annotate.rs",
     "crates/trellis-egui/src/look/chart.rs",
+    "crates/trellis-egui/src/look/colour.rs",
     "crates/trellis-egui/src/look/contract.rs",
+    "crates/trellis-egui/src/look/markdown.rs",
+    "crates/trellis-egui/src/look/palette.rs",
     "crates/trellis-egui/src/look/scheme.rs",
     "crates/trellis-egui/src/look/scheme/derive.rs",
     "crates/trellis-egui/src/look/scheme/parse.rs",
     "crates/trellis-egui/src/look/scheme/slots.rs",
     "crates/trellis-egui/src/look/scheme/tests.rs",
+    "crates/trellis-egui/src/look/shell.rs",
+    "crates/trellis-egui/src/look/style.rs",
+    "crates/trellis-egui/src/look/tokens.rs",
 ];
 
 #[test]

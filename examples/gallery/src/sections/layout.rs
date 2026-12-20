@@ -1,5 +1,6 @@
-//! Layout: page headings, cards of each kind, a card grid, a board, overlays over a picture, a
-//! panel whose edge is dragged, an empty view and paging.
+//! Layout: page headings, cards of each kind, a form of settings, a grid of figures, a card
+//! grid, a board, overlays over a picture, a panel whose edge is dragged, an empty view and
+//! paging.
 
 use egui::{Id, Rect, RichText, Sense, Ui, UiBuilder, Vec2};
 use trellis::egui::controls::{self, ButtonVariant};
@@ -10,11 +11,15 @@ use trellis::egui::{empty, pager};
 
 use super::{boxed, caption, group, sized};
 
-/// What the page keeps: the board's columns, the choice card chosen, the pager's page.
+/// What the page keeps: the board's columns, the choice card chosen, the pager's page, the
+/// form's settings.
 pub struct State {
     columns: Vec<Column<String>>,
     choice: usize,
     page: usize,
+    folder: String,
+    threads: u32,
+    preview: bool,
 }
 
 impl Default for State {
@@ -32,6 +37,9 @@ impl Default for State {
             ],
             choice: 0,
             page: 2,
+            folder: "/data/projects".to_string(),
+            threads: 0,
+            preview: true,
         }
     }
 }
@@ -42,12 +50,15 @@ const PAGES: usize = 5;
 /// Draw the page.
 pub fn show(ui: &mut Ui, state: &mut State) {
     group(ui, "Page headings", |ui| {
-        layout::page_header(ui, "Street scenes", "12 480 images · 4 classes");
-        layout::page_header_with(ui, "Runs", "page_header_with: actions at the right", |ui| {
+        layout::page_header(ui, "Street scenes", Some("12 480 images · 4 classes"), |_| {});
+        layout::page_header(ui, "Runs", Some("page_header: actions at the right"), |ui| {
             controls::primary_button(ui, "New run");
         });
+        ui.add_space(tokens::SPACE_S);
     });
     group(ui, "Cards", |ui| cards(ui, state));
+    group(ui, "Form", |ui| form(ui, state));
+    group(ui, "Grid of figures", figures);
     group(ui, "Card grid", |ui| {
         let items: Vec<String> = (1..=8).map(|at| format!("Project {at}")).collect();
         sized(ui, 220.0, |ui| {
@@ -62,7 +73,7 @@ pub fn show(ui: &mut Ui, state: &mut State) {
             Splitter::new("gallery-splitter", Side::Left, 200.0, 120.0..=360.0).show(ui, |ui| {
                 ui.label("A panel whose edge is dragged.");
             });
-            layout::inset(tokens::PANEL_MARGIN).show(ui, |ui| ui.label("What is left."));
+            layout::inset(tokens::shell::PANEL_MARGIN).show(ui, |ui| ui.label("What is left."));
         });
     });
     group(ui, "Empty view and paging", |ui| {
@@ -73,7 +84,7 @@ pub fn show(ui: &mut Ui, state: &mut State) {
                 Some("No images yet"),
                 "Import a folder of images to begin.",
                 |ui| {
-                    controls::icon_text_button(ui, Icon::Import, "Import", ButtonVariant::Primary);
+                    controls::Button::new("Import").icon(Icon::Import).variant(ButtonVariant::Primary).show(ui);
                 },
             );
         });
@@ -93,6 +104,36 @@ pub fn show(ui: &mut Ui, state: &mut State) {
     });
 }
 
+/// A form of settings: labels in their column (a long one wrapped within it), the controls
+/// lined up after them, a hint under the controls.
+fn form(ui: &mut Ui, state: &mut State) {
+    ui.vertical(|ui| {
+        ui.set_width(tokens::DIALOG_MEDIUM_WIDTH);
+        layout::form_row(ui, "Data folder", |ui| {
+            ui.add(controls::text_field(&mut state.folder).desired_width(tokens::shell::SIDE_BAR_WIDTH));
+        });
+        layout::form_row(ui, "Inference threads", |ui| {
+            ui.add(controls::number_field(&mut state.threads).range(0..=64));
+        });
+        layout::form_indent(ui, |ui| controls::field_hint(ui, "0 uses every core.", false));
+        layout::form_row(ui, "Show a preview of each image while importing", |ui| {
+            controls::toggle(ui, &mut state.preview, "Preview");
+        });
+    });
+}
+
+/// A grid of figures, its cells kept apart by the look's grid gap.
+fn figures(ui: &mut Ui) {
+    egui::Grid::new("gallery-figures").num_columns(3).spacing(tokens::GRID_GAP).show(ui, |ui| {
+        for row in [["Class", "Images", "Boxes"], ["car", "4 210", "18 342"], ["person", "3 977", "9 105"]] {
+            for cell in row {
+                ui.label(cell);
+            }
+            ui.end_row();
+        }
+    });
+}
+
 /// A card, a folding card, stat tiles, a block to copy, choice and option cards.
 fn cards(ui: &mut Ui, state: &mut State) {
     ui.horizontal_top(|ui| {
@@ -103,7 +144,7 @@ fn cards(ui: &mut Ui, state: &mut State) {
                 ui.label("On the surface, with the card's margin and radius.");
             });
             ui.add_space(tokens::SPACE_S);
-            layout::surface::collapsible_card(ui, "gallery-collapsible", "Advanced", "3 options", |ui| {
+            layout::surface::collapsible_card(ui, "gallery-collapsible", "Advanced", Some("3 options"), |ui| {
                 ui.label("What was folded away.");
             });
             ui.add_space(tokens::SPACE_S);
@@ -129,7 +170,7 @@ fn cards(ui: &mut Ui, state: &mut State) {
                     .zip([("From a folder", "Copy images in"), ("From a dataset", "COCO or YOLO")])
                     .enumerate()
                 {
-                    let chosen = layout::surface::choice_card(ui, true, state.choice == at, |ui| {
+                    let chosen = layout::surface::choice_card(ui, state.choice == at, |ui| {
                         ui.label(RichText::new(title).strong());
                         caption(ui, about);
                     });
@@ -139,8 +180,10 @@ fn cards(ui: &mut Ui, state: &mut State) {
                 }
             });
             ui.add_space(tokens::SPACE_S);
-            layout::surface::option_card(ui, Icon::Export, "Export", "Write the labels in a dataset format", true);
-            layout::surface::option_card(ui, Icon::Merge, "Merge", "Not available for this project", false);
+            layout::surface::option_card(ui, Icon::Export, "Export", "Write the labels in a dataset format");
+            ui.add_enabled_ui(false, |ui| {
+                layout::surface::option_card(ui, Icon::Merge, "Merge", "Not available for this project")
+            });
         });
     });
 }
@@ -169,7 +212,7 @@ fn board(ui: &mut Ui, state: &mut State) {
             });
         });
     });
-    if let Some((item, to)) = dropped {
+    if let Some(layout::Dropped { item, column: to }) = dropped {
         for column in &mut state.columns {
             column.items.retain(|kept| kept != &item);
         }
@@ -196,18 +239,11 @@ fn overlays(ui: &mut Ui) {
             painter.rect_filled(rect, tokens::RADIUS_SMALL, palette.canvas);
             painter.circle_filled(rect.center(), rect.height() / 4.0, palette.overlay_neutral);
             if at == 0 {
-                layout::overlay_badge(ui, rect, OverlayCorner::TopLeft, "Reviewed", Tone::Success);
-                layout::overlay_badge_with_icon(
-                    ui,
-                    rect,
-                    OverlayCorner::TopRight,
-                    "3",
-                    Tone::Info,
-                    Some(Icon::Tag.into()),
-                );
-                layout::overlay_bar(&painter, rect, "IMG_0042.jpg");
+                layout::overlay_badge(ui, rect, OverlayCorner::TopLeft, "Reviewed", Tone::Success, None);
+                layout::overlay_badge(ui, rect, OverlayCorner::TopRight, "3", Tone::Info, Some(Icon::Tag.into()));
+                layout::paint_overlay_bar(&painter, rect, "IMG_0042.jpg");
             } else if at == 1 {
-                layout::overlay_badge(ui, rect, OverlayCorner::TopLeft, "Rejected", Tone::Danger);
+                layout::overlay_badge(ui, rect, OverlayCorner::TopLeft, "Rejected", Tone::Danger, None);
                 let action = OverlayBarAction {
                     id: Id::new("gallery-overlay-action"),
                     text: "Use",
@@ -216,8 +252,8 @@ fn overlays(ui: &mut Ui) {
                 };
                 layout::overlay_action_bar(ui, rect, "Candidate 2 of 4", Some(action));
             } else {
-                layout::overlay_badge(ui, rect, OverlayCorner::TopRight, "Muted", Tone::Muted);
-                layout::overlay_caption_bar(
+                layout::overlay_badge(ui, rect, OverlayCorner::TopRight, "Muted", Tone::Muted, None);
+                layout::paint_overlay_caption(
                     &painter,
                     rect,
                     "A cyclist waits at a crossing in the rain.",

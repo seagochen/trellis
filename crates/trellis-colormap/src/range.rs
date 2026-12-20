@@ -1,14 +1,14 @@
-//! Where numbers fall on a display range, for showing numeric images (depth maps, thermal
-//! frames, float rasters) and heatmaps through a colour map ([`crate::colormap`]):
+//! Display ranges, for showing numeric images (depth maps, thermal frames, float rasters) and
+//! heatmaps through a colour map:
 //!
 //! - [`Range`]: the values mapped onto the colour map's 0..=1, the valid values' least and
 //!   greatest ([`Range::Auto`]), two percentiles of them ([`Range::Percentile`]) or two given
-//!   numbers ([`Range::Manual`]), resolved over the values by [`Range::resolve`];
-//! - [`place`]: where a value falls on a resolved range: invalid (`NaN`), under, over, or a
-//!   position 0..=1;
+//!   numbers ([`Range::Manual`]), resolved over the values by [`Range::resolve`]; where a value
+//!   then falls on the resolved range (invalid, under, over, or a position 0..=1) is
+//!   [`place`](crate::place);
 //! - [`ValueHistogram`]: how many valid values fall in each of a fixed number of equal bins from
 //!   their least to their greatest, to see where the information is before setting a range
-//!   (the [`crate::RangePicker`] draws one).
+//!   (the chart crate's range picker draws one).
 //!
 //! The rules, the same everywhere they are used:
 //!
@@ -19,17 +19,14 @@
 //!   infinities of an empty fold;
 //! - an empty range (`low == high`, one value or none) puts every finite value at its low end
 //!   (0), and the histogram of one repeated value has a single bin.
-//!
-//! Everything here is a pure function of numbers: no egui type in a signature, so a renderer
-//! that has no UI can use it as is.
 
-use crate::stats::{extent, finite, share_of};
+use crate::position;
 
 /// The percentiles a [`Range::Percentile`] takes when none are given: 2 and 98, so a few
 /// outliers do not stretch the range.
 pub const DEFAULT_PERCENTILE: (f64, f64) = (2.0, 98.0);
 
-/// The bins of a histogram made with [`ValueHistogram::of`].
+/// The bins of a histogram made with [`ValueHistogram::new`].
 pub const HISTOGRAM_BINS: usize = 128;
 
 /// The values mapped onto a colour map's 0..=1.
@@ -87,52 +84,10 @@ fn resolve_finite(range: &Range, finite: &[f64]) -> (f64, f64) {
     }
 }
 
-/// Where a value falls on a resolved range.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Place {
-    /// `NaN`: no value at all.
-    Invalid,
-    /// Below the range's low end (`-∞` always).
-    Under,
-    /// Above the range's high end (`+∞` always).
-    Over,
-    /// On the range: 0 at its low end, 1 at its high end.
-    At(f64),
-}
-
-/// Where `value` falls on `range`: invalid when `NaN`, under or over past its ends (an
-/// infinity always is, an empty range included), else its position 0..=1 (0 for any finite
-/// value on an empty or unbounded range).
-pub fn place(value: f64, range: (f64, f64)) -> Place {
-    let t = position(value, range);
-    if t.is_nan() {
-        Place::Invalid
-    } else if t < 0.0 {
-        Place::Under
-    } else if t > 1.0 {
-        Place::Over
-    } else {
-        Place::At(t)
-    }
-}
-
-/// Where `value` lies on `(low, high)`: 0 at `low`, 1 at `high`, below 0 or above 1 outside it;
-/// an infinity lies past any range (it is returned as is), `NaN` stays `NaN`, and any finite
-/// value on an empty or unbounded range is at 0.
-pub fn position(value: f64, (low, high): (f64, f64)) -> f64 {
-    if value.is_infinite() || value.is_nan() {
-        return value;
-    }
-    if !low.is_finite() || !high.is_finite() || high <= low {
-        return 0.0;
-    }
-    share_of(value, (low, high))
-}
-
 /// How many finite values fall in each of a number of equal bins from their least to their
 /// greatest (one bin when those are equal, none when there is no finite value): a picture's
 /// values at a glance, for setting its range. A chart's histogram, seaborn's binned statistic,
-/// is [`crate::stats::hist::Histogram`].
+/// is the chart crate's `stats::hist::Histogram`.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ValueHistogram {
     /// The least finite value (0 when there is none).
@@ -145,7 +100,7 @@ pub struct ValueHistogram {
 
 impl ValueHistogram {
     /// The histogram of `values` in [`HISTOGRAM_BINS`] bins.
-    pub fn of(values: &[f64]) -> ValueHistogram {
+    pub fn new(values: &[f64]) -> ValueHistogram {
         ValueHistogram::with_bins(values, HISTOGRAM_BINS)
     }
 
@@ -176,6 +131,18 @@ impl ValueHistogram {
     pub fn total(&self) -> u64 {
         self.counts.iter().sum()
     }
+}
+
+/// The finite values, in their order.
+fn finite(values: &[f64]) -> Vec<f64> {
+    values.iter().copied().filter(|value| value.is_finite()).collect()
+}
+
+/// The least and greatest of finite `values`; `None` when there are none.
+fn extent(finite: &[f64]) -> Option<(f64, f64)> {
+    let mut values = finite.iter().copied();
+    let first = values.next()?;
+    Some(values.fold((first, first), |(low, high), value| (low.min(value), high.max(value))))
 }
 
 #[cfg(test)]
@@ -215,66 +182,39 @@ mod tests {
         {
             assert_eq!(Range::Auto.resolve(nothing), (0.0, 0.0), "{nothing:?}");
             assert_eq!(Range::default_percentile().resolve(nothing), (0.0, 0.0), "{nothing:?}");
-            assert_eq!(ValueHistogram::of(nothing), ValueHistogram { min: 0.0, max: 0.0, counts: Vec::new() });
+            assert_eq!(ValueHistogram::new(nothing), ValueHistogram { min: 0.0, max: 0.0, counts: Vec::new() });
         }
     }
 
-    /// One repeated value has an empty range; its infinities are still past it.
+    /// One repeated value has an empty range, whatever infinities lie past it.
     #[test]
-    fn an_empty_range_puts_finite_values_at_its_low_end() {
+    fn one_repeated_value_has_an_empty_range() {
         let constant = [5.0, f64::INFINITY, f64::NEG_INFINITY, 5.0];
         assert_eq!(Range::Auto.resolve(&constant), (5.0, 5.0));
-        assert_eq!(place(5.0, (5.0, 5.0)), Place::At(0.0));
-        assert_eq!(place(3.0, (1.0, 1.0)), Place::At(0.0));
-        assert_eq!(place(f64::INFINITY, (1.0, 1.0)), Place::Over);
-        assert_eq!(place(f64::NEG_INFINITY, (1.0, 1.0)), Place::Under);
-        assert_eq!(place(f64::INFINITY, (0.0, 0.0)), Place::Over);
-        assert_eq!(
-            (position(f64::INFINITY, (1.0, 1.0)), position(f64::NEG_INFINITY, (1.0, 1.0))),
-            (f64::INFINITY, f64::NEG_INFINITY)
-        );
-        assert_eq!(position(1.0, (0.0, f64::INFINITY)), 0.0, "an unbounded range");
-    }
-
-    #[test]
-    fn values_fall_under_on_or_over_a_range() {
-        let range = (250.0, 750.0);
-        assert_eq!(place(0.0, range), Place::Under);
-        assert_eq!(place(500.0, range), Place::At(0.5));
-        assert_eq!(place(1000.0, range), Place::Over);
-        assert_eq!(place(250.0, range), Place::At(0.0));
-        assert_eq!(place(750.0, range), Place::At(1.0));
-        assert_eq!(place(f64::NAN, range), Place::Invalid);
-        assert_eq!(place(f64::NAN, (0.0, 0.0)), Place::Invalid);
     }
 
     #[test]
     fn the_histogram_counts_finite_values_between_their_ends() {
-        let histogram = ValueHistogram::of(&VALUES);
+        let histogram = ValueHistogram::new(&VALUES);
         assert_eq!((histogram.min, histogram.max, histogram.counts.len()), (0.0, 1000.0, HISTOGRAM_BINS));
         assert_eq!(histogram.total(), 3);
         assert_eq!(
             (histogram.counts[0], histogram.counts[HISTOGRAM_BINS / 2], histogram.counts[HISTOGRAM_BINS - 1]),
             (1, 1, 1)
         );
-        assert_eq!(ValueHistogram::of(&[7.0, 7.0]).counts, [2]);
-        assert!(ValueHistogram::of(&[]).is_empty());
-        let infinite = ValueHistogram::of(&[0.0, 1.0, f64::INFINITY, f64::NEG_INFINITY, f64::NAN]);
+        assert_eq!(ValueHistogram::new(&[7.0, 7.0]).counts, [2]);
+        assert!(ValueHistogram::new(&[]).is_empty());
+        let infinite = ValueHistogram::new(&[0.0, 1.0, f64::INFINITY, f64::NEG_INFINITY, f64::NAN]);
         assert_eq!((infinite.min, infinite.max, infinite.total()), (0.0, 1.0, 2));
         let four = ValueHistogram::with_bins(&[0.0, 0.24, 0.25, 0.5, 0.99, 1.0], 4);
         assert_eq!(four.counts, [2, 1, 1, 2]);
         assert_eq!(ValueHistogram::with_bins(&VALUES, 0).counts, [3], "at least one bin");
     }
 
-    /// A range as wide as the finite numbers, whose width overflows `f64`, still places its
-    /// values and bins them evenly.
+    /// Values as wide apart as the finite numbers, whose width overflows `f64`, are still
+    /// binned evenly.
     #[test]
-    fn a_range_wider_than_the_largest_f64_places_its_values() {
-        let whole = (-f64::MAX, f64::MAX);
-        assert_eq!(position(0.0, whole), 0.5);
-        assert_eq!(position(f64::MAX, whole), 1.0);
-        assert_eq!(position(-f64::MAX, whole), 0.0);
-        assert_eq!(place(f64::MAX / 2.0, whole), Place::At(0.75));
+    fn a_range_wider_than_the_largest_f64_bins_its_values() {
         let histogram = ValueHistogram::with_bins(&[-f64::MAX, -1.0, 0.0, 1.0, f64::MAX], 4);
         assert_eq!(histogram.counts, [1, 0, 3, 1], "binned by place, not all in the first bin");
     }

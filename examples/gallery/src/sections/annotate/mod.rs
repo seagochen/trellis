@@ -12,9 +12,9 @@ use egui::{Rect, TextureOptions, Ui, Vec2, pos2};
 use trellis::annotate::geometry::Geometry;
 use trellis::annotate::paint::{Emphasis, paint_drawing, paint_placing, paint_selection_marks, paint_shape};
 use trellis::annotate::tools::{Edit, Event, Modifiers, PolygonTool, RectTool, SelectTool, read_events};
-use trellis::egui::canvas::{Canvas, View};
-use trellis::egui::look::chart::ClassColour;
-use trellis::egui::look::{NO_TINT, Palette};
+use trellis::egui::canvas::{Canvas, CanvasResponse, Pan, View};
+use trellis::egui::look::ClassColour;
+use trellis::egui::look::{Ink, NO_TINT};
 use trellis::egui::nav;
 use trellis::egui::texture::{Texture, WHOLE, rgba_image};
 
@@ -26,7 +26,7 @@ const WIDTH: usize = 320;
 const HEIGHT: usize = 200;
 /// What the page says of its picture.
 const SYNTHETIC: &str = "Synthetic picture: a sky, hills and a sun computed from each pixel's place, not a photo. The \
-                         class colours are the look's first chart hues, standing in for a program's own.";
+                         class colours are the page's own data, the same in every theme, as a program's are.";
 
 /// The tool in hand.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -111,7 +111,7 @@ impl State {
         if self.picture.id().is_none()
             && let Ok(image) = rgba_image([WIDTH, HEIGHT], &synthetic())
         {
-            self.picture.set(ui.ctx(), image);
+            let _ = self.picture.set(ui.ctx(), image);
         }
         self.picture.id()
     }
@@ -177,17 +177,16 @@ impl State {
     }
 }
 
-/// The class colours: the look's first chart hues, standing in for a program's own.
-fn classes(ui: &Ui) -> [ClassColour; 3] {
-    let hues = Palette::of(ui).chart().categorical;
-    [hues[0], hues[1], hues[2]].map(ClassColour::from)
-}
+/// The class colours: the page's data, as a program's classes carry theirs.
+const CLASSES: [ClassColour; 3] =
+    [ClassColour::rgb(0x25, 0x7D, 0xE0), ClassColour::rgb(0xF0, 0x6E, 0x2B), ClassColour::rgb(0x06, 0xA7, 0x86)];
 
 /// Draw the page.
 pub fn show(ui: &mut Ui, state: &mut State) {
     group(ui, "Shapes over a canvas", |ui| {
         caption(ui, SYNTHETIC);
-        if let Some(tool) = nav::segmented(ui, state.tool, &Tool::ALL) {
+        let mut tool = state.tool;
+        if nav::segmented(ui, &mut tool, Tool::ALL).changed() {
             state.choose(tool);
         }
         caption(ui, state.tool.help());
@@ -199,10 +198,10 @@ pub fn show(ui: &mut Ui, state: &mut State) {
 /// The canvas: the picture, the shapes, and what the tool shows.
 fn canvas(ui: &mut Ui, state: &mut State) {
     let picture = state.picture(ui);
-    let (response, view) = state.canvas.show(ui, Vec2::new(WIDTH as f32, HEIGHT as f32), false);
+    let CanvasResponse { response, view } =
+        state.canvas.show(ui, Vec2::new(WIDTH as f32, HEIGHT as f32), Pan::Secondary);
     state.seed(&view);
     state.edit(&view, &read_events(ui, &response));
-    let colours = classes(ui);
     let painter = ui.painter_at(view.rect);
     if let Some(id) = picture {
         painter.image(id, view.content_rect(), WHOLE, NO_TINT);
@@ -212,13 +211,13 @@ fn canvas(ui: &mut Ui, state: &mut State) {
         let selected = selecting && state.select.selected() == Some(index);
         let shown = state.select.preview().filter(|(dragged, _)| *dragged == index).map_or(geometry, |(_, now)| now);
         let emphasis = if selected { Emphasis::Selected } else { Emphasis::Plain };
-        paint_shape(&painter, &view, shown, colours[*class % colours.len()], emphasis);
+        paint_shape(&painter, &view, shown, Ink::Data(CLASSES[*class % CLASSES.len()]), emphasis);
     }
     if selecting {
         paint_selection_marks(&painter, &view, &state.select, &state.geometries());
     }
-    paint_placing(&painter, &view, &state.polygon, colours[0]);
-    paint_drawing(&painter, &view, &state.rect, colours[1]);
+    paint_placing(&painter, &view, &state.polygon, Ink::Data(CLASSES[0]));
+    paint_drawing(&painter, &view, &state.rect, Ink::Data(CLASSES[1]));
 }
 
 /// The synthetic picture, RGBA row by row: a sky darkening upwards, a sun, two hills.

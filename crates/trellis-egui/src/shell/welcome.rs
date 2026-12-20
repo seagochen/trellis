@@ -5,10 +5,10 @@
 
 use egui::{ImageSource, Response, RichText, Ui};
 
-use crate::look::{
-    MENU_MAX_WIDTH, Palette, ROW_HEIGHT, SPACE_M, SPACE_S, SPACE_XL, SPACE_XXL, WELCOME_MAX_WIDTH,
-    WELCOME_SECTION_SIZE, WELCOME_SUBTITLE_SIZE, WELCOME_TITLE_SIZE, WELCOME_TOP_MAX,
+use crate::look::shell::{
+    WELCOME_MAX_WIDTH, WELCOME_SECTION_SIZE, WELCOME_SUBTITLE_SIZE, WELCOME_TITLE_SIZE, WELCOME_TOP_MAX,
 };
+use crate::look::{MENU_MAX_WIDTH, Palette, ROW_HEIGHT, SPACE_M, SPACE_S, SPACE_XL, SPACE_XXL};
 use crate::{controls, nav};
 
 /// How many entries the recent list shows before its "more": VS Code's five.
@@ -17,9 +17,9 @@ pub const RECENT_SHOWN: usize = 5;
 /// The page: a column at most [`WELCOME_MAX_WIDTH`] wide, centred, scrolled when taller than
 /// the page, starting `top_share` of the page's height down (at least [`SPACE_XL`], at most
 /// [`WELCOME_TOP_MAX`]); `contents` draws it.
-pub fn page(ui: &mut Ui, id: &str, top_share: f32, contents: impl FnOnce(&mut Ui)) {
+pub fn page(ui: &mut Ui, id_salt: impl egui::AsIdSalt, top_share: f32, contents: impl FnOnce(&mut Ui)) {
     let top = (ui.available_height() * top_share).clamp(SPACE_XL, WELCOME_TOP_MAX);
-    egui::ScrollArea::vertical().id_salt(id).auto_shrink([false, false]).show(ui, |ui| {
+    egui::ScrollArea::vertical().id_salt(id_salt).auto_shrink([false, false]).show(ui, |ui| {
         let width = ui.available_width().min(WELCOME_MAX_WIDTH);
         let side = ((ui.available_width() - width) / 2.0).max(SPACE_XL);
         ui.horizontal(|ui| {
@@ -51,10 +51,14 @@ pub fn section(ui: &mut Ui, text: &str) {
 }
 
 /// A link that starts something: `icon` and `text` as a [`controls::icon_link`]; `hint` on
-/// hover. Faint and inert unless `enabled`.
-pub fn link(ui: &mut Ui, icon: ImageSource<'_>, text: &str, hint: &str, enabled: bool) -> Response {
-    let response = ui.add_enabled_ui(enabled, |ui| controls::icon_link(ui, icon, text)).inner;
-    if hint.is_empty() { response } else { response.on_hover_text(hint).on_disabled_hover_text(hint) }
+/// hover, also while disabled with the `Ui` (`ui.add_enabled_ui`), faint and inert: why it
+/// cannot be followed is the hint's to say.
+pub fn link(ui: &mut Ui, icon: ImageSource<'_>, text: &str, hint: Option<&str>) -> Response {
+    let response = controls::icon_link(ui, icon, text);
+    match hint {
+        Some(hint) => response.on_hover_text(hint).on_disabled_hover_text(hint),
+        None => response,
+    }
 }
 
 /// An entry of the recent list, a row high: a name as a [`controls::text_link`], then where it
@@ -79,10 +83,9 @@ pub struct Start<'a> {
     pub icon: ImageSource<'a>,
     /// What it says.
     pub label: String,
-    /// What hovering it says (why it cannot be followed, when not `enabled`); empty for
-    /// nothing.
-    pub hint: String,
-    /// Whether it can be followed.
+    /// What hovering it says (why it cannot be followed, when not `enabled`).
+    pub hint: Option<String>,
+    /// Whether it can be followed: the list draws it disabled (`ui.add_enabled_ui`) when not.
     pub enabled: bool,
 }
 
@@ -90,7 +93,10 @@ pub struct Start<'a> {
 pub fn start_list(ui: &mut Ui, links: &[Start<'_>]) -> Option<usize> {
     let mut chosen = None;
     for (at, start) in links.iter().enumerate() {
-        if link(ui, start.icon.clone(), &start.label, &start.hint, start.enabled).clicked() {
+        let followed = ui.add_enabled_ui(start.enabled, |ui| {
+            link(ui, start.icon.clone(), &start.label, start.hint.as_deref()).clicked()
+        });
+        if followed.inner {
             chosen = Some(at);
         }
     }
@@ -104,8 +110,8 @@ pub struct Recent {
     pub name: String,
     /// Where it is, faint after the name.
     pub place: String,
-    /// What hovering it says (its full path); empty for nothing.
-    pub hint: String,
+    /// What hovering it says (its full path).
+    pub hint: Option<String>,
     /// What the "more" menu calls it, which lists every entry.
     pub full: String,
 }
@@ -126,13 +132,16 @@ pub fn recent_list(
     let mut chosen = None;
     for (at, entry) in entries.iter().enumerate().take(RECENT_SHOWN) {
         let response = recent(ui, &entry.name, &entry.place);
-        let response = if entry.hint.is_empty() { response } else { response.on_hover_text(&entry.hint) };
+        let response = match &entry.hint {
+            Some(hint) => response.on_hover_text(hint),
+            None => response,
+        };
         if response.clicked() {
             chosen = Some(at);
         }
     }
     let Some((icon, words)) = more.filter(|_| entries.len() > RECENT_SHOWN) else { return chosen };
-    let more = link(ui, icon, words, "", true);
+    let more = link(ui, icon, words, None);
     nav::menu_popup(&more).width(MENU_MAX_WIDTH).show(|ui| {
         for (at, entry) in entries.iter().enumerate() {
             if nav::menu_item(ui, &entry.full).clicked() {

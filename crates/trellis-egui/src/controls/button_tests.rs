@@ -26,7 +26,7 @@ fn frame(ctx: &egui::Context, variant: ButtonVariant, enabled: bool, events: Vec
     let mut response = None;
     let output = frame_ctx(ctx, events, |ui| {
         let before = ui.visuals().widgets.inactive.weak_bg_fill;
-        response = Some(ui.add_enabled_ui(enabled, |ui| button(ui, "Action", variant)).inner);
+        response = Some(ui.add_enabled_ui(enabled, |ui| Button::new("Action").variant(variant).show(ui)).inner);
         assert_eq!(ui.visuals().widgets.inactive.weak_bg_fill, before, "a component must not restyle the next");
     });
     let response = response.expect("the button is drawn in the frame");
@@ -96,7 +96,8 @@ fn a_compact_button_is_a_row_high_and_goes_whole_to_the_next_line() {
             rects = Some(
                 ui.horizontal_wrapped(|ui| {
                     let first = ui.add_sized([200.0, 20.0], egui::Label::new("x"));
-                    let button = compact_button(ui, false, "A rather long action", ButtonVariant::Secondary);
+                    // `add_enabled` disables it in the row itself: a scope of its own would not wrap.
+                    let button = ui.add_enabled(false, Button::new("A rather long action").compact());
                     (first.rect, button)
                 })
                 .inner,
@@ -124,8 +125,7 @@ fn a_compact_icon_text_button_is_a_row_high_paints_its_icon_and_answers_only_whe
                     ui.set_width(260.0);
                     ui.horizontal_wrapped(|ui| {
                         let first = ui.add_sized([200.0, 20.0], egui::Label::new("x"));
-                        let button =
-                            compact_icon_text_button(ui, enabled, Icon::Add, "Add row", ButtonVariant::Secondary);
+                        let button = ui.add_enabled(enabled, Button::new("Add row").icon(Icon::Add).compact());
                         shown.set((first.rect, button.rect, shown.get().2 | button.clicked()));
                     });
                 })
@@ -160,7 +160,7 @@ fn icon_actions_have_the_look_s_size_a_name_and_answer_clicks_only_when_enabled(
                         ui.horizontal(|ui| {
                             let action = icon_action(ui, icon(), "Stage");
                             let close = close_action(ui, "Close");
-                            let counted = counted_action(ui, icon(), "Sync", "↑1");
+                            let counted = IconAction::new(icon(), "Sync").counts("↑1").show(ui);
                             shown.set((action.rect, close.rect, counted.rect));
                             clicked = (action.clicked(), close.clicked(), counted.clicked());
                         });
@@ -183,13 +183,40 @@ fn icon_actions_have_the_look_s_size_a_name_and_answer_clicks_only_when_enabled(
     }
 }
 
+/// A tool button disabled with its `Ui` takes no click but still says its hint on hover.
+#[test]
+fn a_disabled_tool_button_still_says_its_hint() {
+    use egui_kittest::kittest::Queryable;
+    let mut harness = egui_kittest::Harness::builder().with_size(egui::vec2(200.0, 80.0)).build_ui_state(
+        |ui, clicked: &mut bool| {
+            *clicked |= ui
+                .add_enabled_ui(false, |ui| IconAction::new(icon(), "Nothing to clear").tooltip().show(ui))
+                .inner
+                .clicked();
+        },
+        false,
+    );
+    harness.ctx.all_styles_mut(|style| style.interaction.tooltip_delay = 0.0);
+    harness.get_by_label("Nothing to clear").click();
+    harness.run_steps(3);
+    assert!(!harness.state(), "disabled: no click");
+    harness.get_by_label("Nothing to clear").hover();
+    harness.run_steps(3);
+    let said = harness
+        .output()
+        .shapes
+        .iter()
+        .filter(|shape| matches!(&shape.shape, Shape::Text(text) if text.galley.job.text == "Nothing to clear"));
+    assert_eq!(said.count(), 1, "the hint shows over the disabled button");
+}
+
 #[test]
 fn a_dismiss_button_is_small_and_says_what_it_does() {
     let ctx = themed(false);
     let shown = std::cell::Cell::new((Rect::NOTHING, false));
     let run = |events: Vec<Event>| {
         frame_ctx(&ctx, events, |ui| {
-            let response = ui.horizontal(|ui| dismiss_button(ui, "Close")).inner;
+            let response = ui.horizontal(|ui| dismiss_button(ui, "Close")).inner.clicked();
             shown.set((ui.min_rect(), shown.get().1 | response));
         });
     };
@@ -247,7 +274,10 @@ fn an_icon_button_and_a_link_answer_clicks() {
     let clicks = std::cell::Cell::new((false, false));
     let run = |events: Vec<Event>| {
         frame_ctx(&ctx, events, |ui| {
-            let button = icon_button(ui, Icon::Check, "Keep", ButtonVariant::Success, Vec2::splat(CONTROL_HEIGHT));
+            let button = Button::icon_only(Icon::Check, "Keep")
+                .variant(ButtonVariant::Success)
+                .min_size(Vec2::splat(CONTROL_HEIGHT))
+                .show(ui);
             let link = crate::controls::text_link(ui, "Show more");
             rects.set((button.rect, link.rect));
             let (a, b) = clicks.get();

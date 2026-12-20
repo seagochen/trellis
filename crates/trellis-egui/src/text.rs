@@ -167,44 +167,43 @@ fn cut_at(job: &LayoutJob, at: usize) -> LayoutJob {
     LayoutJob { text, sections, wrap: TextWrapping::default(), ..job.clone() }
 }
 
-/// Paint `galley` at `rect`'s left, centred on its height, clipped inside it; its width.
-fn paint_in(ui: &Ui, galley: Arc<Galley>, rect: Rect, ink: Color32) -> f32 {
+/// How [`paint`] shortens text that does not fit its rect.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shorten {
+    /// Whole when it fits, otherwise [`abbreviated`]: a name whose short form is its first
+    /// letters (the name itself stays the row's identity).
+    Abbreviate,
+    /// As much as fits, ending in `…` when cut short: a name whose readable start matters more
+    /// than a short form.
+    Elide,
+    /// Whole when it fits, otherwise not at all: a detail of low priority that the caller also
+    /// shows on hover.
+    WholeOrNothing,
+}
+
+/// Paint `text` at `rect`'s left, centred on its height, `size` points in `ink` (in the theme
+/// of the painter's context), clipped inside `rect` and shortened as `shorten` says; where it
+/// was painted, so a description after it can use the rest ([`Rect::NOTHING`] when
+/// [`Shorten::WholeOrNothing`] left it out).
+pub fn paint(painter: &Painter, rect: Rect, text: &str, size: f32, ink: Ink, shorten: Shorten) -> Rect {
+    let ink = ink.resolve_ctx(painter.ctx());
+    let font = FontId::proportional(size);
+    let galley = match shorten {
+        Shorten::Elide => elided_galley_raw(painter, text, rect.width(), font, ink),
+        Shorten::Abbreviate | Shorten::WholeOrNothing => {
+            let full = painter.layout_no_wrap(text.to_owned(), font.clone(), ink);
+            match (full.size().x > rect.width(), shorten) {
+                (false, _) => full,
+                (true, Shorten::Abbreviate) => painter.layout_no_wrap(abbreviated(text), font, ink),
+                (true, _) => return Rect::NOTHING,
+            }
+        }
+    };
     let width = galley.size().x.min(rect.width()).max(0.0);
     let at = egui::pos2(rect.left(), rect.center().y - galley.size().y / 2.0);
-    ui.painter().with_clip_rect(ui.clip_rect().intersect(rect)).galley(at, galley, ink);
-    width
-}
-
-/// Paint a name whole when it fits `rect`, otherwise [`abbreviated`], `size` points in `ink`
-/// (the row's), clipped inside `rect`; the width painted, so a description after it can use
-/// the rest. The name itself stays the row's identity.
-pub fn paint_name(ui: &Ui, text: &str, rect: Rect, size: f32, ink: Ink) -> f32 {
-    let ink = ink.resolve(ui);
-    let font = FontId::proportional(size);
-    let full = ui.painter().layout_no_wrap(text.to_owned(), font.clone(), ink);
-    let galley =
-        if full.size().x > rect.width() { ui.painter().layout_no_wrap(abbreviated(text), font, ink) } else { full };
-    paint_in(ui, galley, rect, ink)
-}
-
-/// Paint as much of `text` as fits `rect`, ending in `…` when cut short; the width painted.
-/// For names whose readable start matters more than a short form.
-pub fn paint_elided(ui: &Ui, text: &str, rect: Rect, size: f32, ink: Ink) -> f32 {
-    let ink = ink.resolve(ui);
-    let galley = elided_galley_raw(ui.painter(), text, rect.width(), FontId::proportional(size), ink);
-    paint_in(ui, galley, rect, ink)
-}
-
-/// Paint `text` in `rect` only when it fits whole; whether it was painted. For details of low
-/// priority that the caller also shows on hover.
-pub fn paint_whole(ui: &Ui, text: &str, rect: Rect, size: f32, ink: Ink) -> bool {
-    let ink = ink.resolve(ui);
-    let galley = ui.painter().layout_no_wrap(text.to_owned(), FontId::proportional(size), ink);
-    if galley.size().x > rect.width() {
-        return false;
-    }
-    paint_in(ui, galley, rect, ink);
-    true
+    let height = galley.size().y;
+    painter.with_clip_rect(painter.clip_rect().intersect(rect)).galley(at, galley, ink);
+    Rect::from_min_size(at, egui::vec2(width, height))
 }
 
 /// `name` in `keep` visible characters (graphemes): its start, … and its end, so the end that
@@ -292,11 +291,15 @@ mod tests {
                 let narrow = Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(40.0, 20.0));
                 let wide = Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(400.0, 20.0));
                 let long = "publication_recovery.rs";
-                assert!(paint_name(ui, long, narrow, 13.0, ink) <= 40.0);
-                assert!(paint_elided(ui, long, narrow, 13.0, ink) <= 40.0);
-                assert!(!paint_whole(ui, long, narrow, 13.0, ink));
-                assert!(paint_whole(ui, long, wide, 13.0, ink));
-                assert!(paint_name(ui, long, wide, 13.0, ink) > 40.0, "whole when it fits");
+                let painter = ui.painter();
+                let painted = |rect, shorten| paint(painter, rect, long, 13.0, ink, shorten);
+                assert!(painted(narrow, Shorten::Abbreviate).width() <= 40.0);
+                assert!(painted(narrow, Shorten::Elide).width() <= 40.0);
+                assert_eq!(painted(narrow, Shorten::WholeOrNothing), Rect::NOTHING);
+                assert!(painted(wide, Shorten::WholeOrNothing).width() > 40.0);
+                assert!(painted(wide, Shorten::Abbreviate).width() > 40.0, "whole when it fits");
+                let shown = painted(wide, Shorten::Elide);
+                assert!(wide.contains_rect(shown), "inside its rect: {shown:?}");
             });
         }
     }
@@ -447,7 +450,7 @@ mod tests {
         for (dark, enabled) in [(false, true), (true, true), (false, false), (true, false)] {
             trellis_i18n::set_thread_language(Some("fr"));
             let mut harness = egui_kittest::Harness::builder().with_size(egui::vec2(400.0, 120.0)).build_ui(|ui| {
-                crate::look::install(ui.ctx());
+                crate::look::Look::STANDARD.install(ui.ctx());
                 ui.ctx().set_theme(if dark { egui::Theme::Dark } else { egui::Theme::Light });
                 ui.add_enabled_ui(enabled, |ui| {
                     fitted_label(ui, &catalog, "reset", &[]);

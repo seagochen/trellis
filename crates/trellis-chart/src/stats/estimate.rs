@@ -13,7 +13,7 @@
 
 use trellis_egui::random::SplitMix64;
 
-use super::{StatError, finite, mean, quantile, variance};
+use super::{StatError, finite, mean, quantile, saturate, variance};
 
 /// The error bar drawn around an estimate.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -72,7 +72,8 @@ pub fn mean_estimate(values: &[f64], error: ErrorBar) -> Result<Estimate, StatEr
             if !scale.is_finite() || scale < 0.0 {
                 return Err(StatError::InvalidParameter("scale"));
             }
-            variance(&data, 1).map(|v| (value - scale * v.sqrt(), value + scale * v.sqrt()))
+            let reach = |sd: f64| (saturate(value - scale * sd), saturate(value + scale * sd));
+            variance(&data, 1).map(|v| reach(v.sqrt()))
         }
         ErrorBar::Ci { level, n_boot, seed } => {
             if !(level > 0.0 && level < 100.0) {
@@ -98,8 +99,13 @@ pub fn bootstrap_means(data: &[f64], n_boot: usize, seed: u64) -> Vec<f64> {
     }
     let mut rng = SplitMix64::new(seed);
     let n = data.len();
+    let mut sample = Vec::with_capacity(n);
     (0..n_boot)
-        .map(|_| (0..n).map(|_| data.get(rng.below(n)).copied().unwrap_or(0.0)).sum::<f64>() / n as f64)
+        .map(|_| {
+            sample.clear();
+            sample.extend((0..n).map(|_| data.get(rng.below(n)).copied().unwrap_or(0.0)));
+            mean(&sample).unwrap_or(0.0)
+        })
         .collect()
 }
 

@@ -19,11 +19,12 @@ use crate::spec::{Chart, Kind};
 use crate::view::{ChartState, Range, TableKept};
 use crate::words::number;
 
-/// What a live harness draws: a chart of `kind` over `frame` (x "t", y "v", hue "g" when
-/// `hue`), by `revision` when given, following `follow` of x when given.
+/// What a live harness draws: a chart of `kind` over `frame` (x `x`, "t" unless changed, y
+/// "v", hue "g" when `hue`), by `revision` when given, following `follow` of x when given.
 struct Live {
     frame: Frame,
     kind: Kind,
+    x: &'static str,
     hue: bool,
     revision: Option<u64>,
     follow: Option<f64>,
@@ -32,11 +33,11 @@ struct Live {
 
 impl Live {
     fn new(kind: Kind, frame: Frame) -> Live {
-        Live { frame, kind, hue: false, revision: None, follow: None, id: None }
+        Live { frame, kind, x: "t", hue: false, revision: None, follow: None, id: None }
     }
 
     fn chart(&self) -> Chart<'_> {
-        let mut chart = Chart::new(self.kind, &self.frame).x("t");
+        let mut chart = Chart::new(self.kind, &self.frame).x(self.x);
         if self.kind != Kind::Kde {
             chart = chart.y("v");
         }
@@ -331,6 +332,35 @@ fn densities_keep_their_curve_until_settled() {
     assert!(!std::sync::Arc::ptr_eq(&first, &settled));
 }
 
+/// A costly chart switched to another column right after a full computation shows the new
+/// column's scene on the very next frame: nothing of the old spec's scene is recalled, by
+/// data hash or by revision.
+#[test]
+fn another_spec_is_drawn_at_once() {
+    for (kind, revision) in [(Kind::Kde, None), (Kind::Kde, Some(1)), (Kind::Line, None)] {
+        let mut live = Live::new(kind, rows(0));
+        live.revision = revision;
+        live.frame = Frame::default()
+            .with_numeric("t", (0..50).map(|i| f64::from(i % 10)).collect::<Vec<_>>())
+            .and_then(|f| f.with_numeric("w", (0..50).map(|i| 1000.0 + f64::from(i % 7) * 10.0).collect::<Vec<_>>()))
+            .and_then(|f| f.with_numeric("v", (0..50).map(|i| f64::from(i % 5)).collect::<Vec<_>>()))
+            .and_then(|f| f.with_categorical("g", vec!["a"; 50]))
+            .expect("the test frame");
+        let mut harness = harness(live, Look::STANDARD, false);
+        harness.state_mut().x = "w";
+        harness.step();
+        let scene = kept_scene(&harness.ctx, id(&harness)).expect("the chart was drawn, so its scene is kept");
+        assert_eq!(scene.x_title, "w", "{kind:?} {revision:?}: the old column's scene");
+        let live = harness.state();
+        let chart = live.chart();
+        let fresh = crate::scene::Scene {
+            version: scene.version,
+            ..kinds::build(chart.frame, &chart.spec).expect("the spec builds on its frame")
+        };
+        assert_eq!(format!("{scene:?}"), format!("{fresh:?}"), "{kind:?} {revision:?}: computed in full");
+    }
+}
+
 /// A following window whose first tick lies just inside its left edge draws no gridline beside
 /// the y axis's baseline: no line twice.
 #[test]
@@ -365,7 +395,10 @@ fn a_sorted_table_follows_a_rolling_window() {
     harness.get_by_label("Show as table").click();
     harness.run_steps(3);
     let table = id(&harness).with("table");
-    harness.ctx.data_mut(|data| data.get_temp_mut_or_default::<TableKept>(table).0.sort = Some((1, true)));
+    harness.ctx.data_mut(|data| {
+        data.get_temp_mut_or_default::<TableKept>(table).0.sort =
+            Some(trellis_egui::data::Sort { column: 1, ascending: true })
+    });
     harness.run_steps(3);
     let before = kept_scene(&harness.ctx, id(&harness)).expect("the chart was drawn, so its scene is kept");
     for t in 20..30 {

@@ -50,12 +50,12 @@ pub fn show(ui: &mut Ui, state: &mut State) {
         });
         ui.add_space(tokens::SPACE_XL);
         ui.vertical(|ui| {
-            ui.set_width(tokens::SIDE_BAR_WIDTH + tokens::SPACE_XL);
+            ui.set_width(tokens::shell::SIDE_BAR_WIDTH + tokens::SPACE_XL);
             group(ui, "Tree rows", |ui| tree(ui, state));
         });
         ui.add_space(tokens::SPACE_XL);
         ui.vertical(|ui| {
-            ui.set_width(tokens::MENU_BAR_MENU_WIDTH + tokens::SPACE_XL);
+            ui.set_width(tokens::shell::MENU_BAR_MENU_WIDTH + tokens::SPACE_XL);
             group(ui, "Menu entries", |ui| menu(ui, state));
         });
     });
@@ -65,15 +65,13 @@ pub fn show(ui: &mut Ui, state: &mut State) {
 /// A tab bar, panel tabs, editor tabs, a segmented control and steps.
 fn tabs(ui: &mut Ui, state: &mut State) {
     let pages = [(0, "Overview"), (1, "Images"), (2, "Classes"), (3, "Runs")];
-    if let Some(tab) = nav::tab_bar(ui, state.tab, &pages) {
-        state.tab = tab;
-    }
+    nav::tab_bar(ui, &mut state.tab, pages);
     ui.add_space(tokens::SPACE_S);
     ui.horizontal(|ui| {
         for (at, (label, count)) in
             [("Problems", Some(3)), ("Output", None), ("Terminal", None)].into_iter().enumerate()
         {
-            if nav::tab(ui, label, state.page == at, count).clicked() {
+            if nav::tab(ui, label, count, state.page == at).clicked() {
                 state.page = at;
             }
         }
@@ -98,14 +96,12 @@ fn tabs(ui: &mut Ui, state: &mut State) {
     caption(ui, "Editor tabs: shown, with changes not saved (the dot), changed elsewhere too (danger).");
     ui.add_space(tokens::SPACE_S);
     ui.horizontal(|ui| {
-        if let Some(segment) = nav::segmented(ui, state.segment, &[(0, "List"), (1, "Grid"), (2, "Board")]) {
-            state.segment = segment;
-        }
+        nav::segmented(ui, &mut state.segment, [(0, "List"), (1, "Grid"), (2, "Board")]);
         ui.add_space(tokens::SPACE_XL);
         let steps = [(0, "Source"), (1, "Classes"), (2, "Split"), (3, "Review")];
         let at = state.step;
         nav::steps(ui, state.step, &steps, |step| step > at);
-        if controls::compact_button(ui, true, "Next step", controls::ButtonVariant::Secondary).clicked() {
+        if controls::Button::new("Next step").compact().show(ui).clicked() {
             state.step = (state.step + 1) % steps.len();
         }
     });
@@ -139,45 +135,42 @@ fn side(ui: &mut Ui, state: &mut State) {
 /// Tree rows: a folder, files chosen, muted and in conflict, one loading, one being renamed,
 /// and quick input's rows.
 fn tree(ui: &mut Ui, state: &mut State) {
-    let row = |depth, twistie, icon: Icon, text, tone, detail, selected| TreeRow {
-        depth,
-        twistie,
-        icon: icon.into(),
-        tint: Ink::Muted,
-        text,
-        tone,
-        detail,
-        hint: None,
-        selected,
-        focused: true,
+    let row = |depth, twistie, icon: Icon, text, tone, detail, selected| {
+        TreeRow::new(icon, Ink::Muted, text)
+            .depth(depth)
+            .twistie(twistie)
+            .tone(tone)
+            .detail(detail)
+            .selected(selected)
+            .focused(true)
     };
-    if nav::tree_row(ui, &row(0, Some(state.open_folder), Icon::Folder, "src", None, None, false)).clicked() {
+    if row(0, Some(state.open_folder), Icon::Folder, "src", None, None, false).show(ui, |_, _| {}).clicked() {
         state.open_folder = !state.open_folder;
     }
     if state.open_folder {
-        nav::tree_row(ui, &row(1, None, Icon::FileCode, "main.rs", None, None, true));
-        nav::tree_row(ui, &row(1, None, Icon::FileCode, "lib.rs", Some(Tone::Danger), Some("conflict"), false));
-        nav::tree_row(ui, &row(1, None, Icon::FileText, "target", Some(Tone::Muted), Some("ignored"), false));
+        row(1, None, Icon::FileCode, "main.rs", None, None, true).show(ui, |_, _| {});
+        row(1, None, Icon::FileCode, "lib.rs", Some(Tone::Danger), Some("conflict"), false).show(ui, |_, _| {});
+        row(1, None, Icon::FileText, "target", Some(Tone::Muted), Some("ignored"), false).show(ui, |_, _| {});
         nav::rows::tree_loading_row(ui, 1);
         nav::rows::tree_row_editing(ui, &row(1, None, Icon::NewFile, "", None, None, false), &mut state.editing, false);
     }
     ui.add_space(tokens::SPACE_S);
     caption(ui, "Quick input's rows:");
     let tint = Ink::Muted;
-    nav::quick_row(ui, Some((Icon::File.into(), tint)), "main.rs", "src", "", true);
-    nav::quick_row(ui, Some((Icon::Settings.into(), tint)), "Preferences", "", "Ctrl+,", false);
-    nav::quick_row(ui, None, "Go to line…", "", "Ctrl+G", false);
+    nav::quick_row(ui, Some((Icon::File.into(), tint)), "main.rs", Some("src"), None, true);
+    nav::quick_row(ui, Some((Icon::Settings.into(), tint)), "Preferences", None, Some("Ctrl+,"), false);
+    nav::quick_row(ui, None, "Go to line…", None, Some("Ctrl+G"), false);
 }
 
 /// A menu as its popup shows it: a heading, items with keys, checked, disabled and dangerous,
 /// a submenu and separators.
 fn menu(ui: &mut Ui, state: &mut State) {
     layout::framed(ui, Frame::menu(ui.style()), |ui| {
-        ui.set_width(tokens::MENU_BAR_MENU_WIDTH);
+        ui.set_width(tokens::shell::MENU_BAR_MENU_WIDTH);
         nav::menu_heading(ui, "File");
         MenuItem::new("New project…").keys("Ctrl+N").show(ui);
         MenuItem::new("Open…").keys("Ctrl+O").show(ui);
-        nav::submenu_item(ui, "Open recent", true, |ui| {
+        nav::submenu_item(ui, "Open recent", |ui| {
             nav::menu_item(ui, "street-scenes");
             nav::menu_item(ui, "warehouse");
         });
@@ -185,14 +178,14 @@ fn menu(ui: &mut Ui, state: &mut State) {
         if MenuItem::new("Show grid").checked(state.grid).show(ui).clicked() {
             state.grid = !state.grid;
         }
-        MenuItem::new("Export…").enabled(false).show(ui);
+        ui.add_enabled_ui(false, |ui| MenuItem::new("Export…").show(ui));
         nav::menu_separator(ui);
         nav::danger_menu_item(ui, "Delete project");
     });
 }
 
 /// The height of a bars' example: an activity bar of four items over a status bar.
-const BARS_HEIGHT: f32 = 4.0 * tokens::ACTIVITY_SIZE + tokens::STATUS_BAR_HEIGHT;
+const BARS_HEIGHT: f32 = 4.0 * tokens::ACTIVITY_SIZE + tokens::shell::STATUS_BAR_HEIGHT;
 
 /// An activity bar's items and a status bar's in each emphasis, each in its bar: a workbench
 /// with a plain status bar (Plain items, an Accent one), and one with an accent status bar
@@ -206,9 +199,9 @@ fn bars(ui: &mut Ui) {
                     ui,
                     |ui, part| match part {
                         Part::Activity => {
-                            nav::activity_item(ui, Icon::Files, "Explorer", true, None);
-                            nav::activity_item(ui, Icon::Search, "Search", false, None);
-                            nav::activity_item(ui, Icon::SourceControl, "Source control", false, Some(3));
+                            nav::activity_item(ui, Icon::Files, "Explorer", None, true);
+                            nav::activity_item(ui, Icon::Search, "Search", None, false);
+                            nav::activity_item(ui, Icon::SourceControl, "Source control", Some(3), false);
                             nav::activity_text_item(ui, "Py", "Python", false);
                         }
                         Part::Status => {
@@ -262,7 +255,7 @@ mod tests {
             let accent = theme.palette().accent;
             let bar = |shape: &Shape| {
                 matches!(shape, Shape::Rect(rect) if rect.fill == accent
-                    && rect.rect.height() == tokens::STATUS_BAR_HEIGHT
+                    && rect.rect.height() == tokens::shell::STATUS_BAR_HEIGHT
                     && rect.rect.width() > crate::shots::WIDTH / 4.0)
             };
             assert!(shapes.iter().any(|(clip, shape)| bar(shape) && clip.intersects(shape.visual_bounding_rect())));

@@ -65,7 +65,7 @@ pub fn show(ui: &mut Ui, state: &mut State) {
     });
     group(ui, "Bindings table", |ui| {
         ui.set_max_width(tokens::DIALOG_WIDE_WIDTH);
-        if let Some(changed) = shortcuts::table_ui(ui, &GROUPS, shortcut_words, &mut state.rebinding) {
+        if let Some(changed) = shortcuts::bindings_table(ui, &GROUPS, shortcut_words, &mut state.rebinding) {
             shortcuts::use_overrides(&changed);
             state.rebinding.saved(Ok(()));
         }
@@ -76,7 +76,7 @@ pub fn show(ui: &mut Ui, state: &mut State) {
         }
     });
     let groups: Vec<&Group> = GROUPS.iter().collect();
-    shortcuts::sheet_ui(ui.ctx(), &groups, "Keys are changed in the bindings table.", shortcut_words);
+    shortcuts::sheet(ui.ctx(), &groups, "Keys are changed in the bindings table.", shortcut_words);
 }
 
 #[cfg(test)]

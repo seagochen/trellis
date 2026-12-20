@@ -3,7 +3,8 @@
 
 use egui::{Pos2, Rect};
 use pulldown_cmark::HeadingLevel;
-use trellis_egui::look::{BODY_SIZE, HEADLINE_SIZE, MARKDOWN_CODE_MARGIN, SECTION_SIZE, TITLE_SIZE, Theme};
+use trellis_egui::look::markdown::MARKDOWN_CODE_MARGIN;
+use trellis_egui::look::{BODY_SIZE, HEADLINE_SIZE, SECTION_SIZE, TITLE_SIZE, Theme};
 use trellis_egui::testing::{click, frame_ctx, in_theme, themed};
 
 use super::*;
@@ -204,7 +205,7 @@ fn the_host_draws_diagrams_first_and_sees_whether_they_are_complete() {
 
     let mut host = Recorder::default();
     frame_ctx(&ctx, Vec::new(), |ui| {
-        Markdown::new("```mermaid\ngraph TD\nA --> B").streaming(true).show(ui, &mut host)
+        Markdown::new("```mermaid\ngraph TD\nA --> B").streaming(true).show(ui, &mut host);
     });
     assert_eq!(host.highlighted[0], "mermaid", "still streaming: its source");
 }
@@ -251,7 +252,8 @@ fn sizes_come_from_the_look() {
 /// under high contrast.
 #[test]
 fn flowchart_links_take_the_look_s_width_and_thicken_under_high_contrast() {
-    use trellis_egui::look::{LINE_WIDTH_HIGH, MARKDOWN_FLOW_LINE, MARKDOWN_FLOW_LINE_HIGH};
+    use trellis_egui::look::LINE_WIDTH_HIGH;
+    use trellis_egui::look::markdown::{MARKDOWN_FLOW_LINE_WIDTH, MARKDOWN_FLOW_LINE_WIDTH_HIGH};
     for theme in Theme::ALL {
         let palette = theme.palette();
         let output = frame_ctx(&in_theme(theme), Vec::new(), |ui| {
@@ -269,7 +271,8 @@ fn flowchart_links_take_the_look_s_width_and_thicken_under_high_contrast() {
             })
             .collect();
         assert!(!widths.is_empty(), "{theme:?}: links drawn");
-        let expected = if palette.is_high_contrast() { MARKDOWN_FLOW_LINE_HIGH } else { MARKDOWN_FLOW_LINE };
+        let expected =
+            if palette.is_high_contrast() { MARKDOWN_FLOW_LINE_WIDTH_HIGH } else { MARKDOWN_FLOW_LINE_WIDTH };
         assert!(widths.iter().all(|width| *width == expected), "{theme:?}: {widths:?}");
         if palette.is_high_contrast() {
             assert!(expected >= LINE_WIDTH_HIGH);
@@ -386,7 +389,9 @@ fn nesting_drawn_on_a_small_stack() {
         .spawn(|| {
             let ctx = themed(false);
             for source in nested(100_000) {
-                frame_ctx(&ctx, Vec::new(), |ui| Markdown::new(&source).show(ui, &mut Recorder::default()));
+                frame_ctx(&ctx, Vec::new(), |ui| {
+                    Markdown::new(&source).show(ui, &mut Recorder::default());
+                });
             }
         })
         .expect("a thread for the document");
@@ -444,7 +449,9 @@ fn a_huge_flowchart_or_formula_is_drawn_within_a_frame_s_budget() {
         assert!(took < budget, "{took:?} for a formula of {} bytes", formula.len());
     }
     for source in [format!("```mermaid\n{}```\n", chains[0]), format!("$${}$$", formulas[0])] {
-        let mut draw = |ui: &mut Ui| Markdown::new(&source).show(ui, &mut Recorder::default());
+        let mut draw = |ui: &mut Ui| {
+            Markdown::new(&source).show(ui, &mut Recorder::default());
+        };
         timed(&mut draw);
         let took = timed(&mut draw);
         assert!(took < budget, "{took:?} for a document of {} bytes drawn again", source.len());
@@ -688,4 +695,151 @@ fn what_is_left_is_said() {
     let note = trellis_egui::words().text("trellis-markdown-too-long");
     assert!(!note.starts_with("trellis-"), "{note}");
     assert!(box_of(&found, &note).top() > box_of(&found, "read").bottom(), "{found:?}");
+}
+
+/// The first paragraph of `source`, its pieces.
+fn paragraph(source: &str) -> Vec<Inline> {
+    match parse(source).into_iter().next() {
+        Some(Block::Paragraph(pieces)) => pieces,
+        other => panic!("not a paragraph: {other:?}"),
+    }
+}
+
+/// A badge, an image in a link, is one link to the outer target, its text the image's.
+#[test]
+fn a_badge_link_goes_to_its_outer_target() {
+    let link = |text: &str, url: &str| Inline::Link { text: text.into(), url: url.into(), style: Style::default() };
+    assert_eq!(
+        paragraph("[![build](https://a.example/badge.svg)](https://b.example/ci)"),
+        [link("build", "https://b.example/ci")]
+    );
+    assert_eq!(paragraph("[go ![icon](i.png) now](https://b.example)"), [link("go icon now", "https://b.example")]);
+    assert_eq!(
+        paragraph("[![](https://a.example/badge.svg)](https://b.example)"),
+        [link("https://a.example/badge.svg", "https://b.example")]
+    );
+}
+
+/// Emphasis of one kind nested in itself keeps the outer one's style after the inner closes.
+#[test]
+fn nested_emphasis_of_one_kind_keeps_its_style() {
+    let italic = Style { italic: true, ..Style::default() };
+    let bold = Style { bold: true, ..Style::default() };
+    let struck = Style { struck: true, ..Style::default() };
+    for (source, style) in [("*a *b* c*", italic), ("**a __b__ c**", bold), ("~~a ~~b~~ c~~", struck)] {
+        let pieces = paragraph(source);
+        assert_eq!(pieces.last(), Some(&Inline::Text(" c".into(), style)), "{source}: {pieces:?}");
+    }
+    assert_eq!(paragraph("**a** b").last(), Some(&Inline::Text(" b".into(), Style::default())));
+}
+
+/// A task list's boxes are read whether its items are tight or loose.
+#[test]
+fn a_loose_task_list_keeps_its_boxes() {
+    for source in ["- [x] a\n- [ ] b\n", "- [x] a\n\n- [ ] b\n", "1. [ ] a\n\n   more\n2. [x] b\n"] {
+        let blocks = parse(source);
+        let [Block::List { items, .. }] = blocks.as_slice() else { panic!("{blocks:?}") };
+        let checked: Vec<Option<bool>> = items.iter().map(|item| item.checked).collect();
+        let expected = if source.starts_with('-') { [Some(true), Some(false)] } else { [Some(false), Some(true)] };
+        assert_eq!(checked, expected, "{source:?}");
+    }
+}
+
+/// A fence closed in a quote, or in a list in a quote, is closed; one left open is not, and a
+/// line that only looks like a closing fence in a quote does not close a block outside one.
+#[test]
+fn a_fence_closed_in_a_quote_is_closed() {
+    let closed = |source: &str| {
+        let mut blocks = parse(source);
+        loop {
+            blocks = match blocks.into_iter().next() {
+                Some(Block::Quote(inner)) => inner,
+                Some(Block::List { items, .. }) => items.into_iter().next().map(|item| item.blocks).unwrap_or_default(),
+                Some(Block::Code { closed, .. }) => return closed,
+                other => panic!("{source:?}: {other:?}"),
+            };
+        }
+    };
+    assert!(closed("> ```mermaid\n> graph TD\n> A-->B\n> ```\n"));
+    assert!(closed(">> ~~~\n>> x\n>> ~~~"));
+    assert!(closed("> - ```\n>   x\n>   ```\n"));
+    assert!(!closed("> ```mermaid\n> graph TD\n> A-->B\n"));
+    assert!(!closed("```\nx\n> ```"));
+}
+
+/// Links by reference repeat their address wherever they are used, the address standing in
+/// for the text of one that has none: however many there are, the text read is at most
+/// [`DOCUMENT_LIMIT`] bytes and the rest is said to be left.
+#[test]
+fn references_expand_within_the_document_limit() {
+    let address = format!("https://example.com/{}", "a".repeat(1000));
+    for uses in ["[x] ", "[][x] ", "[x][] "] {
+        // Within the limit of the source, so all of it is read.
+        let source = format!("[x]: {address}\n\n{}\n", uses.repeat(80_000));
+        assert!(source.len() < DOCUMENT_LIMIT);
+        let blocks = parse(&source);
+        let read = text_bytes(&blocks);
+        assert!(read <= DOCUMENT_LIMIT, "{uses:?}: {read} bytes of text read from {} bytes", source.len());
+        let Some(Block::Omitted { bytes }) = blocks.last() else { panic!("{uses:?}: no note of what is left") };
+        assert!(*bytes > 0 && *bytes < source.len());
+        assert_eq!(blocks.iter().filter(|block| matches!(block, Block::Omitted { .. })).count(), 1);
+        let [Block::Paragraph(pieces), Block::Omitted { .. }] = blocks.as_slice() else { panic!("{uses:?}") };
+        assert!(pieces.len() > 100, "what fits is kept: {}", pieces.len());
+    }
+}
+
+/// Records the keys of the diagrams it is offered.
+#[derive(Default)]
+struct Keys(Vec<egui::Id>);
+
+impl Host for Keys {
+    fn diagram(&mut self, _ui: &mut Ui, diagram: &Diagram<'_>) -> bool {
+        self.0.push(diagram.id);
+        false
+    }
+}
+
+/// A block's key depends only on where it is in the document: formulas before it, wide enough to
+/// scroll in a narrow column and not in a wide one, do not move it.
+#[test]
+fn block_ids_do_not_depend_on_the_width() {
+    let maths = "x+y+z+w+x+y+z+w+x+y+z+w+x+y+z+w+x+y+z+w+x+y+z+w";
+    let source = format!(
+        "Text ${maths}$ here.\n\n```mermaid\ngraph TD\nA-->B\n```\n\n| a |\n|---|\n| ${maths}$ |\n\n$${maths}$$\n\n\
+         ```mermaid\nflowchart LR\nC-->D\n```\n"
+    );
+    let ctx = themed(false);
+    let mut salt = egui::Id::NULL;
+    let keys = [2000.0, 120.0].map(|width| {
+        let mut host = Keys::default();
+        frame_ctx(&ctx, Vec::new(), |ui| {
+            ui.set_max_width(width);
+            salt = ui.make_persistent_id(("trellis-markdown", egui::Id::new("doc")));
+            Markdown::new(&source).id_salt("doc").show(ui, &mut host);
+        });
+        // A pass egui may repeat offers them again.
+        host.0.truncate(2);
+        host.0
+    });
+    assert_eq!(keys[0], [salt.with(1), salt.with(3)], "the first block, then the third after the table");
+    assert_eq!(keys[1], keys[0]);
+}
+
+/// A document's salt is salted with the `Ui` it is shown in: the same salt under two parents
+/// keys its blocks apart.
+#[test]
+fn one_salt_under_two_parents_keys_two_documents_apart() {
+    let ctx = themed(false);
+    let mut keys = [Vec::new(), Vec::new()];
+    frame_ctx(&ctx, Vec::new(), |ui| {
+        for (at, parent) in ["first", "second"].into_iter().enumerate() {
+            ui.push_id(parent, |ui| {
+                let mut host = Keys::default();
+                Markdown::new("```mermaid\ngraph TD\nA-->B\n```\n").id_salt("doc").show(ui, &mut host);
+                keys[at] = host.0;
+            });
+        }
+    });
+    assert!(!keys[0].is_empty() && !keys[1].is_empty(), "both diagrams offered");
+    assert_ne!(keys[0][0], keys[1][0]);
 }

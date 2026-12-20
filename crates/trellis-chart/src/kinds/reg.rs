@@ -7,11 +7,34 @@ use crate::frame::Frame;
 use crate::scene::{Hover, Key, Mark, Scene, Tag, TipRow};
 use crate::semantic::Levels;
 use crate::spec::{ChartError, Spec};
-use crate::stats::regression::linear_fit;
+use crate::stats::StatError;
+use crate::stats::regression::{LinearFit, linear_fit};
 use crate::words::{interval_titles, number, word, word_with};
 
 /// How many points a fitted line is drawn through.
 const LINE_POINTS: usize = 100;
+
+/// The marks of `fit` for series `tag`: its band at `level` where it has one (from three
+/// points; the level is checked with the spec), then its line.
+fn fitted(fit: &LinearFit, tag: Tag, level: f64) -> Result<Vec<Mark>, ChartError> {
+    let path = |x: &[f64], y: &[f64]| Mark::Path {
+        tag,
+        points: x.iter().zip(y).map(|(x, y)| [*x, *y]).collect(),
+        steps: false,
+    };
+    match fit.curve(LINE_POINTS, level) {
+        Ok(curve) => {
+            let line = path(&curve.x, &curve.y);
+            Ok(vec![Mark::Area { tag, x: curve.x, low: curve.low, high: curve.high }, line])
+        }
+        // Two points: no degrees of freedom left for a band.
+        Err(StatError::TooFew { .. }) => {
+            let (x, y) = fit.line(LINE_POINTS)?;
+            Ok(vec![path(&x, &y)])
+        }
+        Err(error) => Err(error.into()),
+    }
+}
 
 /// The regression plot of `spec` over `frame`.
 pub(crate) fn build(frame: &Frame, spec: &Spec) -> Result<Scene, ChartError> {
@@ -33,17 +56,11 @@ pub(crate) fn build(frame: &Frame, spec: &Spec) -> Result<Scene, ChartError> {
                 _ => None,
             })
             .unzip();
+        // A series with too few points, or x that does not vary, has no line: its points stay.
         let Ok(fit) = linear_fit(&xs, &ys) else {
             continue;
         };
-        if let Ok(curve) = fit.curve(LINE_POINTS, level) {
-            lines.push(Mark::Area { tag, x: curve.x.clone(), low: curve.low, high: curve.high });
-            lines.push(Mark::Path {
-                tag,
-                points: curve.x.iter().zip(&curve.y).map(|(x, y)| [*x, *y]).collect(),
-                steps: false,
-            });
-        }
+        lines.extend(fitted(&fit, tag, level)?);
         // Each point's row and tooltip also give the line and its band at its x.
         let rows = table.rows.iter_mut().filter(|(of, _)| of.is_some_and(|of| of.hue == hue));
         for ((_, cells), (hit, x)) in

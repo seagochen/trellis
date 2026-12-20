@@ -1,11 +1,12 @@
-//! Controls: every button variant at rest and disabled, the tool buttons, the fields, chips,
-//! toggles, sliders and choice lists.
+//! Controls: every button variant at rest and disabled, the tool buttons, the fields, number
+//! fields, chips (laid out, and painted where no widget is), toggles, sliders, choice lists
+//! and a caption opening its own menu.
 
-use egui::{Slider, Ui, Vec2};
+use egui::{Align2, Rect, Sense, Slider, Ui, Vec2};
 use trellis::egui::controls::{self, ButtonVariant, Suggestion};
 use trellis::egui::icons::Icon;
 use trellis::egui::look::{self as tokens, Ink, Tone};
-use trellis::egui::words;
+use trellis::egui::{nav, words};
 
 use super::{caption, group};
 
@@ -20,7 +21,11 @@ pub struct State {
     model: String,
     mode: String,
     size: String,
+    detail: u8,
     suggestion: usize,
+    port: u16,
+    limit: f64,
+    scale: f32,
 }
 
 impl Default for State {
@@ -35,7 +40,11 @@ impl Default for State {
             model: String::new(),
             mode: "detect".to_string(),
             size: "Medium".to_string(),
+            detail: 3,
             suggestion: 0,
+            port: 8080,
+            limit: 12.5,
+            scale: 1.0,
         }
     }
 }
@@ -51,11 +60,10 @@ impl State {
 const SUGGESTIONS: [(Icon, &str); 4] =
     [(Icon::Refresh, "refresh"), (Icon::Redo, "redo"), (Icon::Remote, "remote"), (Icon::Replace, "replace")];
 
-/// The choices of the choice menus, as (value, label).
-fn choices() -> Vec<(String, String)> {
+/// The choices of the combo boxes, as (value, label).
+fn choices() -> [(String, &'static str); 3] {
     [("detect", "Detection"), ("segment", "Segmentation"), ("caption", "Captioning")]
-        .map(|(value, label)| (value.to_string(), label.to_string()))
-        .to_vec()
+        .map(|(value, label)| (value.to_string(), label))
 }
 
 /// Draw the page.
@@ -63,7 +71,9 @@ pub fn show(ui: &mut Ui, state: &mut State) {
     group(ui, "Buttons", buttons);
     group(ui, "Tool buttons", tools);
     group(ui, "Fields", |ui| fields(ui, state));
+    group(ui, "Number fields", |ui| numbers(ui, state));
     group(ui, "Chips", chips);
+    group(ui, "Painted chips", painted_chips);
     group(ui, "Toggles, sliders and choices", |ui| choosing(ui, state));
 }
 
@@ -72,28 +82,24 @@ fn buttons(ui: &mut Ui) {
     let trellis = words();
     ui.horizontal_wrapped(|ui| {
         for variant in ButtonVariant::ALL {
-            controls::button(ui, format!("{variant:?}"), variant);
+            controls::Button::new(format!("{variant:?}")).variant(variant).show(ui);
         }
     });
     ui.horizontal_wrapped(|ui| {
         for variant in ButtonVariant::ALL {
-            controls::enabled_button(ui, false, format!("{variant:?}"), variant);
+            ui.add_enabled_ui(false, |ui| controls::Button::new(format!("{variant:?}")).variant(variant).show(ui));
         }
         caption(ui, "disabled");
     });
     ui.horizontal_wrapped(|ui| {
-        controls::icon_text_button(ui, Icon::Add, "New project", ButtonVariant::Primary);
-        controls::icon_text_button(ui, Icon::Import, "Import", ButtonVariant::Secondary);
-        controls::compact_button(ui, true, trellis.text("trellis-apply"), ButtonVariant::Secondary);
-        controls::compact_button(ui, false, trellis.text("trellis-retry"), ButtonVariant::Secondary);
-        controls::compact_icon_text_button(
-            ui,
-            true,
-            Icon::Undo,
-            trellis.text("trellis-edit"),
-            ButtonVariant::Secondary,
-        );
-        controls::refresh(ui, Icon::Refresh, &trellis.text("trellis-refresh"), tokens::CONTROL_HEIGHT);
+        controls::Button::new("New project").icon(Icon::Add).variant(ButtonVariant::Primary).show(ui);
+        controls::Button::new("Import").icon(Icon::Import).show(ui);
+        controls::Button::new(trellis.text("trellis-apply")).compact().show(ui);
+        // `add_enabled` keeps it in the wrapping row, which a scope of its own would leave.
+        ui.add_enabled(false, controls::Button::new(trellis.text("trellis-retry")).compact());
+        controls::Button::new(trellis.text("trellis-edit")).icon(Icon::Undo).compact().show(ui);
+        let refresh = trellis.text("trellis-refresh");
+        controls::Button::icon_only(Icon::Refresh, &refresh).show(ui).on_hover_text(&refresh);
         controls::text_link(ui, "A text link");
     });
 }
@@ -102,17 +108,22 @@ fn buttons(ui: &mut Ui) {
 fn tools(ui: &mut Ui) {
     ui.horizontal_wrapped(|ui| {
         controls::icon_action(ui, Icon::Copy, "Copy").on_hover_text("icon_action");
-        controls::icon_action_lit(ui, Icon::MatchCase, "Match case", true).on_hover_text("icon_action_lit, on");
-        controls::tool_button(ui, true, Icon::Filter, "tool_button");
-        controls::tool_button(ui, false, Icon::Trash, "tool_button, disabled");
-        controls::counted_action(ui, Icon::Sync, "Sync", "3↓ 1↑");
+        controls::IconAction::new(Icon::MatchCase, "Match case")
+            .selected(true)
+            .show(ui)
+            .on_hover_text("IconAction, selected");
+        controls::IconAction::new(Icon::Filter, "IconAction with a tooltip").tooltip().show(ui);
+        ui.add_enabled_ui(false, |ui| {
+            controls::IconAction::new(Icon::Trash, "IconAction with a tooltip, disabled").tooltip().show(ui)
+        });
+        controls::IconAction::new(Icon::Sync, "Sync").counts("3↓ 1↑").show(ui);
         controls::close_action(ui, "Close");
         controls::more_action(ui, "More");
         controls::dismiss_button(ui, "Dismiss");
         let square = Vec2::splat(tokens::CONTROL_HEIGHT);
-        controls::icon_button(ui, Icon::Play, "Play", ButtonVariant::Secondary, square);
-        controls::icon_button(ui, Icon::Pause, "Pause", ButtonVariant::Primary, square);
-        ui.add_enabled_ui(false, |ui| controls::icon_button(ui, Icon::Stop, "Stop", ButtonVariant::Secondary, square));
+        controls::Button::icon_only(Icon::Play, "Play").min_size(square).show(ui);
+        controls::Button::icon_only(Icon::Pause, "Pause").variant(ButtonVariant::Primary).min_size(square).show(ui);
+        ui.add_enabled_ui(false, |ui| controls::Button::icon_only(Icon::Stop, "Stop").min_size(square).show(ui));
     });
     caption(ui, "Hover a button for its name; every one is named for screen readers, its icon hidden from them.");
 }
@@ -177,38 +188,93 @@ fn suggestions(ui: &mut Ui, state: &mut State, anchor: egui::Rect) -> usize {
 /// Chips of each kind.
 fn chips(ui: &mut Ui) {
     ui.horizontal_wrapped(|ui| {
-        controls::chip(ui, "car", Ink::Accent, None);
-        controls::chip(ui, "person", Ink::Tone(Tone::Success), Some(Icon::Tag.into()));
-        controls::chip(ui, "needs review", Ink::Tone(Tone::Warning), Some(Icon::Warning.into()));
-        controls::chip(ui, "rejected", Ink::Tone(Tone::Danger), None);
-        controls::chip_fitted(ui, "a class name far too long for its chip", Ink::Accent, None, 140.0);
+        controls::Chip::new("car", Ink::Accent).show(ui);
+        controls::Chip::new("person", Ink::Tone(Tone::Success)).icon(Icon::Tag).show(ui);
+        controls::Chip::new("needs review", Ink::Tone(Tone::Warning)).icon(Icon::Warning).show(ui);
+        controls::Chip::new("rejected", Ink::Tone(Tone::Danger)).show(ui);
+        controls::Chip::new("a class name far too long for its chip", Ink::Accent).max_width(140.0).show(ui);
     });
     ui.add_space(tokens::SPACE_S);
-    controls::chip_wrapped(
-        ui,
-        "a chip whose long text wraps onto a second line inside its width",
-        Ink::Tone(Tone::Success),
-        None,
-        220.0,
-    );
+    controls::Chip::new("a chip whose long text wraps onto a second line inside its width", Ink::Tone(Tone::Success))
+        .max_width(220.0)
+        .wrap()
+        .show(ui);
 }
 
-/// The toggle, sliders and choice menus.
+/// Number fields: a whole number in its range, a size with its unit and one decimal, a factor
+/// with a sign before it, and one that cannot be changed now.
+fn numbers(ui: &mut Ui, state: &mut State) {
+    ui.horizontal_wrapped(|ui| {
+        ui.label("Port");
+        ui.add(controls::number_field(&mut state.port).range(1..=u16::MAX));
+        ui.add_space(tokens::SPACE_L);
+        ui.label("Cache limit");
+        ui.add(controls::number_field(&mut state.limit).range(1.0..=512.0).speed(0.5).decimals(1).suffix(" GB"));
+        ui.add_space(tokens::SPACE_L);
+        ui.label("Scale");
+        ui.add(controls::number_field(&mut state.scale).range(0.0..=4.0).speed(0.05).decimals(2).prefix("× "));
+        ui.add_space(tokens::SPACE_L);
+        let mut fixed = 3_u32;
+        ui.add_enabled(false, controls::number_field(&mut fixed).suffix(" threads"));
+        caption(ui, "disabled");
+    });
+    caption(ui, "Drag across to change a number (Shift for finer steps), or click to type one.");
+}
+
+/// Chips painted with a painter alone: a row of tags drawn by hand, each placed by its left
+/// middle and the row cut at its end, and a tag in a tool button's corner.
+fn painted_chips(ui: &mut Ui) {
+    let (row, _) = ui.allocate_exact_size(Vec2::new(tokens::DIALOG_NARROW_WIDTH, tokens::ROW_HEIGHT), Sense::hover());
+    let painter = ui.painter_at(row);
+    let tags = [
+        ("main", Ink::Accent, Some(Icon::Branch)),
+        ("origin/main", Ink::Tone(Tone::Success), Some(Icon::Remote)),
+        ("v2.0", Ink::Tone(Tone::Warning), Some(Icon::Tag)),
+        ("a branch whose name runs past the row", Ink::Muted, None),
+    ];
+    let mut left = row.left();
+    for (text, colour, icon) in tags {
+        let room = Rect::from_min_max(egui::pos2(left, row.top()), row.max);
+        let chip = controls::paint_chip(&painter, room, Align2::LEFT_CENTER, text, colour, icon.map(Into::into));
+        left = chip.right() + tokens::SPACE_XS;
+        if left >= row.right() {
+            break;
+        }
+    }
+    ui.horizontal(|ui| {
+        let square = Vec2::splat(tokens::ACTIVITY_SIZE);
+        let tool = controls::Button::icon_only(Icon::Polygon, "Polygon").min_size(square).show(ui);
+        let corner = tool.rect.shrink(tokens::SPACE_XXS);
+        controls::paint_chip(ui.painter(), corner, Align2::RIGHT_BOTTOM, "Pro", Ink::Accent, None);
+        caption(ui, "A painted chip in a tool button's corner.");
+    });
+}
+
+/// The toggle, sliders, combo boxes (plain, compact, empty) and a caption opening a slider.
 fn choosing(ui: &mut Ui, state: &mut State) {
     ui.horizontal_wrapped(|ui| {
         controls::toggle(ui, &mut state.on, "Show hidden files");
         ui.add_space(tokens::SPACE_L);
         controls::slider(ui, Slider::new(&mut state.amount, 0.0..=100.0).text("Opacity"));
         let mut fixed = 60.0_f32;
-        controls::slider_enabled(ui, false, Slider::new(&mut fixed, 0.0..=100.0).text("disabled"));
+        ui.add_enabled_ui(false, |ui| controls::slider(ui, Slider::new(&mut fixed, 0.0..=100.0).text("disabled")));
     });
     ui.add_space(tokens::SPACE_S);
     ui.horizontal_wrapped(|ui| {
-        let choices = choices();
-        controls::choice_menu(ui, "gallery-choice", &mut state.model, "Pick a task", &choices);
-        controls::text_choice_menu(ui, "gallery-text-choice", &mut state.mode, "Task", &choices);
+        controls::combo_box("gallery-choice").placeholder("Pick a task").choose(ui, &mut state.model, choices());
+        controls::combo_box("gallery-text-choice").placeholder("Task").compact().choose(ui, &mut state.mode, choices());
+        // The same caption opening the program's own menu: here a slider.
+        let detail = controls::text_menu_button(ui, &format!("Detail {}", state.detail), "Detail");
+        nav::menu_popup(&detail).show(|ui| controls::slider(ui, Slider::new(&mut state.detail, 1..=9).text("Detail")));
         let sizes = ["Small", "Medium", "Large"].map(|size| (size.to_string(), size));
-        controls::combo_box(ui, "gallery-combo", state.size.clone()).choose(ui, &mut state.size, sizes);
+        controls::combo_box("gallery-combo").choose(ui, &mut state.size, sizes);
+        // Nothing to choose from: disabled, showing its placeholder.
+        let mut none = String::new();
+        controls::combo_box("gallery-empty-combo").placeholder("No models").choose(
+            ui,
+            &mut none,
+            [] as [(String, &str); 0],
+        );
     });
 }
 

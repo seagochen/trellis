@@ -19,7 +19,7 @@ use super::{LINE_WIDTH, Palette, RADIUS, opaque};
 /// said here, or round the part's own rect when it said none (egui's own widgets, a part
 /// that needs no other). So every focusable part has exactly one ring in every theme, and
 /// egui's own borders for a focused or pressed widget are never the ring. Without the look
-/// installed ([`install_look`](super::install_look)) there is no ring, and this does nothing.
+/// installed ([`Look::install`](super::Look::install)) there is no ring, and this does nothing.
 pub fn focus_ring_for(ui: &Ui, response: &egui::Response, rect: Rect) {
     if response.has_focus() {
         let at = Ring { id: response.id, layer: response.layer_id, rect, clip: ui.clip_rect() };
@@ -27,16 +27,19 @@ pub fn focus_ring_for(ui: &Ui, response: &egui::Response, rect: Rect) {
     }
 }
 
-/// Paint the keyboard focus ring inside `rect`: [`Palette::focus_ring`], and under high
-/// contrast a line in the page's colour inside it, so the ring shows on a fill of any colour
-/// (the text's colour alone fades on the accent). This only draws the ring (a swatch of it, the
-/// look's end-of-pass ring); a focusable part calls [`focus_ring_for`] to place its ring.
-pub fn paint_focus_ring(painter: &egui::Painter, rect: Rect, palette: &Palette) {
+/// Paint the keyboard focus ring inside `rect`, in the theme of the painter's context:
+/// [`Palette::focus_ring`], and under high contrast a line in the page's colour inside it, so
+/// the ring shows on a fill of any colour (the text's colour alone fades on the accent); where
+/// it was painted, `rect`. This only draws the ring (a swatch of it, the look's end-of-pass
+/// ring); a focusable part calls [`focus_ring_for`] to place its ring.
+pub fn paint_focus_ring(painter: &egui::Painter, rect: Rect) -> Rect {
+    let palette = Palette::of_ctx(painter.ctx());
     painter.rect_stroke(rect, RADIUS, palette.focus_ring(), egui::StrokeKind::Inside);
     if palette.is_high_contrast() {
         let inner = Stroke::new(LINE_WIDTH, opaque(palette.page));
         painter.rect_stroke(rect.shrink(palette.focus_width()), RADIUS, inner, egui::StrokeKind::Inside);
     }
+    rect
 }
 
 /// A ring to paint: round `rect` of part `id` on `layer`, clipped to `clip`.
@@ -50,7 +53,7 @@ struct Ring {
 
 /// Rings whatever has the keyboard at the end of every pass, in every look: where the part
 /// said ([`focus_ring_for`]), else round its rect. Added once by
-/// [`install_look`](super::install_look).
+/// [`Look::install`](super::Look::install).
 #[derive(Debug, Default)]
 pub(super) struct FocusRing {
     /// Where the part with the keyboard asked for its ring this pass.
@@ -70,7 +73,7 @@ impl egui::Plugin for FocusRing {
         let ctx = ui.ctx();
         if let Some(ring) = ring_this_pass(ctx, self.asked.take()) {
             let painter = ctx.layer_painter(ring.layer).with_clip_rect(ring.clip);
-            paint_focus_ring(&painter, ring.rect, &Palette::of_ctx(ctx));
+            paint_focus_ring(&painter, ring.rect);
         }
     }
 }

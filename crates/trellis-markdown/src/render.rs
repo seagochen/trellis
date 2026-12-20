@@ -5,10 +5,13 @@ use egui::{Align, Color32, FontId, Frame, Layout, RichText, Stroke, Ui};
 use pulldown_cmark::Alignment;
 use trellis_egui::controls;
 use trellis_egui::icons::Icon;
+use trellis_egui::look::markdown::{
+    MARKDOWN_BLOCK_GAP, MARKDOWN_CODE_MARGIN, MARKDOWN_CODE_SHRINK, MARKDOWN_QUOTE_BAR_WIDTH, MARKDOWN_QUOTE_MARGIN,
+    MARKDOWN_STRONG_GROWTH, MARKDOWN_TABLE_MARGIN,
+};
 use trellis_egui::look::{
-    BODY_SIZE, CODE_SIZE, HEADLINE_SIZE, MARKDOWN_BLOCK_GAP, MARKDOWN_CODE_MARGIN, MARKDOWN_CODE_SHRINK,
-    MARKDOWN_QUOTE_BAR, MARKDOWN_QUOTE_MARGIN, MARKDOWN_STRONG_GROWTH, MARKDOWN_TABLE_MARGIN, Palette, RADIUS,
-    SECTION_SIZE, SMALL_SIZE, SPACE_M, SPACE_XS, SPACE_XXS, TABLE_COLUMN_MAX_WIDTH, TABLE_COLUMN_MIN_WIDTH, TITLE_SIZE,
+    BODY_SIZE, CODE_SIZE, HEADLINE_SIZE, Palette, RADIUS, SECTION_SIZE, SMALL_SIZE, SPACE_M, SPACE_XS, SPACE_XXS,
+    TABLE_COLUMN_MAX_WIDTH, TABLE_COLUMN_MIN_WIDTH, TITLE_SIZE,
 };
 
 use crate::parse::{Block, Inline, ListItem, Row, Style};
@@ -21,18 +24,28 @@ pub(crate) struct Context<'h> {
     streaming: bool,
     /// The blocks keyed so far: the next one's number.
     next: usize,
+    /// The formulas drawn so far: the next one's number. Formulas are keyed apart from the
+    /// blocks, so a block's key depends only on the blocks before it, not on which formulas
+    /// are wide enough to scroll.
+    next_math: usize,
 }
 
 impl<'h> Context<'h> {
     /// Drawing for `host`, keys made from `salt`.
     pub(crate) fn new(host: &'h mut dyn Host, salt: egui::Id, streaming: bool) -> Self {
-        Self { host, salt, streaming, next: 0 }
+        Self { host, salt, streaming, next: 0, next_math: 0 }
     }
 
     /// The key of the next block that keeps something (a scroll area, a diagram).
     fn next_id(&mut self) -> egui::Id {
         self.next += 1;
         self.salt.with(self.next)
+    }
+
+    /// The key of the next formula, whether it scrolls or not.
+    fn next_math_id(&mut self) -> egui::Id {
+        self.next_math += 1;
+        self.salt.with(("math", self.next_math))
     }
 }
 
@@ -180,7 +193,7 @@ pub fn code_header(ui: &mut Ui, label: &str, code: &str, actions: impl FnOnce(&m
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             let copy = trellis_egui::words().text("trellis-copy");
-            if controls::tool_button(ui, true, Icon::Copy, &copy).clicked() {
+            if controls::IconAction::new(Icon::Copy, &copy).tooltip().show(ui).clicked() {
                 ui.ctx().copy_text(code.to_string());
             }
             actions(ui);
@@ -212,8 +225,8 @@ fn code_block_ui(ui: &mut Ui, language: &str, code: &str, id: egui::Id, cx: &mut
 fn quote_ui(ui: &mut Ui, children: &[Block], cx: &mut Context<'_>) {
     let rect =
         Frame::new().inner_margin(MARKDOWN_QUOTE_MARGIN).show(ui, |ui| blocks_ui(ui, children, cx)).response.rect;
-    let bar = Stroke::new(MARKDOWN_QUOTE_BAR, Palette::of(ui).border_strong);
-    ui.painter().vline(rect.left() + MARKDOWN_QUOTE_BAR / 2.0 + 0.5, rect.y_range(), bar);
+    let bar = Stroke::new(MARKDOWN_QUOTE_BAR_WIDTH, Palette::of(ui).border_strong);
+    ui.painter().vline(rect.left() + MARKDOWN_QUOTE_BAR_WIDTH / 2.0 + 0.5, rect.y_range(), bar);
 }
 
 /// A list's marker for its item at `offset`: a task's box, a number or a bullet.
@@ -510,12 +523,13 @@ fn link_job(ui: &Ui, text: &str, style: Style, setting: Setting) -> LayoutJob {
 /// Inline maths: in the row, or, wider than a whole row, on a row of its own scrolled sideways
 /// as a code block is.
 fn maths_ui(ui: &mut Ui, source: &str, setting: Setting, cx: &mut Context<'_>) {
+    let id = cx.next_math_id();
     let width = ui.available_width();
     if math::size(ui, source, setting.size).x <= width {
         math::show(ui, source, setting.size);
         return;
     }
-    egui::ScrollArea::horizontal().id_salt(cx.next_id()).max_width(width).show(ui, |ui| {
+    egui::ScrollArea::horizontal().id_salt(id).max_width(width).show(ui, |ui| {
         math::show(ui, source, setting.size);
     });
 }

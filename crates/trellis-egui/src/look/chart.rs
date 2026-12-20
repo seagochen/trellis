@@ -42,14 +42,14 @@
 
 use egui::Color32;
 
-use super::{Contrast, Look, Material, Palette, RADIUS_SMALL, opaque};
+use super::{Look, Material, Palette, RADIUS_SMALL, opaque};
 
 /// A chart's lines (series, regression fits, outlines): 2 points.
-pub const CHART_LINE: f32 = 2.0;
-/// The thinner rules of a chart: error bars, whiskers, a violin's inner box.
-pub const CHART_RULE: f32 = 1.5;
-/// Gridlines and axes: a solid hairline.
-pub const CHART_GRID: f32 = 1.0;
+pub const CHART_LINE_WIDTH: f32 = 2.0;
+/// The width of a chart's thinner rules: error bars, whiskers, a violin's inner box.
+pub const CHART_RULE_WIDTH: f32 = 1.5;
+/// The width of gridlines and axes: a solid hairline.
+pub const CHART_GRID_WIDTH: f32 = 1.0;
 /// The least diameter of a point's marker (r ≥ 4).
 pub const CHART_MARKER: f32 = 8.0;
 /// The greatest diameter a size mapping gives a marker.
@@ -65,7 +65,7 @@ pub const CHART_BOX_MAX: f32 = 56.0;
 /// The share of a category's band its bars, boxes or violins take together (seaborn's 0.8).
 pub const CHART_BAND_FILL: f32 = 0.8;
 /// The opacity a series hue takes as an area's wash (a confidence band, a box's body).
-pub const CHART_WASH: f32 = 0.10;
+pub const CHART_WASH_OPACITY: f32 = 0.10;
 /// The least size of a mark's hover target, larger than the mark.
 pub const CHART_HIT: f32 = 24.0;
 /// A chart's height unless asked otherwise: the plot and its axes' labels.
@@ -81,7 +81,7 @@ pub const CHART_COLOUR_BAR: f32 = 12.0;
 /// The width of a legend's or tooltip's key (a short stroke, a swatch).
 pub const CHART_KEY: f32 = 16.0;
 /// How many steps a heatmap's colour bar is drawn in.
-pub const CHART_COLOUR_BAR_STEPS: usize = 48;
+pub const CHART_COLOUR_BAR_STEPS: u8 = 48;
 /// The most of a chart's width a categorical y axis's labels take.
 pub const CHART_LABEL_SHARE: f32 = 0.25;
 /// How strong the veil ([`Palette::veil`]) over a legend entry under the pointer is, of 255.
@@ -99,61 +99,12 @@ pub const CHART_RANGE_GRAB: f32 = 8.0;
 /// The tab on top of a range picker's edge, to grab it by: width and height.
 pub const CHART_RANGE_HANDLE: [f32; 2] = [8.0, 10.0];
 /// The width of a range picker's edge while hovered, dragged or moved by keys (else
-/// [`CHART_LINE`]).
-pub const CHART_RANGE_EDGE_ACTIVE: f32 = 3.0;
-/// How far a range picker's histogram fades into its ground outside the range.
-pub const CHART_RANGE_FADE: f32 = 0.6;
+/// [`CHART_LINE_WIDTH`]).
+pub const CHART_RANGE_EDGE_ACTIVE_WIDTH: f32 = 3.0;
+/// How opaque a range picker's histogram stays outside the range, faded into its ground.
+pub const CHART_RANGE_FADE_OPACITY: f32 = 0.6;
 /// How many steps a range picker's colour bar is drawn in between its edges.
-pub const CHART_RANGE_BAR_STEPS: usize = 64;
-
-/// A colour the program's data gives (RGBA, not premultiplied), as egui paints it: one a
-/// colour map computes, or a class's colour (an annotation's shapes, a canvas label, a
-/// [`chip`](crate::controls::chip())). The one door from data's numbers into the painter: a
-/// part that shows data in the data's colours makes no colour of its own, and no control's
-/// look comes through here.
-#[expect(clippy::disallowed_methods, reason = "the one door from the data's colours into the painter")]
-pub fn data_colour([r, g, b, a]: [u8; 4]) -> Color32 {
-    Color32::from_rgba_unmultiplied(r, g, b, a)
-}
-
-/// A colour the program's data gives, as the data says it (a class's colour, an
-/// annotation's shapes', a canvas label's, a [`chip`](crate::controls::chip())'s): red, green,
-/// blue and alpha, not premultiplied. It is data, not a look: chosen by whoever defines the
-/// classes, it travels with the labels the way a colour map's colours travel with a heat map.
-/// So it is the type a colour from outside the look comes in as; the look decides how it is
-/// drawn (an outline's width, how translucent a fill is, how an ink is moved to read), and it
-/// reaches the painter through [`data_colour`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct ClassColour([u8; 4]);
-
-impl ClassColour {
-    /// An opaque colour.
-    pub const fn rgb(r: u8, g: u8, b: u8) -> Self {
-        ClassColour([r, g, b, 255])
-    }
-
-    /// A colour with its alpha, not premultiplied.
-    pub const fn rgba(r: u8, g: u8, b: u8, a: u8) -> Self {
-        ClassColour([r, g, b, a])
-    }
-
-    /// Its red, green, blue and alpha.
-    pub const fn to_array(self) -> [u8; 4] {
-        self.0
-    }
-
-    /// The colour egui paints with: the look's one door from data's numbers into the painter.
-    pub fn colour(self) -> Color32 {
-        data_colour(self.0)
-    }
-}
-
-impl From<Color32> for ClassColour {
-    /// A colour a program already holds as egui's.
-    fn from(colour: Color32) -> Self {
-        ClassColour(colour.to_srgba_unmultiplied())
-    }
-}
+pub const CHART_RANGE_BAR_STEPS: u8 = 64;
 
 /// The colours a theme draws charts with.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -327,7 +278,7 @@ impl Palette {
     /// colour scheme that changes them changes the chart too; one that changes the surface
     /// does not.
     pub fn chart(&self) -> ChartColours {
-        let high = self.look.contrast == Contrast::High;
+        let high = self.is_high_contrast();
         let categorical = match (self.dark, high) {
             (false, false) => CATEGORICAL_LIGHT,
             (false, true) => CATEGORICAL_HIGH_LIGHT,
@@ -370,11 +321,10 @@ impl Palette {
 
 #[cfg(test)]
 pub(super) mod tests {
+    use super::super::colour::linear_rgb;
     use super::super::{
         DARK, GLASS_DARK, GLASS_LIGHT, HIGH_CONTRAST_DARK, HIGH_CONTRAST_LIGHT, LIGHT, Theme, contrast_ratio,
-        linear_rgb,
     };
-    use super::ClassColour;
     use super::*;
 
     /// `colour` as linear light.
@@ -503,15 +453,5 @@ pub(super) mod tests {
         assert_eq!(ChartColours::marker(9), MARKERS[1]);
         assert!(ChartColours::dash(0).is_empty() && ChartColours::dash(1).len().is_multiple_of(2));
         assert!(DASHES.iter().all(|dash| dash.len().is_multiple_of(2) && dash.iter().all(|len| *len > 0.0)));
-    }
-
-    #[test]
-    fn a_class_colour_is_its_numbers_and_comes_from_egui_unchanged() {
-        let colour = ClassColour::rgba(200, 40, 10, 128);
-        assert_eq!(colour.to_array(), [200, 40, 10, 128]);
-        let [r, g, b, a] = colour.colour().to_srgba_unmultiplied();
-        assert!(r.abs_diff(200) <= 1 && (g, b, a) == (40, 10, 128), "premultiplied, within rounding");
-        assert_eq!(ClassColour::rgb(200, 40, 10).colour().to_srgba_unmultiplied(), [200, 40, 10, 255]);
-        assert_eq!(ClassColour::from(ClassColour::rgb(1, 2, 3).colour()), ClassColour::rgb(1, 2, 3));
     }
 }

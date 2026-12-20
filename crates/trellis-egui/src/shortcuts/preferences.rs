@@ -10,7 +10,7 @@ use super::{
     Chord, Group, Mods, Shortcut, Words, chord_text, conflict_in, is_modifier, keycaps, keys_text, overrides,
     rebindable,
 };
-use crate::controls::{ButtonVariant, button, compact_button, enabled_button};
+use crate::controls::{Button, ButtonVariant};
 use crate::feedback::error_text;
 use crate::look::{
     CONTROL_HEIGHT, Palette, SHORTCUT_ACTION_MIN_WIDTH, SHORTCUT_KEYS_WIDTH, SHORTCUT_RESET_WIDTH, SPACE_S, SPACE_XS,
@@ -18,7 +18,7 @@ use crate::look::{
 
 /// Changing keys: the shortcut waiting for its new key, and why the last one was refused.
 ///
-/// A key is recorded only while [`table_ui`] draws the table: from the frame its key button
+/// A key is recorded only while [`bindings_table`] draws the table: from the frame its key button
 /// is clicked until a key is taken, Esc stops it, or a frame passes without the table (the
 /// program closed its preferences). The program may keep its `Rebinding` across closing and
 /// opening them; nothing needs calling when they close.
@@ -42,7 +42,7 @@ impl Rebinding {
     }
 }
 
-/// Where `ctx` keeps the root viewport's frame in which [`table_ui`] last drew the table
+/// Where `ctx` keeps the root viewport's frame in which [`bindings_table`] last drew the table
 /// recording a key.
 fn recorded_in() -> egui::Id {
     egui::Id::new("trellis-shortcuts-recording")
@@ -88,7 +88,7 @@ pub fn pressed_key(events: &[egui::Event]) -> Option<(Key, Modifiers)> {
 /// there; a reset per row and for all. `words` say the program's message ids. The bindings
 /// to save when they changed ([`Rebinding::saved`] takes the answer); they are not used
 /// before the program calls [`super::use_overrides`].
-pub fn table_ui(
+pub fn bindings_table(
     ui: &mut Ui,
     groups: &[Group],
     words: Words,
@@ -106,7 +106,8 @@ pub fn table_ui(
         ui.label(RichText::new(trellis.text("trellis-shortcuts-hint")).small().color(Palette::of(ui).text_muted));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let reset = trellis.text("trellis-shortcuts-reset-all");
-            if enabled_button(ui, !overrides.is_empty(), reset, ButtonVariant::Secondary).clicked() {
+            let any = !overrides.is_empty();
+            if ui.add_enabled_ui(any, |ui| Button::new(reset).show(ui)).inner.clicked() {
                 overrides.clear();
                 rebinding.refused = None;
                 changed = true;
@@ -205,7 +206,7 @@ fn row_ui(
             } else {
                 (keys_text(shortcut, words), ButtonVariant::Secondary)
             };
-            let key = button(ui, shown, variant);
+            let key = Button::new(shown).variant(variant).show(ui);
             if key.on_hover_text(trellis.text("trellis-shortcut-change")).clicked() {
                 rebinding.recording = if recording { None } else { Some(shortcut.action) };
                 rebinding.refused = None;
@@ -217,9 +218,7 @@ fn row_ui(
             ui.add(egui::Label::new(words(shortcut.action)).wrap());
         });
         let reset = trellis.text("trellis-shortcut-reset");
-        if overrides.contains_key(shortcut.action)
-            && compact_button(ui, true, reset, ButtonVariant::Secondary).clicked()
-        {
+        if overrides.contains_key(shortcut.action) && Button::new(reset).compact().show(ui).clicked() {
             overrides.remove(shortcut.action);
             changed = true;
         }

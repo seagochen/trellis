@@ -11,9 +11,9 @@
 //!    painter shows it over the content's rect.
 
 use egui::{PointerButton, Pos2, Response, StrokeKind, TextureOptions, Ui, Vec2, pos2};
-use trellis::egui::canvas::{Canvas, View};
-use trellis::egui::controls::{self, ButtonVariant};
-use trellis::egui::look::chart::data_colour;
+use trellis::egui::canvas::{Canvas, CanvasResponse, Pan, View};
+use trellis::egui::controls;
+use trellis::egui::look::data_colour;
 use trellis::egui::look::{NO_TINT, Palette};
 use trellis::egui::texture::{PixelError, Texture, WHOLE, rgba_image};
 
@@ -206,7 +206,7 @@ impl Brush {
     /// Upload what changed: every pixel the first time, the region changed after.
     fn upload(&mut self, ui: &Ui) -> Result<(), PixelError> {
         if self.texture.id().is_none() {
-            self.texture.set(ui.ctx(), rgba_image([WIDTH, HEIGHT], &self.pixels)?);
+            self.texture.set(ui.ctx(), rgba_image([WIDTH, HEIGHT], &self.pixels)?)?;
         } else if let Some(region) = self.dirty {
             self.texture
                 .set_region([region.left, region.top], rgba_image(region.size(), &region.bytes(&self.pixels))?)?;
@@ -238,7 +238,8 @@ pub fn show(ui: &mut Ui, brush: &mut Brush) {
              to paint, Space or the right button to pan, scroll to zoom; only the region a stroke changed is uploaded.",
         );
         let label = format!("Undo ({})", brush.undo.len());
-        if controls::enabled_button(ui, !brush.undo.is_empty(), label, ButtonVariant::Secondary).clicked() {
+        let undoable = !brush.undo.is_empty();
+        if ui.add_enabled_ui(undoable, |ui| controls::Button::new(label).show(ui)).inner.clicked() {
             brush.undo();
         }
         boxed(ui, 260.0, |ui| canvas(ui, brush));
@@ -250,7 +251,8 @@ fn canvas(ui: &mut Ui, brush: &mut Brush) {
     let palette = Palette::of(ui);
     let colour = palette.chart().categorical[4].to_srgba_unmultiplied();
     brush.seed(colour);
-    let (response, view) = brush.canvas.show(ui, Vec2::new(WIDTH as f32, HEIGHT as f32), false);
+    let CanvasResponse { response, view } =
+        brush.canvas.show(ui, Vec2::new(WIDTH as f32, HEIGHT as f32), Pan::Secondary);
     brush.read(ui, &response, &view, colour);
     let painter = ui.painter_at(view.rect);
     painter.rect_filled(view.content_rect(), 0.0, data_colour(PAPER));

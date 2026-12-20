@@ -304,36 +304,36 @@ impl Frame {
     pub fn from_columns<N: Into<String>>(columns: impl IntoIterator<Item = (N, Column)>) -> Result<Frame, FrameError> {
         let mut frame = Self::default();
         for (name, column) in columns {
-            frame.push(name, column)?;
+            frame.push_column(name, column)?;
         }
         Ok(frame)
     }
 
     /// The frame with a column added; an error when the name is taken or the length differs
     /// from the columns already there.
-    pub fn with(mut self, name: impl Into<String>, column: Column) -> Result<Frame, FrameError> {
-        self.push(name, column)?;
+    pub fn with_column(mut self, name: impl Into<String>, column: Column) -> Result<Frame, FrameError> {
+        self.push_column(name, column)?;
         Ok(self)
     }
 
-    /// The frame with a numeric column added (see [`Frame::with`]).
+    /// The frame with a numeric column added (see [`Frame::with_column`]).
     pub fn with_numeric(self, name: impl Into<String>, values: impl Into<Vec<f64>>) -> Result<Frame, FrameError> {
-        self.with(name, Column::Numeric(values.into()))
+        self.with_column(name, Column::Numeric(values.into()))
     }
 
     /// The frame with a categorical column added, levels in first-seen order (see
-    /// [`Frame::with`]).
+    /// [`Frame::with_column`]).
     pub fn with_categorical<S: AsRef<str>>(
         self,
         name: impl Into<String>,
         values: impl IntoIterator<Item = S>,
     ) -> Result<Frame, FrameError> {
-        self.with(name, Column::Categorical(Categorical::new(values)))
+        self.with_column(name, Column::Categorical(Categorical::new(values)))
     }
 
     /// Add a column; an error, leaving the frame as it was, when the name is taken or the
     /// length differs from the columns already there.
-    pub fn push(&mut self, name: impl Into<String>, column: Column) -> Result<(), FrameError> {
+    pub fn push_column(&mut self, name: impl Into<String>, column: Column) -> Result<(), FrameError> {
         let name = name.into();
         if self.columns.iter().any(|(known, _)| *known == name) {
             return Err(FrameError::DuplicateColumn(name));
@@ -520,10 +520,13 @@ mod tests {
     fn bad_columns_are_errors_not_panics() {
         let mut frame = Frame::default().with_numeric("x", [1.0, 2.0]).expect("one numeric column");
         assert_eq!(
-            frame.push("y", Column::Numeric(vec![1.0])),
+            frame.push_column("y", Column::Numeric(vec![1.0])),
             Err(FrameError::LengthMismatch { column: "y".into(), expected: 2, found: 1 })
         );
-        assert_eq!(frame.push("x", Column::Numeric(vec![1.0, 2.0])), Err(FrameError::DuplicateColumn("x".into())));
+        assert_eq!(
+            frame.push_column("x", Column::Numeric(vec![1.0, 2.0])),
+            Err(FrameError::DuplicateColumn("x".into()))
+        );
         assert_eq!(frame.names().count(), 1, "a failed push leaves the frame as it was");
         assert!(Frame::default().is_empty());
         let clash = Frame::from_columns([("x", Column::numeric([1.0])), ("y", Column::categorical(["a", "b"]))]);

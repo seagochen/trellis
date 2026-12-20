@@ -32,7 +32,7 @@ fn colour_scheme(ui: &mut Ui) {
     );
     let ctx = ui.ctx().clone();
     let mut brand = crate::scheme::is_brand(&ctx);
-    if controls::toggle(ui, &mut brand, "Brand palette: the accent made violet, the page warm (brand.toml)") {
+    if controls::toggle(ui, &mut brand, "Brand palette: the accent made violet, the page warm (brand.toml)").changed() {
         crate::scheme::install(&ctx, brand);
     }
     ui.add_space(tokens::SPACE_S);
@@ -66,7 +66,7 @@ fn colour_scheme(ui: &mut Ui) {
         ui.label(
             RichText::new("Trellis").size(tokens::HEADLINE_SIZE).strong().color(Ink::Custom(BRAND_INK).resolve(ui)),
         );
-        controls::chip(ui, "GPU", Ink::Data(LANE_GPU.colour(ui)), None);
+        controls::Chip::new("GPU", Ink::Data(LANE_GPU.colour(ui))).show(ui);
     });
     outlined_frame(ui, Fill::Custom(BRAND_FILL), Edge::Custom(BRAND_EDGE)).show(ui, |ui| {
         ui.label(RichText::new("A note on the brand's fill, inside the brand's edge.").color(palette.text));
@@ -204,7 +204,7 @@ fn lines(ui: &mut Ui, palette: &Palette) {
                     ui.allocate_exact_size(Vec2::new(tokens::SPACE_XXL * 3.0, tokens::CONTROL_HEIGHT), Sense::hover());
                 ui.painter().rect_filled(rect, tokens::RADIUS, palette.surface);
                 if name == "focus_width" {
-                    tokens::paint_focus_ring(ui.painter(), rect, palette);
+                    tokens::paint_focus_ring(ui.painter(), rect);
                 } else {
                     ui.painter().rect_stroke(
                         rect,
@@ -301,11 +301,11 @@ const SPACES: [(&str, f32); 7] = [
 
 /// The heights every bar and control has, with their names.
 const HEIGHTS: [(&str, f32); 6] = [
-    ("TITLE_BAR_HEIGHT", tokens::TITLE_BAR_HEIGHT),
+    ("TITLE_BAR_HEIGHT", tokens::shell::TITLE_BAR_HEIGHT),
     ("NAV_ROW_HEIGHT", tokens::NAV_ROW_HEIGHT),
     ("CONTROL_HEIGHT", tokens::CONTROL_HEIGHT),
     ("ROW_HEIGHT", tokens::ROW_HEIGHT),
-    ("STATUS_BAR_HEIGHT", tokens::STATUS_BAR_HEIGHT),
+    ("STATUS_BAR_HEIGHT", tokens::shell::STATUS_BAR_HEIGHT),
     ("DISMISS_SIZE", tokens::DISMISS_SIZE),
 ];
 

@@ -47,6 +47,35 @@ fn area_bounds_and_turning_follow_the_screen() {
 }
 
 #[test]
+fn a_box_area_is_finite_and_never_negative() {
+    let inverted = Rect { min: pos2(10.0, 0.0), max: pos2(0.0, 10.0) };
+    assert_eq!(Geometry::Rect(inverted).area(), 100.0);
+    assert_eq!(Geometry::Rotated { rect: inverted, angle: 30.0 }.area(), 100.0);
+    let huge = Geometry::Rect(Rect::from_min_max(Pos2::ZERO, pos2(1e20, 1e20)));
+    assert!(huge.area().is_finite() && huge.area() > 0.0, "{}", huge.area());
+    let widest = Geometry::Rect(Rect::from_min_max(pos2(-f32::MAX, -f32::MAX), pos2(f32::MAX, f32::MAX)));
+    assert!(widest.area().is_finite() && widest.area() > 0.0, "{}", widest.area());
+}
+
+#[test]
+fn an_angle_that_is_no_number_is_upright() {
+    for degrees in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+        assert_eq!(normal_degrees(degrees), 0.0, "{degrees}");
+    }
+    let rect = Rect::from_min_size(Pos2::ZERO, vec2(4.0, 5.0));
+    assert_eq!(box_at_angle(rect, f32::NAN), Geometry::Rect(rect));
+}
+
+#[test]
+fn a_dragged_edge_stops_at_the_opposite_one() {
+    let rect = Rect::from_min_max(pos2(40.0, 40.0), pos2(60.0, 50.0));
+    let past = resized_edges(rect, 0.0, Edges::from([true, false, false, false]), pos2(90.0, 45.0));
+    assert_eq!((past.min.x, past.max.x, past.width()), (60.0, 60.0, 0.0), "no size floor of its own");
+    let corner = resized_from_corner(rect, 30.0, 2, rotated_corners(rect, 30.0)[0]);
+    assert!(corner.width().abs() < 1e-3 && corner.height().abs() < 1e-3, "{corner:?}");
+}
+
+#[test]
 fn a_bow_tie_is_not_simple() {
     assert!(is_simple(&square()));
     assert!(!is_simple(&[pos2(0.0, 0.0), pos2(10.0, 10.0), pos2(10.0, 0.0), pos2(0.0, 10.0)]));
@@ -82,10 +111,10 @@ fn shapes_move_and_boxes_resize_without_leaving_the_content() {
     let size = vec2(100.0, 50.0);
     let rect = Rect::from_min_max(pos2(80.0, 10.0), pos2(95.0, 20.0));
     assert_eq!(move_within(rect, vec2(30.0, -40.0), size), Rect::from_min_max(pos2(85.0, 0.0), pos2(100.0, 10.0)));
-    let grown = resize(rect, Edges::of([false, false, true, true]), vec2(30.0, 5.0), size);
+    let grown = resize(rect, Edges::from([false, false, true, true]), vec2(30.0, 5.0), size);
     assert_eq!(grown, Rect::from_min_max(pos2(80.0, 10.0), pos2(100.0, 25.0)));
     // Dragging the left edge past the right one flips the box, never inverts it.
-    let flipped = resize(rect, Edges::of([true, false, false, false]), vec2(20.0, 0.0), size);
+    let flipped = resize(rect, Edges::from([true, false, false, false]), vec2(20.0, 0.0), size);
     assert!(flipped.min.x <= flipped.max.x);
     let too_big = Rect::from_min_max(pos2(-5.0, 0.0), pos2(120.0, 10.0));
     assert!(move_within(too_big, vec2(3.0, 0.0), size).min.x.is_finite());
@@ -106,7 +135,7 @@ fn a_turned_box_resizes_along_its_own_axes() {
     let handles = box_handles(rect, degrees);
     assert_eq!(handles.len(), 8);
     assert!(handles[0].at.distance(rotated_corners(rect, degrees)[0]) < 1e-4, "the first handle is the top left");
-    assert_eq!(handles[3].edges, Edges::of([false, false, true, false]));
+    assert_eq!(handles[3].edges, Edges::from([false, false, true, false]));
     assert_eq!(handles.iter().filter(|handle| handle.edges.left).count(), 3);
     let right = handles[3].at;
     let out = right + vec2(degrees.to_radians().cos(), degrees.to_radians().sin()) * 10.0;
@@ -158,17 +187,6 @@ fn edges_snap_to_the_nearest_eighth_of_a_turn() {
     assert_eq!(snap_45(from, pos2(-10.0, 7.0)), pos2(-10.0, 10.0), "left");
     assert_eq!(snap_45(from, pos2(-5.0, -3.0)), pos2(-4.0, -4.0), "up-left");
     assert_eq!(snap_45(from, from), from);
-}
-
-#[test]
-fn a_polygon_fills_the_pixels_whose_centres_it_covers() {
-    let mut raster = vec![0u8; 12];
-    fill_polygon(&mut raster, 4, 3, &[pos2(1.0, 0.0), pos2(3.0, 0.0), pos2(3.0, 2.0), pos2(1.0, 2.0)], 7);
-    assert_eq!(raster, [0, 7, 7, 0, 0, 7, 7, 0, 0, 0, 0, 0]);
-    // Past the edges: clipped, never out of bounds.
-    let mut raster = vec![0u8; 12];
-    fill_polygon(&mut raster, 4, 3, &[pos2(-5.0, -5.0), pos2(9.0, -5.0), pos2(9.0, 9.0), pos2(-5.0, 9.0)], 1);
-    assert_eq!(raster, [1; 12]);
 }
 
 #[test]

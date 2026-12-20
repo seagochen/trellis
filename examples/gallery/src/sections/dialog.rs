@@ -3,7 +3,7 @@
 
 use egui::{Id, Ui};
 use trellis::egui::controls;
-use trellis::egui::dialog::{self, ConfirmSpec, Dialog, DialogKind, DialogWidth};
+use trellis::egui::dialog::{self, ConfirmSpec, Decision, Dialog, DialogKind, DialogWidth};
 use trellis::egui::look as tokens;
 use trellis::egui::{nav, words};
 
@@ -45,15 +45,11 @@ pub fn show(ui: &mut Ui, state: &mut State) {
         ui.horizontal(|ui| {
             let widths =
                 [(DialogWidth::Narrow, "Narrow"), (DialogWidth::Medium, "Medium"), (DialogWidth::Wide, "Wide")];
-            if let Some(width) = nav::segmented(ui, state.width, &widths) {
-                state.width = width;
-            }
+            nav::segmented(ui, &mut state.width, widths);
             ui.add_space(tokens::SPACE_L);
             let kinds =
                 [(DialogKind::Form, "Form"), (DialogKind::Explanation, "Explanation"), (DialogKind::Media, "Media")];
-            if let Some(kind) = nav::segmented(ui, state.kind, &kinds) {
-                state.kind = kind;
-            }
+            nav::segmented(ui, &mut state.kind, kinds);
         });
         caption(ui, "A form keeps what was typed when the backdrop is clicked; an explanation or a picture closes.");
         ui.horizontal(|ui| {
@@ -78,9 +74,9 @@ pub fn show(ui: &mut Ui, state: &mut State) {
             ui.label("They go to the trash, with their labels.");
             true
         });
-        if let Some(confirmed) = answer {
+        if answer != Decision::Open {
             state.confirm = false;
-            state.answer = if confirmed { "Deleted." } else { "Kept." }.to_string();
+            state.answer = if answer == Decision::Confirmed { "Deleted." } else { "Kept." }.to_string();
         }
     }
 }
@@ -103,23 +99,20 @@ fn builder(ctx: &egui::Context, state: &mut State) {
                     ready,
                     enter,
                     |ui| {
-                        controls::enabled_button(
-                            ui,
-                            ready,
-                            trellis.text("trellis-save"),
-                            controls::ButtonVariant::Primary,
-                        )
+                        controls::Button::new(trellis.text("trellis-save"))
+                            .variant(controls::ButtonVariant::Primary)
+                            .show(ui)
                     },
                     |ui| controls::secondary_button(ui, trellis.text("trellis-cancel")),
                 )
             })
         },
     );
-    if shown.cancelled || shown.inner.is_some() {
+    if shown.cancelled || shown.inner != Decision::Open {
         state.open = false;
         state.answer = match shown.inner {
-            Some(true) => format!("Renamed to {}.", state.name),
-            _ => "Not renamed.".to_string(),
+            Decision::Confirmed => format!("Renamed to {}.", state.name),
+            Decision::Open | Decision::Cancelled => "Not renamed.".to_string(),
         };
     }
 }

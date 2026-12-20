@@ -7,6 +7,7 @@ use trellis_egui::random::SplitMix64;
 use trellis_egui::testing::unit;
 
 use super::*;
+use crate::tools::gesture::big_enough;
 
 /// The seed the sequences are drawn from.
 const SEED: u64 = 0xa770_0002;
@@ -103,6 +104,9 @@ impl Program {
         };
         if let Some(geometry) = made {
             whole(&geometry)?;
+            if !big_enough(&view(), &geometry) {
+                return Err(format!("{geometry:?} drawn under the least size"));
+            }
             self.history.record(self.shapes.clone());
             self.shapes.push(geometry);
         }

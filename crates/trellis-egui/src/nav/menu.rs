@@ -9,7 +9,7 @@
 use egui::containers::menu::{MenuState, SubMenu};
 use egui::{Color32, FocusDirection, Id, Key, Modifiers, PopupCloseBehavior, Rect, Response, Sense, Ui, Vec2};
 
-use super::{faint, line, paint_line};
+use super::{line, paint_line};
 use crate::icons::Icon;
 use crate::look::{
     BODY_SIZE, ICON_SIZE, ICON_SMALL, LABEL_SIZE, MENU_TEXT_INSET, Palette, RADIUS, ROW_HEIGHT, SEPARATOR_ROOM,
@@ -39,14 +39,13 @@ pub struct MenuItem<'a> {
     text: &'a str,
     keys: &'a str,
     checked: Option<bool>,
-    enabled: bool,
     danger: bool,
 }
 
 impl<'a> MenuItem<'a> {
-    /// An enabled entry saying `text`, with no shortcut and no tick.
+    /// An entry saying `text`, with no shortcut and no tick.
     pub fn new(text: &'a str) -> Self {
-        Self { text, keys: "", checked: None, enabled: true, danger: false }
+        Self { text, keys: "", checked: None, danger: false }
     }
 
     /// Its shortcut, faint at the right end (empty for none).
@@ -61,34 +60,29 @@ impl<'a> MenuItem<'a> {
         self
     }
 
-    /// Dimmed and inert unless `enabled`.
-    pub fn enabled(mut self, enabled: bool) -> Self {
-        self.enabled = enabled;
-        self
-    }
-
     /// In the danger colour: it removes or deletes.
     pub fn danger(mut self) -> Self {
         self.danger = true;
         self
     }
 
-    /// Add it to `ui` (a menu). Its response: clicked when chosen, which closes the menu; a
-    /// disabled entry senses only hovering.
+    /// Add it to `ui` (a menu). Its response: clicked when chosen, which closes the menu.
+    /// Disabled with the `Ui` (`ui.add_enabled_ui`), it is dimmed and senses only hovering.
     pub fn show(self, ui: &mut Ui) -> Response {
         let palette = Palette::of(ui);
-        let ink = menu_ink(&palette, self.enabled, self.danger);
-        let keys = (!self.keys.is_empty()).then(|| line(ui, self.keys, BODY_SIZE, palette.text_muted));
+        let enabled = ui.is_enabled();
+        let ink = menu_ink(&palette, self.danger);
+        let keys = (!self.keys.is_empty()).then(|| line(ui, self.keys, BODY_SIZE));
         let keys_width = keys.as_ref().map_or(0.0, |galley| galley.size().x + SPACE_XL);
-        let (rect, response) = menu_row(ui, self.text, keys_width, ink, self.enabled, false);
+        let (rect, response) = menu_row(ui, self.text, keys_width, ink, enabled, false);
         match self.checked {
             Some(checked) => {
                 response.widget_info(|| {
-                    egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, self.enabled, checked, self.text)
+                    egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, enabled, checked, self.text)
                 });
             }
             None => {
-                response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, self.enabled, self.text));
+                response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, self.text));
             }
         }
         if self.checked == Some(true) {
@@ -102,7 +96,7 @@ impl<'a> MenuItem<'a> {
             let x = rect.right() - MENU_TRAILING_INSET - galley.size().x;
             paint_line(ui, galley, x, rect, palette.text_muted);
         }
-        if self.enabled && response.clicked() {
+        if enabled && response.clicked() {
             ui.close();
         }
         response
@@ -119,15 +113,11 @@ pub fn danger_menu_item(ui: &mut Ui, text: &str) -> Response {
     MenuItem::new(text).danger().show(ui)
 }
 
-/// The ink of a menu entry: faint unless `enabled`, the danger colour for a `danger` one.
-fn menu_ink(palette: &Palette, enabled: bool, danger: bool) -> Color32 {
-    if !enabled {
-        faint(palette, palette.surface)
-    } else if danger {
-        palette.danger
-    } else {
-        palette.text
-    }
+/// The ink of a menu entry: the danger colour for a `danger` one. A disabled entry keeps it:
+/// egui's fade of the disabled `Ui` is its only one ([`Palette::disabled_alpha`]), as a
+/// button's.
+fn menu_ink(palette: &Palette, danger: bool) -> Color32 {
+    if danger { palette.danger } else { palette.text }
 }
 
 /// Lay out a menu entry's row, `text` with `trailing` points kept free at its right, filled
@@ -135,7 +125,7 @@ fn menu_ink(palette: &Palette, enabled: bool, danger: bool) -> Color32 {
 /// the caller paints the rest and names it.
 fn menu_row(ui: &mut Ui, text: &str, trailing: f32, ink: Color32, enabled: bool, open: bool) -> (Rect, Response) {
     let palette = Palette::of(ui);
-    let galley = line(ui, text, BODY_SIZE, ink);
+    let galley = line(ui, text, BODY_SIZE);
     // While egui sizes the menu up the row asks only for what it needs: filling the room
     // then would make every menu as wide as egui's default area.
     let room = if ui.is_sizing_pass() { 0.0 } else { ui.available_width() };
@@ -155,12 +145,14 @@ fn menu_row(ui: &mut Ui, text: &str, trailing: f32, ink: Color32, enabled: bool,
 
 /// An entry that opens a submenu: laid out as a [`MenuItem`], with an arrow at the right.
 /// Hovering or clicking it opens `content` beside it through egui's submenus, so a choice there
-/// closes the whole menu; dimmed and inert unless `enabled`. From the keyboard, Enter or → on
-/// it opens it (→ also moves into it), and ← inside it or Esc closes it and gives the entry
-/// back its focus, the menu staying open. What `content` gave while shown.
-pub fn submenu_item<R>(ui: &mut Ui, text: &str, enabled: bool, content: impl FnOnce(&mut Ui) -> R) -> Option<R> {
+/// closes the whole menu; disabled with the `Ui` (`ui.add_enabled_ui`), dimmed and inert.
+/// From the keyboard, Enter or → on it opens it (→ also moves into it), and ← inside it or
+/// Esc closes it and gives the entry back its focus, the menu staying open. What `content`
+/// gave while shown.
+pub fn submenu_item<R>(ui: &mut Ui, text: &str, content: impl FnOnce(&mut Ui) -> R) -> Option<R> {
     let palette = Palette::of(ui);
-    let ink = menu_ink(&palette, enabled, false);
+    let enabled = ui.is_enabled();
+    let ink = menu_ink(&palette, false);
     let submenu = SubMenu::id_from_widget_id(ui.next_auto_id());
     let open = enabled && MenuState::from_ui(ui, |state, _| state.open_item == Some(submenu));
     let (rect, response) = menu_row(ui, text, ICON_SIZE + SPACE_XL, ink, enabled, open);
@@ -230,19 +222,21 @@ fn leaves_by_key(ui: &mut Ui) -> bool {
 }
 
 /// `text` in a menu's faint small capitals: a group's name.
-pub fn menu_heading(ui: &mut Ui, text: &str) {
+pub fn menu_heading(ui: &mut Ui, text: &str) -> Response {
     let palette = Palette::of(ui);
-    let galley = line(ui, &text.to_uppercase(), LABEL_SIZE, palette.text_muted);
+    let galley = line(ui, &text.to_uppercase(), LABEL_SIZE);
     let size = egui::vec2(galley.size().x + MENU_TEXT_INSET, ROW_HEIGHT - SPACE_XS / 2.0);
-    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+    let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
     paint_line(ui, galley, rect.left() + MENU_TEXT_INSET, rect, palette.text_muted);
+    response
 }
 
 /// A line across a menu between its groups.
-pub fn menu_separator(ui: &mut Ui) {
+pub fn menu_separator(ui: &mut Ui) -> Response {
     let palette = Palette::of(ui);
     // As wide as the menu, but no wider while egui sizes it up.
     let width = if ui.is_sizing_pass() { 0.0 } else { ui.available_width() };
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(width, SEPARATOR_ROOM), Sense::hover());
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(width, SEPARATOR_ROOM), Sense::hover());
     ui.painter().hline(rect.x_range().shrink(SPACE_XS), rect.center().y, palette.line(palette.border));
+    response
 }

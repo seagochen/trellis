@@ -1,16 +1,13 @@
 //! Plane geometry of the shapes drawn over a canvas, in content units (an image's pixels)
 //! unless a name says screen: the shapes ([`Geometry`]), boxes upright and turned with their
 //! eight handles, keeping shapes inside the content, point in polygon, the nearest point on
-//! an edge, area, simplicity, and a polygon filled into pixels.
+//! an edge, area and simplicity.
 //!
 //! Only egui's value types (`Pos2`, `Rect`, `Vec2`) and the canvas's rule of keeping a
 //! point on the content ([`point_within`]) are used here: nothing draws or reads input, so
 //! every rule can be tested on its own. A size or rect given by the program is taken as it
 //! comes (a negative or NaN size holds nothing, a rect out of order touches nothing): no
 //! number makes these panic.
-//!
-//! Pixels are row-major, one byte each; a pixel `(column, row)` covers
-//! `[column, column + 1) × [row, row + 1)` and its centre is at `+ 0.5`.
 
 use egui::{Pos2, Rect, Vec2};
 use trellis_egui::canvas::{content_size, point_within};
@@ -75,10 +72,14 @@ impl Geometry {
         }
     }
 
-    /// The area it encloses (a point's is 0).
+    /// The area it encloses (a point's is 0), never negative: a box's corners out of order
+    /// span as much, and it is worked in f64 so a box past f32's range is not infinite.
     pub fn area(&self) -> f64 {
         match self {
-            Geometry::Rect(rect) | Geometry::Rotated { rect, .. } => f64::from(rect.width() * rect.height()),
+            Geometry::Rect(rect) | Geometry::Rotated { rect, .. } => {
+                let span = |low: f32, high: f32| (f64::from(high) - f64::from(low)).abs();
+                span(rect.min.x, rect.max.x) * span(rect.min.y, rect.max.y)
+            }
             Geometry::Point(_) => 0.0,
             _ => area(&self.points()),
         }
@@ -224,17 +225,21 @@ pub fn rotated_corners(rect: Rect, degrees: f32) -> [Pos2; 4] {
 }
 
 /// A turned box with corner `index` dragged to `to`: the opposite corner stays where it is,
-/// the box keeps its angle, and its size is what the two corners span along its own axes (at
-/// least a unit each way).
+/// the box keeps its angle, and its size is what the two corners span along its own axes
+/// (none when they meet: whether a box is big enough is the tools' rule).
 pub fn resized_from_corner(rect: Rect, degrees: f32, index: usize, to: Pos2) -> Rect {
     let fixed = rotated_corners(rect, degrees)[(index + 2) % 4];
     let span = turned(to, fixed, -degrees) - fixed;
-    let size = Vec2::new(span.x.abs().max(1.0), span.y.abs().max(1.0));
+    let size = Vec2::new(span.x.abs(), span.y.abs());
     Rect::from_center_size(fixed + (to - fixed) / 2.0, size)
 }
 
-/// `degrees` in (-180, 180], and 0 for what is upright within rounding.
+/// `degrees` in (-180, 180], and 0 for what is upright within rounding or not a number of
+/// degrees at all (NaN, infinite).
 pub fn normal_degrees(degrees: f32) -> f32 {
+    if !degrees.is_finite() {
+        return 0.0;
+    }
     let turned = (degrees + 180.0).rem_euclid(360.0) - 180.0;
     let angle = if turned <= -180.0 { turned + 360.0 } else { turned };
     if angle.abs() < 1e-4 { 0.0 } else { angle }
@@ -271,9 +276,9 @@ pub struct Edges {
     pub bottom: bool,
 }
 
-impl Edges {
+impl From<[bool; 4]> for Edges {
     /// The edges `[left, top, right, bottom]` marked.
-    pub const fn of([left, top, right, bottom]: [bool; 4]) -> Self {
+    fn from([left, top, right, bottom]: [bool; 4]) -> Self {
         Edges { left, top, right, bottom }
     }
 }
@@ -292,7 +297,7 @@ pub struct Handle {
 pub fn handles(rect: Rect) -> [Handle; 8] {
     let (l, t, r, b) = (rect.left(), rect.top(), rect.right(), rect.bottom());
     let (cx, cy) = (rect.center().x, rect.center().y);
-    let handle = |x: f32, y: f32, edges: [bool; 4]| Handle { at: Pos2::new(x, y), edges: Edges::of(edges) };
+    let handle = |x: f32, y: f32, edges: [bool; 4]| Handle { at: Pos2::new(x, y), edges: Edges::from(edges) };
     [
         handle(l, t, [true, true, false, false]),
         handle(cx, t, [false, true, false, false]),
@@ -312,22 +317,23 @@ pub fn box_handles(rect: Rect, degrees: f32) -> [Handle; 8] {
 }
 
 /// `rect` turned `degrees` with the `edges` a handle moves brought to `to` along the box's
-/// own axes; the other edges stay where they are. At least a unit each way.
+/// own axes; the other edges stay where they are. An edge stops at the opposite one (whether
+/// the box is big enough is the tools' rule).
 pub fn resized_edges(rect: Rect, degrees: f32, edges: Edges, to: Pos2) -> Rect {
     let centre = rect.center();
     let local = turned(to, centre, -degrees);
     let mut box_rect = rect;
     if edges.left {
-        box_rect.min.x = local.x.min(box_rect.max.x - 1.0);
+        box_rect.min.x = local.x.min(box_rect.max.x);
     }
     if edges.right {
-        box_rect.max.x = local.x.max(box_rect.min.x + 1.0);
+        box_rect.max.x = local.x.max(box_rect.min.x);
     }
     if edges.top {
-        box_rect.min.y = local.y.min(box_rect.max.y - 1.0);
+        box_rect.min.y = local.y.min(box_rect.max.y);
     }
     if edges.bottom {
-        box_rect.max.y = local.y.max(box_rect.min.y + 1.0);
+        box_rect.max.y = local.y.max(box_rect.min.y);
     }
     Rect::from_center_size(turned(box_rect.center(), centre, degrees), box_rect.size())
 }
@@ -509,34 +515,6 @@ fn find_ear(points: &[Pos2], left: &[usize]) -> Option<usize> {
                 p != a && p != b && p != c && cross(a, b, p) >= 0.0 && cross(b, c, p) >= 0.0 && cross(c, a, p) >= 0.0
             })
     })
-}
-
-/// Paint the closed outline `points` into `data` (`width` × `height`, row-major): every
-/// pixel whose centre lies inside it (even-odd) gets `value`.
-pub fn fill_polygon(data: &mut [u8], width: usize, height: usize, points: &[Pos2], value: u8) {
-    let mut crossings: Vec<f32> = Vec::new();
-    for row in 0..height {
-        let y = row as f32 + 0.5;
-        crossings.clear();
-        for (index, a) in points.iter().enumerate() {
-            let b = points[(index + 1) % points.len()];
-            // Half-open in y, so a vertex on the row counts once.
-            if (a.y <= y) != (b.y <= y) {
-                // From the upper end whichever way the edge runs.
-                let (top, bottom) = if a.y <= b.y { (*a, b) } else { (b, *a) };
-                crossings.push(top.x + (y - top.y) / (bottom.y - top.y) * (bottom.x - top.x));
-            }
-        }
-        crossings.sort_by(f32::total_cmp);
-        for pair in crossings.as_chunks::<2>().0 {
-            // Pixels whose centre x + 0.5 lies in [left, right).
-            let first = ((pair[0] - 0.5).ceil().max(0.0) as usize).min(width);
-            let last = ((pair[1] - 0.5).ceil().max(0.0) as usize).min(width);
-            if let Some(line) = data.get_mut(row * width + first..row * width + last.max(first)) {
-                line.fill(value);
-            }
-        }
-    }
 }
 
 #[cfg(test)]

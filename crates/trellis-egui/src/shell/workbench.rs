@@ -8,10 +8,11 @@
 use egui::{Frame, Id, Ui};
 
 use crate::layout::{Side, Splitter};
-use crate::look::{
-    ACTIVITY_SIZE, AUXILIARY_MIN_WIDTH, AUXILIARY_WIDTH, EDITOR_MIN_WIDTH, PANEL_HEIGHT, PANEL_MARGIN,
-    PANEL_MIN_HEIGHT, Palette, SIDE_BAR_MIN_WIDTH, SIDE_BAR_WIDTH, SPACE_XXS, STATUS_BAR_HEIGHT, TAB_HEIGHT,
+use crate::look::shell::{
+    AUXILIARY_MIN_WIDTH, AUXILIARY_WIDTH, EDITOR_MIN_WIDTH, PANEL_HEIGHT, PANEL_MARGIN, PANEL_MIN_HEIGHT,
+    SIDE_BAR_MIN_WIDTH, SIDE_BAR_WIDTH, STATUS_BAR_HEIGHT,
 };
+use crate::look::{ACTIVITY_SIZE, Palette, SPACE_XXS, TAB_HEIGHT};
 
 /// A part of the workbench the program fills.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -68,7 +69,7 @@ pub enum PanelShape {
 /// The workbench's parts shown this frame and how; built each frame and [`Workbench::show`]n.
 #[derive(Clone, Debug)]
 pub struct Workbench {
-    id: String,
+    id: Id,
     status: Option<StatusTone>,
     activity: bool,
     side: Option<SideWidth>,
@@ -79,7 +80,7 @@ pub struct Workbench {
 impl Workbench {
     /// A workbench of the editing area alone; each part's panel is kept under an id made from
     /// `id` ([`Self::id`]).
-    pub fn new(id: impl Into<String>) -> Self {
+    pub fn new(id: impl Into<Id>) -> Self {
         Self { id: id.into(), status: None, activity: false, side: None, auxiliary: false, panel: None }
     }
 
@@ -102,7 +103,8 @@ impl Workbench {
     }
 
     /// Show the auxiliary bar at the right, its edge dragged ([`AUXILIARY_WIDTH`] at first,
-    /// never under [`AUXILIARY_MIN_WIDTH`]).
+    /// never under [`AUXILIARY_MIN_WIDTH`]), always leaving the editing area
+    /// [`EDITOR_MIN_WIDTH`].
     pub fn auxiliary_bar(mut self) -> Self {
         self.auxiliary = true;
         self
@@ -114,24 +116,10 @@ impl Workbench {
         self
     }
 
-    /// The id `part`'s egui panel is kept under (the open panel's; the folded one adds
-    /// `-folded`, the maximized one `-maximized`): `{id}-status`, `{id}-activity`, `{id}-side`,
-    /// `{id}-auxiliary`, `{id}-panel`, `{id}-editor`.
+    /// The id `part`'s egui panel is kept under: the workbench's id `.with(part)` (the open
+    /// panel's; the folded one adds `.with("folded")`, the maximized one `.with("maximized")`).
     pub fn id(&self, part: Part) -> Id {
-        Id::new(self.name(part))
-    }
-
-    /// See [`Self::id`].
-    fn name(&self, part: Part) -> String {
-        let suffix = match part {
-            Part::Status => "status",
-            Part::Activity => "activity",
-            Part::Side => "side",
-            Part::Auxiliary => "auxiliary",
-            Part::Panel => "panel",
-            Part::Editor => "editor",
-        };
-        format!("{}-{suffix}", self.id)
+        self.id.with(part)
     }
 
     /// Draw the parts shown in what `ui` has left, in this order: the status bar, the activity
@@ -161,12 +149,11 @@ impl Workbench {
         if self.auxiliary {
             // On the surface with the panel's margin, as the panel: not egui's own side panel frame.
             let frame = Frame::new().fill(palette.surface).inner_margin(PANEL_MARGIN);
-            Splitter::new(self.id(Part::Auxiliary), Side::Right, AUXILIARY_WIDTH, AUXILIARY_MIN_WIDTH..=f32::INFINITY)
-                .frame(frame)
-                .show(ui, |ui| {
-                    ui.set_min_width(ui.available_width());
-                    part(ui, Part::Auxiliary);
-                });
+            let widths = dragged_widths(ui, AUXILIARY_MIN_WIDTH);
+            Splitter::new(self.id(Part::Auxiliary), Side::Right, AUXILIARY_WIDTH, widths).frame(frame).show(ui, |ui| {
+                ui.set_min_width(ui.available_width());
+                part(ui, Part::Auxiliary);
+            });
         }
         if let Some(shape) = self.panel {
             self.panel_ui(ui, shape, &palette, &mut part);
@@ -223,9 +210,7 @@ impl Workbench {
         };
         match width {
             SideWidth::Dragged => {
-                let most = (ui.available_width() - EDITOR_MIN_WIDTH).max(0.0);
-                let least = SIDE_BAR_MIN_WIDTH.min(most);
-                Splitter::new(self.id(Part::Side), Side::Left, SIDE_BAR_WIDTH, least..=most)
+                Splitter::new(self.id(Part::Side), Side::Left, SIDE_BAR_WIDTH, dragged_widths(ui, SIDE_BAR_MIN_WIDTH))
                     .frame(frame)
                     .show(ui, contents);
             }
@@ -246,18 +231,18 @@ impl Workbench {
     )]
     fn panel_ui(&self, ui: &mut Ui, shape: PanelShape, palette: &Palette, part: &mut impl FnMut(&mut Ui, Part)) {
         let frame = Frame::new().fill(palette.surface).inner_margin(PANEL_MARGIN);
-        let name = self.name(Part::Panel);
+        let id = self.id(Part::Panel);
         let tallest = ui.available_height() - TAB_HEIGHT;
         match shape {
             PanelShape::Folded => {
-                egui::Panel::bottom(Id::new(format!("{name}-folded")))
+                egui::Panel::bottom(id.with("folded"))
                     .resizable(false)
                     .exact_size(TAB_HEIGHT)
                     .frame(frame)
                     .show(ui, |ui| part(ui, Part::Panel));
             }
             PanelShape::Maximized => {
-                egui::Panel::bottom(Id::new(format!("{name}-maximized")))
+                egui::Panel::bottom(id.with("maximized"))
                     .resizable(false)
                     .exact_size(tallest.max(TAB_HEIGHT))
                     .frame(frame)
@@ -266,15 +251,19 @@ impl Workbench {
             PanelShape::Open => {
                 // Never below the default: a size clamped in a window's first frames would be kept.
                 let most = tallest.max(PANEL_HEIGHT);
-                Splitter::new(Id::new(name), Side::Bottom, PANEL_HEIGHT, PANEL_MIN_HEIGHT..=most).frame(frame).show(
-                    ui,
-                    |ui| {
-                        // Filled, it keeps the height it was dragged to.
-                        ui.set_min_height(ui.available_height());
-                        part(ui, Part::Panel);
-                    },
-                );
+                Splitter::new(id, Side::Bottom, PANEL_HEIGHT, PANEL_MIN_HEIGHT..=most).frame(frame).show(ui, |ui| {
+                    // Filled, it keeps the height it was dragged to.
+                    ui.set_min_height(ui.available_height());
+                    part(ui, Part::Panel);
+                });
             }
         }
     }
+}
+
+/// The widths a bar dragged in `ui` may take: from `least` up to what leaves the editing area
+/// [`EDITOR_MIN_WIDTH`] of the room left, `least` giving way in a window too narrow for both.
+fn dragged_widths(ui: &Ui, least: f32) -> std::ops::RangeInclusive<f32> {
+    let most = (ui.available_width() - EDITOR_MIN_WIDTH).max(0.0);
+    least.min(most)..=most
 }

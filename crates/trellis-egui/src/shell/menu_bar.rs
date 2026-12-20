@@ -2,11 +2,10 @@
 //! program's, drawn with [`crate::nav::MenuItem`] and its kin; once one menu is open, moving
 //! the pointer onto another name opens that one instead, as a desktop menu bar does.
 
-use egui::{Id, Popup, Response, Sense, Ui};
+use egui::{Id, InnerResponse, Popup, Response, Sense, Ui};
 
-use crate::look::{
-    BODY_SIZE, CONTROL_HEIGHT, MENU_BAR_MENU_WIDTH, Palette, RADIUS_SMALL, ROW_HEIGHT, SPACE_S, VEIL_BAR,
-};
+use crate::look::shell::MENU_BAR_MENU_WIDTH;
+use crate::look::{BODY_SIZE, CONTROL_HEIGHT, Palette, RADIUS_SMALL, ROW_HEIGHT, SPACE_S, VEIL_BAR};
 use crate::nav::{line, paint_line};
 
 /// Where the menu bar's open menu is kept between frames, for moving to another name.
@@ -18,7 +17,7 @@ fn open_key() -> Id {
 /// while its menu is open. [`menu`] opens its entries; this is the name alone.
 pub fn menu_bar_item(ui: &mut Ui, text: &str) -> Response {
     let palette = Palette::of(ui);
-    let galley = line(ui, text, BODY_SIZE, palette.text);
+    let galley = line(ui, text, BODY_SIZE);
     let height = ui.available_height().clamp(ROW_HEIGHT, CONTROL_HEIGHT);
     let (rect, response) = ui.allocate_exact_size(egui::vec2(galley.size().x + 2.0 * SPACE_S, height), Sense::click());
     let lit = Popup::is_id_open(ui.ctx(), Popup::default_response_id(&response)) || response.hovered();
@@ -33,10 +32,10 @@ pub fn menu_bar_item(ui: &mut Ui, text: &str) -> Response {
 
 /// A menu of the menu bar: its name, and while open its entries drawn by `items` in a menu at
 /// least [`MENU_BAR_MENU_WIDTH`] wide, closed by a choice or a click outside it
-/// ([`crate::nav::MENU_CLOSE`]). The name's response (its menu's popup id is
-/// `egui::Popup::default_response_id` of it, for opening it from elsewhere) and what `items`
-/// gave while open.
-pub fn menu<R>(ui: &mut Ui, name: &str, items: impl FnOnce(&mut Ui) -> R) -> (Response, Option<R>) {
+/// ([`crate::nav::MENU_CLOSE`]). What `items` gave while open, with the name's response (its
+/// menu's popup id is `egui::Popup::default_response_id` of it, for opening it from
+/// elsewhere).
+pub fn menu<R>(ui: &mut Ui, name: &str, items: impl FnOnce(&mut Ui) -> R) -> InnerResponse<Option<R>> {
     let response = menu_bar_item(ui, name);
     let ctx = ui.ctx().clone();
     let popup = Popup::default_response_id(&response);
@@ -53,5 +52,5 @@ pub fn menu<R>(ui: &mut Ui, name: &str, items: impl FnOnce(&mut Ui) -> R) -> (Re
     if Popup::is_id_open(&ctx, popup) {
         ctx.data_mut(|data| data.insert_temp(open_key(), popup));
     }
-    (response, inner)
+    InnerResponse::new(inner, response)
 }

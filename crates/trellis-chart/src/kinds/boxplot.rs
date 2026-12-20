@@ -54,7 +54,9 @@ pub(crate) fn build(frame: &Frame, spec: &Spec, stats: Stats<'_>) -> Result<Scen
     let series = hues.entries.len();
     // Every violin is scaled against the densest of all of them, so equal areas look equal.
     let shapes = match (spec.kind, stats) {
-        (Kind::Violin, Stats::Compute) => violin_shapes(&groups.iter().flatten().cloned().collect::<Vec<_>>()),
+        (Kind::Violin, Stats::Compute) => {
+            violin_shapes(&groups.iter().flatten().cloned().collect::<Vec<_>>(), spec.options.bw_adjust)
+        }
         (Kind::Violin, Stats::Recall(recall)) => (0..levels.len() * series)
             .map(|index| recall.violin(slot(index / series, index % series, series).0))
             .collect(),
@@ -121,9 +123,11 @@ fn reach(stats: &BoxStats, support: Option<&[f64]>) -> (f64, f64) {
 /// values, no spread), which draws its box instead.
 type Shape = Option<(Vec<f64>, Vec<f64>)>;
 
-/// The violins of `groups`, in order, scaled by area over all of them.
-fn violin_shapes(by_hue: &[Vec<f64>]) -> Vec<Shape> {
-    let found: Vec<Result<crate::stats::violin::Violin, StatError>> = violins(by_hue, KdeOptions::VIOLIN);
+/// The violins of `groups`, in order, their bandwidth `bw_adjust` times seaborn's, scaled by
+/// area over all of them.
+fn violin_shapes(by_hue: &[Vec<f64>], bw_adjust: f64) -> Vec<Shape> {
+    let options = KdeOptions { bw_adjust, ..KdeOptions::VIOLIN };
+    let found: Vec<Result<crate::stats::violin::Violin, StatError>> = violins(by_hue, options);
     let halves = area_scaled(&found);
     found
         .iter()

@@ -6,12 +6,12 @@
 use std::fmt;
 use std::hash::{Hash, Hasher};
 
-use crate::colormap::{Colormap, Shading};
 use crate::frame::{ColumnKind, Frame, FrameError};
 use crate::stats::StatError;
 use crate::stats::ecdf::EcdfStat;
 use crate::stats::estimate::ErrorBar;
 use crate::stats::hist::{Bins, HistStat};
+use trellis_colormap::Shading;
 
 /// The kinds of chart.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -205,19 +205,17 @@ pub struct Options {
     pub complementary: bool,
     /// The error bar of a line's band and a bar's estimate.
     pub errorbar: ErrorBar,
-    /// A density's bandwidth as a multiple of Scott's.
+    /// A density curve's or a violin's bandwidth as a multiple of Scott's (positive).
     pub bw_adjust: f64,
     /// Whether a heatmap writes each cell's value in it (where it fits).
     pub annotate: bool,
     /// A heatmap's midpoint: its colours diverge from it, instead of running low to high.
     pub centre: Option<f64>,
-    /// A regression band's coverage, in percent.
+    /// A regression band's coverage, in percent (strictly between 0 and 100).
     pub level: f64,
-    /// The colour map a heatmap takes instead of the look's ramps; `None`: the look's.
-    pub colormap: Option<Colormap>,
-    /// Whether a heatmap's colour map runs from its high end to its low end (grayscale when no
-    /// map is chosen).
-    pub reverse_colormap: bool,
+    /// How a heatmap shades its cells instead of the look's ramps (a map, forwards or
+    /// reversed); `None`: the look's.
+    pub colormap: Option<Shading>,
     /// The span of x a following chart shows, the newest data's; `None`: not following (nor
     /// when the span is not finite and positive).
     pub follow_x: Option<f64>,
@@ -236,7 +234,6 @@ impl Default for Options {
             centre: None,
             level: 95.0,
             colormap: None,
-            reverse_colormap: false,
             follow_x: None,
         }
     }
@@ -256,24 +253,27 @@ impl Hash for Options {
             ErrorBar::Sd { scale } => (2u8, scale.to_bits()).hash(state),
         }
         (self.bw_adjust.to_bits(), self.centre.map(f64::to_bits), self.level.to_bits()).hash(state);
-        (self.colormap, self.reverse_colormap, self.follow_x.map(f64::to_bits)).hash(state);
+        (self.colormap, self.follow_x.map(f64::to_bits)).hash(state);
     }
 }
 
 impl Options {
-    /// How a heatmap shades its cells: the chosen map, reversed or not (grayscale reversed when
-    /// only reversed); `None`: the look's ramps.
-    pub(crate) fn shading(&self) -> Option<Shading> {
-        match (self.colormap, self.reverse_colormap) {
-            (Some(colormap), reverse) => Some(Shading::new(colormap).reversed(reverse)),
-            (None, true) => Some(Shading::default().reversed(true)),
-            (None, false) => None,
-        }
-    }
-
     /// The span of x a following chart shows, when it follows.
     pub(crate) fn follow_span(&self) -> Option<f64> {
         self.follow_x.filter(|span| span.is_finite() && *span > 0.0)
+    }
+
+    /// The options a chart of `kind` reads checked against their ranges: a fit's band coverage
+    /// strictly between 0 and 100, a density's or a violin's bandwidth adjustment finite and
+    /// positive. The one table of which kind reads which checked option.
+    pub(crate) fn check(&self, kind: Kind) -> Result<(), StatError> {
+        let level = self.level > 0.0 && self.level < 100.0;
+        let bw_adjust = self.bw_adjust.is_finite() && self.bw_adjust > 0.0;
+        match kind {
+            Kind::Reg if !level => Err(StatError::InvalidParameter("level")),
+            Kind::Kde | Kind::Violin if !bw_adjust => Err(StatError::InvalidParameter("bw_adjust")),
+            _ => Ok(()),
+        }
     }
 }
 
@@ -304,7 +304,8 @@ impl Spec {
     }
 
     /// Every mapping checked against the kind and the frame: required ones given, refused ones
-    /// not, each column there and of the kind needed.
+    /// not, each column there and of the kind needed; then the options the kind reads
+    /// ([`Options::check`]).
     pub fn check(&self, frame: &Frame) -> Result<(), ChartError> {
         for mapping in Mapping::ALL {
             let column = self.column(mapping);
@@ -321,7 +322,7 @@ impl Spec {
                 }
             }
         }
-        Ok(())
+        Ok(self.options.check(self.kind)?)
     }
 }
 
@@ -465,7 +466,8 @@ impl<'a> Chart<'a> {
         self
     }
 
-    /// A density's bandwidth as a multiple of Scott's.
+    /// A density curve's or a violin's bandwidth as a multiple of Scott's (1 unless set;
+    /// positive, else the chart says why it is not drawn).
     pub fn bw_adjust(mut self, bw_adjust: f64) -> Chart<'a> {
         self.spec.options.bw_adjust = bw_adjust;
         self
@@ -484,27 +486,22 @@ impl<'a> Chart<'a> {
         self
     }
 
-    /// A regression band's coverage, in percent (95 unless set).
+    /// A regression band's coverage, in percent (95 unless set; strictly between 0 and 100,
+    /// else the chart says why it is not drawn).
     pub fn level(mut self, level: f64) -> Chart<'a> {
         self.spec.options.level = level;
         self
     }
 
     /// Colour a heatmap's cells and colour bar with `colormap` instead of the look's sequential
-    /// (or, with [`centre`](Chart::centre), diverging) ramp. The look's ramps follow the theme
-    /// and suit ordered data; take a map for numeric images or to match another view of the
-    /// same values (see [`crate::colormap`] on which map suits what: rainbows such as turbo
-    /// and jet are not for ordinary charts). Other kinds ignore it.
-    pub fn colormap(mut self, colormap: Colormap) -> Chart<'a> {
-        self.spec.options.colormap = Some(colormap);
-        self
-    }
-
-    /// Run the heatmap's colour map ([`colormap`](Chart::colormap), grayscale when none was
-    /// chosen) from its high end to its low end; `false` leaves the look's ramp when no map
-    /// was chosen.
-    pub fn reverse_colormap(mut self, reverse_colormap: bool) -> Chart<'a> {
-        self.spec.options.reverse_colormap = reverse_colormap;
+    /// (or, with [`centre`](Chart::centre), diverging) ramp: a
+    /// [`Colormap`](trellis_colormap::Colormap) forwards, or a [`Shading`] such as
+    /// `Shading::new(map).reversed(true)` to run it from its high end to its low end. The look's ramps follow the theme and suit ordered data; take a map for
+    /// numeric images or to match another view of the same values (see [`trellis_colormap`]
+    /// on which map suits what: rainbows such as turbo and jet are not for ordinary charts).
+    /// Other kinds ignore it.
+    pub fn colormap(mut self, colormap: impl Into<Shading>) -> Chart<'a> {
+        self.spec.options.colormap = Some(colormap.into());
         self
     }
 
@@ -525,7 +522,8 @@ impl<'a> Chart<'a> {
         self
     }
 
-    /// Whether the chart can be drawn: its mappings checked against its kind and the frame.
+    /// Whether the chart can be drawn: its mappings checked against its kind and the frame,
+    /// and the options its kind reads against their ranges.
     pub fn check(&self) -> Result<(), ChartError> {
         self.spec.check(self.frame)
     }

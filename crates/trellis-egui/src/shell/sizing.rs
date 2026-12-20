@@ -39,7 +39,7 @@ pub struct Seen {
 
 impl Seen {
     /// The window as egui saw it this frame.
-    pub fn of(ctx: &egui::Context) -> Self {
+    pub fn of_ctx(ctx: &egui::Context) -> Self {
         ctx.input(|input| {
             let viewport = input.viewport();
             Self {
@@ -128,28 +128,38 @@ pub struct Sizing {
     /// The smallest content height sent, in points, at the points per
     /// pixel it was sent at (winit keeps it in pixels).
     min_sent: Option<(f32, f32)>,
+    /// The size the window opened at, in points of the screen's scale
+    /// ([`Self::starting`]).
+    opened: Option<Vec2>,
 }
 
 impl Sizing {
     /// Nothing to check yet; the program's smallest content is `min` points.
     pub fn new(min: Vec2) -> Self {
-        Self { min, caption: None, pending: None, min_sent: None }
+        Self { min, caption: None, pending: None, min_sent: None, opened: None }
     }
 
     /// At start: the window's first size is checked against `initial`, the
     /// size it was opened at; the smallest content is `min`.
     pub fn starting(initial: Vec2, min: Vec2) -> Self {
-        Self { pending: Some(Pending::new(initial, initial, None)), ..Self::new(min) }
+        Self { pending: Some(Pending::new(initial, initial, None)), opened: Some(initial), ..Self::new(min) }
     }
 
-    /// [`Self::starting`] with egui's zoom `zoom` (a saved one other than
-    /// 1.0) in effect from the first frame: the window opened at `initial`
-    /// points of the screen's scale, `initial / zoom` of egui's. Checked
-    /// against `initial` itself, its width never matched what the first
-    /// frame saw, and the caption was never learnt.
-    pub fn starting_at_zoom(initial: Vec2, zoom: f32, min: Vec2) -> Self {
+    /// At start ([`Self::starting`]), egui's zoom `zoom` (a saved one other
+    /// than 1.0) in effect from the first frame: the window opened at
+    /// `initial` points of the screen's scale, `initial / zoom` of egui's.
+    /// Checked against `initial` itself, its width never matched what the
+    /// first frame saw, and the caption was never learnt. A zoom not finite
+    /// and positive is 1.0; set again, the last one counts. Once the first
+    /// size is checked, or without [`Self::starting`], it changes nothing.
+    pub fn zoom(mut self, zoom: f32) -> Self {
         let zoom = if zoom.is_finite() && zoom > 0.0 { zoom } else { 1.0 };
-        Self::starting(initial / zoom, min)
+        if let Some(initial) = self.opened
+            && self.pending.as_ref().is_some_and(|pending| pending.before.is_none())
+        {
+            self.pending = Some(Pending::new(initial / zoom, initial / zoom, None));
+        }
+        self
     }
 
     /// Whether a size sent is still to be checked: the window draws again
@@ -507,7 +517,7 @@ mod tests {
             };
             let at_zoom = Vec2::from(INITIAL_WINDOW) / 1.25;
             let mut window = opened();
-            let mut sizing = Sizing::starting_at_zoom(Vec2::from(INITIAL_WINDOW), 1.25, least());
+            let mut sizing = Sizing::starting(Vec2::from(INITIAL_WINDOW), least()).zoom(1.25);
             settle(&mut sizing, &mut window);
             assert_size(&window, at_zoom.into());
             assert!(near(window.client, (Vec2::from(INITIAL_WINDOW) * native).round(), 1.0), "{native}: as opened");
@@ -529,9 +539,12 @@ mod tests {
                 "{native}: the caption's height more"
             );
         }
+        let twice = Sizing::starting(Vec2::from(INITIAL_WINDOW), least()).zoom(2.0).zoom(1.25);
+        assert_eq!(twice.pending.map(|p| p.target), Some(Vec2::from(INITIAL_WINDOW) / 1.25), "the last zoom counts");
+        assert!(Sizing::new(least()).zoom(1.25).pending.is_none(), "nothing to check, nothing zoomed");
         for zoom in [1.0, 0.0, -1.0, f32::NAN, f32::INFINITY] {
             assert_eq!(
-                Sizing::starting_at_zoom(Vec2::from(INITIAL_WINDOW), zoom, least()).pending.map(|p| p.target),
+                Sizing::starting(Vec2::from(INITIAL_WINDOW), least()).zoom(zoom).pending.map(|p| p.target),
                 Some(Vec2::from(INITIAL_WINDOW)),
                 "{zoom}"
             );

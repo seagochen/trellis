@@ -174,19 +174,20 @@ mod tests {
         ("primary_button", |ui| controls::primary_button(ui, "Save")),
         ("secondary_button", |ui| controls::secondary_button(ui, "Cancel")),
         ("danger_button", |ui| controls::danger_button(ui, "Delete")),
-        ("compact_button", |ui| controls::compact_button(ui, true, "Apply", ButtonVariant::Secondary)),
-        ("compact_icon_text_button", |ui| {
-            controls::compact_icon_text_button(ui, true, icon(), "Add row", ButtonVariant::Secondary)
-        }),
-        ("icon_text_button", |ui| controls::icon_text_button(ui, icon(), "Run", ButtonVariant::Primary)),
-        ("icon_button", |ui| {
-            controls::icon_button(ui, icon(), "Play", ButtonVariant::Secondary, egui::vec2(28.0, 28.0))
-        }),
+        ("compact_button", |ui| controls::Button::new("Apply").compact().show(ui)),
+        ("compact_icon_text_button", |ui| controls::Button::new("Add row").icon(icon()).compact().show(ui)),
+        ("icon_text_button", |ui| controls::Button::new("Run").icon(icon()).variant(ButtonVariant::Primary).show(ui)),
+        ("icon_button", |ui| controls::Button::icon_only(icon(), "Play").min_size(egui::vec2(28.0, 28.0)).show(ui)),
         ("icon_action", |ui| controls::icon_action(ui, icon(), "Copy")),
-        ("counted_action", |ui| controls::counted_action(ui, icon(), "Sync", "1")),
+        ("counted_action", |ui| controls::IconAction::new(icon(), "Sync").counts("1").show(ui)),
         ("close_action", |ui| controls::close_action(ui, "Close")),
         ("more_action", |ui| controls::more_action(ui, "More")),
-        ("refresh", |ui| controls::refresh(ui, icon(), "Refresh", 28.0)),
+        ("refresh", |ui| {
+            controls::Button::icon_only(icon(), "Refresh")
+                .min_size(egui::Vec2::splat(28.0))
+                .show(ui)
+                .on_hover_text("Refresh")
+        }),
         ("text_link", |ui| controls::text_link(ui, "A link")),
         ("icon_link", |ui| controls::icon_link(ui, icon(), "New file")),
         ("slider", |ui| {
@@ -203,41 +204,27 @@ mod tests {
         }),
         ("combo_box", |ui| {
             let mut chosen = 0;
-            controls::combo_box(ui, "c", "One").choose(ui, &mut chosen, [(0, "One"), (1, "Two")])
+            controls::combo_box("c").choose(ui, &mut chosen, [(0, "One"), (1, "Two")])
         }),
         ("choice_card", |ui| {
-            layout::choice_card(ui, true, false, |ui| {
+            layout::choice_card(ui, false, |ui| {
                 ui.label("card");
             })
         }),
-        ("option_card", |ui| layout::option_card(ui, icon(), "Export", "about", true)),
+        ("option_card", |ui| layout::option_card(ui, icon(), "Export", "about")),
         ("collapsing", |ui| layout::collapsing("Log").show(ui, |ui| ui.label("inside")).header_response),
         ("nav_item", |ui| nav::nav_item(ui, icon(), "Images", false)),
         ("nav_group", |ui| nav::nav_group(ui, "Project", 3, true)),
-        ("tab", |ui| nav::tab(ui, "Problems", false, None)),
-        ("chosen tab", |ui| nav::tab(ui, "Problems", true, Some(2))),
-        ("activity_item", |ui| nav::activity_item(ui, icon(), "Explorer", false, None)),
+        ("tab", |ui| nav::tab(ui, "Problems", None, false)),
+        ("chosen tab", |ui| nav::tab(ui, "Problems", Some(2), true)),
+        ("activity_item", |ui| nav::activity_item(ui, icon(), "Explorer", None, false)),
         ("status_item", |ui| nav::status_item(ui, None, "main", nav::StatusEmphasis::Plain)),
         ("menu_item", |ui| nav::menu_item(ui, "Open")),
-        ("welcome::link", |ui| welcome::link(ui, icon(), "New file", "", true)),
+        ("welcome::link", |ui| welcome::link(ui, icon(), "New file", None)),
         ("welcome::recent", |ui| welcome::recent(ui, "trellis", "~/p")),
-        ("icon_action_lit", |ui| controls::icon_action_lit(ui, icon(), "Wrap", true)),
-        ("tool_button", |ui| controls::tool_button(ui, true, icon(), "Cut")),
-        ("tree_row", |ui| {
-            let row = nav::TreeRow {
-                depth: 0,
-                twistie: Some(false),
-                icon: icon(),
-                tint: crate::look::Ink::Text,
-                text: "src",
-                tone: None,
-                detail: None,
-                hint: None,
-                selected: false,
-                focused: false,
-            };
-            nav::tree_row(ui, &row)
-        }),
+        ("icon_action_lit", |ui| controls::IconAction::new(icon(), "Wrap").selected(true).show(ui)),
+        ("tool_button", |ui| controls::IconAction::new(icon(), "Cut").tooltip().show(ui)),
+        ("tree_row", |ui| nav::TreeRow::new(icon(), crate::look::Ink::Text, "src").twistie(false).show(ui, |_, _| {})),
         ("activity_text_item", |ui| nav::activity_text_item(ui, "Ab", "Words", false)),
         ("menu_bar_item", |ui| shell::menu_bar_item(ui, "File")),
         ("command_centre", |ui| shell::command_centre(ui, icon(), "project", 300.0)),
@@ -352,5 +339,67 @@ mod tests {
             }
         }
         assert!(wrong.is_empty(), "the look moved the keyboard: {wrong:#?}");
+    }
+
+    /// A part drawn for the fade test, whose words are what it says.
+    type Faded = fn(&mut egui::Ui);
+
+    /// The parts that once took a faint ink of their own while disabled, by name, with the
+    /// words each paints.
+    const FADED: &[(&str, &str, Faded)] = &[
+        ("MenuItem", "Open", |ui| {
+            nav::MenuItem::new("Open").show(ui);
+        }),
+        ("danger MenuItem", "Remove", |ui| {
+            nav::MenuItem::new("Remove").danger().show(ui);
+        }),
+        ("submenu_item", "Open recent", |ui| {
+            nav::submenu_item(ui, "Open recent", |_| ());
+        }),
+        ("option_card", "Export", |ui| {
+            layout::option_card(ui, icon(), "Export", "about");
+        }),
+        ("text_menu_button", "Level 3", |ui| {
+            controls::text_menu_button(ui, "Level 3", "Detail");
+        }),
+    ];
+
+    /// The colour the text saying `words` that `part` paints in `ctx` is drawn in, enabled or
+    /// not: its glyphs' own, or the shape's colour for glyphs coloured by it.
+    fn text_ink(ctx: &egui::Context, words: &str, enabled: bool, part: Faded) -> egui::Color32 {
+        let output = frame_ctx(ctx, Vec::new(), |ui| {
+            ui.add_enabled_ui(enabled, part);
+        });
+        shapes(&output.shapes)
+            .into_iter()
+            .find_map(|shape| match shape {
+                egui::Shape::Text(text) if text.galley.text() == words => {
+                    let glyph = text.galley.rows.iter().flat_map(|row| &row.visuals.mesh.vertices).next()?.color;
+                    let shape = text.override_text_color.unwrap_or(text.fallback_color);
+                    Some(if glyph == egui::Color32::PLACEHOLDER { shape } else { glyph })
+                }
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("{words} is painted"))
+    }
+
+    /// Disabled with the `Ui`, a menu entry, a submenu entry, an option card and a text menu
+    /// button keep their ink and are faded by egui's opacity of the disabled `Ui` alone, as a
+    /// button is, in every theme (high contrast included): never twice.
+    #[test]
+    fn a_disabled_part_is_faded_once() {
+        let mut wrong = Vec::new();
+        for theme in Theme::ALL {
+            let ctx = in_theme(theme);
+            let alpha = theme.palette().disabled_alpha();
+            for (name, words, part) in FADED {
+                let ink = text_ink(&ctx, words, true, *part);
+                let faded = text_ink(&ctx, words, false, *part);
+                if faded != ink.gamma_multiply(alpha) {
+                    wrong.push(format!("{name} in {}: {faded:?}, enabled {ink:?}", theme.name()));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "faded twice: {wrong:#?}");
     }
 }

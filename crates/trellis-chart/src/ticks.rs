@@ -148,10 +148,27 @@ impl Candidate {
     }
 }
 
-/// `value` × 10^`exponent`, dividing for a negative power (`i32::MIN` taken as one more).
+/// `value` × 10^`exponent`, dividing for a negative power. A power past [`POWER_STEP`] is
+/// applied in steps, as `10^exponent` itself would overflow where the product does not (a
+/// subnormal scaled to its own power); past [`POWER_REACH`] every finite value is already 0
+/// or infinite, so the power is held there.
 fn scale(value: f64, exponent: i32) -> f64 {
-    if exponent >= 0 { value * 10f64.powi(exponent) } else { value / 10f64.powi(exponent.saturating_neg()) }
+    let mut left = exponent.clamp(-POWER_REACH, POWER_REACH);
+    let mut value = value;
+    while left != 0 {
+        let step = left.clamp(-POWER_STEP, POWER_STEP);
+        value = if step >= 0 { value * 10f64.powi(step) } else { value / 10f64.powi(-step) };
+        left -= step;
+    }
+    value
 }
+
+/// The largest power of ten [`scale`] applies in one step: `10^300` and its inverse are
+/// normal `f64`s.
+const POWER_STEP: i32 = 300;
+/// The largest power of ten [`scale`] applies at all: from the least subnormal (about
+/// 5e-324) to the largest `f64` (about 1.8e308) is less.
+const POWER_REACH: i32 = 700;
 
 /// The ticks of `low` to `high` that lie inside it, for a window or a colour bar whose ends are
 /// not ticks: [`nice_ticks`] kept to the range (allowing for rounding), and where fewer than
@@ -217,7 +234,12 @@ impl TickFormat {
             return plain;
         }
         // The magnitude once rounded to its digits: 9.9996 is written 10.
-        let rounded: f64 = format!("{:.*e}", (VALUE_DIGITS - 1) as usize, value).parse().unwrap_or(value);
+        // Not past the largest `f64`, which rounds up beyond it.
+        let rounded = format!("{:.*e}", (VALUE_DIGITS - 1) as usize, value)
+            .parse::<f64>()
+            .ok()
+            .filter(|rounded| rounded.is_finite())
+            .unwrap_or(value);
         let power = rounded.abs().log10().floor() as i32;
         let last = power - (VALUE_DIGITS - 1);
         let scientific = (rounded.abs() >= SCIENTIFIC_FROM || power < SCIENTIFIC_BELOW).then_some(power);

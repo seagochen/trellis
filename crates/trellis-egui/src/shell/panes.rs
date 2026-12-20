@@ -33,7 +33,7 @@ impl Split {
     }
 
     /// The split with `panes` panes (1, 2 or 4), as a program keeps it.
-    pub fn of(panes: u64) -> Option<Self> {
+    pub fn from_panes(panes: u64) -> Option<Self> {
         match panes {
             1 => Some(Split::One),
             2 => Some(Split::Two),
@@ -78,7 +78,8 @@ pub struct Panes {
 
 impl Panes {
     /// Lay out what `ui` has left as `split` says, with the lines between the panes drawn
-    /// (none for one pane), and read which pane a press this frame landed in.
+    /// (none for one pane), and read which pane a press this frame landed in (one that lands
+    /// on a dialog or menu over them is not theirs).
     pub fn new(ui: &Ui, split: Split) -> Self {
         let area = ui.available_rect_before_wrap();
         if split == Split::One {
@@ -92,7 +93,8 @@ impl Panes {
         if split == Split::Four {
             ui.painter().hline(area.x_range(), area.center().y, line);
         }
-        let at = ui.input(|input| input.pointer.any_pressed().then(|| input.pointer.interact_pos()).flatten());
+        // Only a press that lands on the panes' layer: not one on a dialog or menu over them.
+        let at = crate::input::pressed_in(ui, area);
         let pressed = at.and_then(|at| rects.iter().position(|rect| rect.contains(at)));
         Self { split, rects, pressed }
     }

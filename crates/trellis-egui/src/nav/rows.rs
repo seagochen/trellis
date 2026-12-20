@@ -7,11 +7,12 @@ use egui::{Color32, FontId, ImageSource, Rect, Response, Sense, Ui, UiBuilder, V
 
 use super::{hover_fill, line, paint_line};
 use crate::icons;
+use crate::look::shell::TITLE_BAR_HEIGHT;
 use crate::look::{
     BODY_SIZE, FOLD_LEAD, ICON_SIZE, Ink, LABEL_SIZE, NAV_ROW_HEIGHT, Palette, RADIUS, ROW_HEIGHT, SEPARATOR_ROOM,
-    SMALL_SIZE, SPACE_M, SPACE_S, SPACE_XS, SPACE_XXS, TAG_MARGIN, TITLE_BAR_HEIGHT, TREE_INDENT, Tone, focus_ring_for,
+    SMALL_SIZE, SPACE_M, SPACE_S, SPACE_XS, SPACE_XXS, TAG_MARGIN, TREE_INDENT, Tone, focus_ring_for,
 };
-use crate::text::{elided_job, paint_elided, paint_name, paint_whole};
+use crate::text::{self, Shorten, elided_job};
 
 /// Where a tree row's arrow starts, past its level's indent.
 pub const TREE_TWISTIE_LEFT: f32 = SPACE_S;
@@ -60,7 +61,7 @@ pub fn nav_item<'a>(ui: &mut Ui, icon: impl Into<ImageSource<'a>>, label: &str, 
         if selected { (palette.accent_ink, palette.accent_ink) } else { (palette.text, palette.text_muted) };
     let centre = rect.left_center() + Vec2::new(SPACE_M + ICON_SIZE / 2.0, 0.0);
     icons::paint_raw(ui.painter(), Rect::from_center_size(centre, Vec2::splat(ICON_SIZE)), icon.into(), icon_ink);
-    let galley = line(ui, label, BODY_SIZE, ink);
+    let galley = line(ui, label, BODY_SIZE);
     paint_line(ui, galley, rect.left() + NAV_TEXT_LEFT, rect, ink);
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
@@ -76,31 +77,21 @@ pub fn nav_group(ui: &mut Ui, title: &str, rows: usize, folded: bool) -> Respons
     let left = rect.left() + NAV_TEXT_LEFT - FOLD_LEAD;
     let text_left = icons::paint_fold_before(ui.painter(), left, rect.center().y, folded, Ink::Muted);
     let text = if folded { format!("{title} ({rows})") } else { title.to_string() };
-    let galley = line(ui, &text, BODY_SIZE, palette.text_muted);
+    let galley = line(ui, &text, BODY_SIZE);
     paint_line(ui, galley, text_left, rect, palette.text_muted);
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
 /// A part's title row (a side bar's, as `EXPLORER`): `title` in small capitals at the left,
 /// shortened to its first letters when it does not fit, `actions` (tool buttons, right to
-/// left) at the right.
-pub fn part_title(ui: &mut Ui, title: &str, actions: impl FnOnce(&mut Ui)) {
-    title_row(ui, title, actions, paint_name);
-}
-
-/// [`part_title`] for a title people write (a session's name): as much of it as fits, ending
-/// in `…` when cut short.
-pub fn part_title_elided(ui: &mut Ui, title: &str, actions: impl FnOnce(&mut Ui)) {
-    title_row(ui, title, actions, paint_elided);
-}
-
-/// A part's title row, its text painted by `paint` in the room the actions leave.
-fn title_row(ui: &mut Ui, title: &str, actions: impl FnOnce(&mut Ui), paint: fn(&Ui, &str, Rect, f32, Ink) -> f32) {
+/// left) at the right. The response is the whole row's.
+pub fn part_title(ui: &mut Ui, title: &str, actions: impl FnOnce(&mut Ui)) -> Response {
     let (rect, response) = ui.allocate_exact_size(egui::vec2(ui.available_width(), TITLE_BAR_HEIGHT), Sense::hover());
-    response.on_hover_text(title);
+    let response = response.on_hover_text(title);
     let right = trailing_ui(ui, rect, SPACE_S, actions);
     let text = text_rect(rect, rect.left() + HEADER_TEXT_LEFT, right);
-    paint(ui, &title.to_uppercase(), text, LABEL_SIZE, Ink::Text);
+    text::paint(ui.painter(), text, &title.to_uppercase(), LABEL_SIZE, Ink::Text, Shorten::Abbreviate);
+    response
 }
 
 /// A nonnegative text region within a row, also when controls take all the room.
@@ -123,7 +114,13 @@ fn trailing_ui(ui: &mut Ui, rect: Rect, padding: f32, actions: impl FnOnce(&mut 
 /// A section's header in a side bar (a folder, an outline): an arrow and `title` in small
 /// capitals across the whole row, which fold or unfold it; `hint` on hover (else the title);
 /// `actions` at the right while the pointer is over it, their clicks not folding it.
-pub fn section_header(ui: &mut Ui, title: &str, hint: Option<&str>, folded: &mut bool, actions: impl FnOnce(&mut Ui)) {
+pub fn section_header(
+    ui: &mut Ui,
+    title: &str,
+    hint: Option<&str>,
+    folded: &mut bool,
+    actions: impl FnOnce(&mut Ui),
+) -> Response {
     let (rect, response) = ui.allocate_exact_size(egui::vec2(ui.available_width(), ROW_HEIGHT), Sense::click());
     response.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::CollapsingHeader, true, !*folded, title));
     focus_ring_for(ui, &response, rect.shrink(0.5));
@@ -132,48 +129,160 @@ pub fn section_header(ui: &mut Ui, title: &str, hint: Option<&str>, folded: &mut
     let over = ui.rect_contains_pointer(rect);
     let right = if over { trailing_ui(ui, rect, SPACE_S, actions) } else { rect.right() - SPACE_S };
     let text = text_rect(rect, text_left, right);
-    paint_name(ui, &title.to_uppercase(), text, LABEL_SIZE, Ink::Text);
-    let response = match hint {
-        Some(hint) if !hint.is_empty() => response.on_hover_text(hint),
-        _ => response.on_hover_text(title),
-    };
+    text::paint(ui.painter(), text, &title.to_uppercase(), LABEL_SIZE, Ink::Text, Shorten::Abbreviate);
+    let response = response.on_hover_text(hint.unwrap_or(title));
     // Actions own their portion of the row and must not fold the section.
     if response.clicked() && ui.input(|input| input.pointer.interact_pos().is_none_or(|at| at.x <= right)) {
         *folded = !*folded;
     }
-}
-
-/// What a tree's row shows.
-pub struct TreeRow<'a> {
-    /// Levels below the tree's top.
-    pub depth: usize,
-    /// A folder's arrow: `Some(open)`; a leaf has none.
-    pub twistie: Option<bool>,
-    /// The row's icon (the program's).
-    pub icon: ImageSource<'a>,
-    /// The icon's colour: a palette slot, a tone, a colour of the program's scheme (a file's
-    /// kind) or data.
-    pub tint: Ink,
-    /// The row's name.
-    pub text: &'a str,
-    /// What the name says beyond itself: `None` in the text colour, a tone's ink otherwise
-    /// (muted for what does not apply, danger for a conflict).
-    pub tone: Option<Tone>,
-    /// Faint text after the name: a file's folder.
-    pub detail: Option<&'a str>,
-    /// What hovering the row says when that is more than its name (a path, a kind). Without
-    /// it, the row says its full name when the name painted was shortened.
-    pub hint: Option<&'a str>,
-    /// The row chosen (the file shown).
-    pub selected: bool,
-    /// Whether its list has the keyboard.
-    pub focused: bool,
+    response
 }
 
 /// A row of a tree or list across its whole width, a row's height: the arrow, the icon and
-/// the name; filled under the pointer and when chosen. Its response is the whole row's.
-pub fn tree_row(ui: &mut Ui, row: &TreeRow<'_>) -> Response {
-    tree_row_with_trailing(ui, row, |_, _| {})
+/// the name; filled under the pointer and when chosen. Built with its icon, the icon's ink and
+/// its name, the rest set as needed, then drawn by [`TreeRow::show`].
+#[must_use = "draw it with `show`"]
+pub struct TreeRow<'a> {
+    /// Levels below the tree's top.
+    depth: usize,
+    /// A folder's arrow: `Some(open)`; a leaf has none.
+    twistie: Option<bool>,
+    /// The row's icon (the program's).
+    icon: ImageSource<'a>,
+    /// The icon's colour.
+    tint: Ink,
+    /// The row's name.
+    text: &'a str,
+    /// What the name says beyond itself.
+    tone: Option<Tone>,
+    /// Faint text after the name.
+    detail: Option<&'a str>,
+    /// What hovering the row says when that is more than its name.
+    hint: Option<&'a str>,
+    /// The row chosen.
+    selected: bool,
+    /// Whether its list has the keyboard.
+    focused: bool,
+    /// How the name and the detail are shortened when they do not fit.
+    shorten: Shorten,
+}
+
+impl<'a> TreeRow<'a> {
+    /// A leaf at the tree's top saying `text` after `icon` (the program's) in `ink`: a palette
+    /// slot, a tone, a colour of the program's scheme (a file's kind) or data. Not chosen, its
+    /// list without the keyboard, its name abbreviated when it does not fit.
+    pub fn new(icon: impl Into<ImageSource<'a>>, ink: Ink, text: &'a str) -> Self {
+        Self {
+            depth: 0,
+            twistie: None,
+            icon: icon.into(),
+            tint: ink,
+            text,
+            tone: None,
+            detail: None,
+            hint: None,
+            selected: false,
+            focused: false,
+            shorten: Shorten::Abbreviate,
+        }
+    }
+
+    /// Levels below the tree's top.
+    pub fn depth(mut self, depth: usize) -> Self {
+        self.depth = depth;
+        self
+    }
+
+    /// A folder's arrow, open or shut (`Some(open)`); a leaf (`None`, as at first) has none.
+    pub fn twistie(mut self, open: impl Into<Option<bool>>) -> Self {
+        self.twistie = open.into();
+        self
+    }
+
+    /// What the name says beyond itself: in the text colour without one (as at first), a
+    /// tone's ink otherwise (muted for what does not apply, danger for a conflict).
+    pub fn tone(mut self, tone: impl Into<Option<Tone>>) -> Self {
+        self.tone = tone.into();
+        self
+    }
+
+    /// Faint text after the name: a file's folder.
+    pub fn detail(mut self, detail: impl Into<Option<&'a str>>) -> Self {
+        self.detail = detail.into();
+        self
+    }
+
+    /// What hovering the row says when that is more than its name (a path, a kind). Without
+    /// it, the row says its full name when the name painted was shortened.
+    pub fn hint(mut self, hint: impl Into<Option<&'a str>>) -> Self {
+        self.hint = hint.into();
+        self
+    }
+
+    /// Whether the row is the one chosen (the file shown).
+    pub fn selected(mut self, selected: bool) -> Self {
+        self.selected = selected;
+        self
+    }
+
+    /// Whether the row's list has the keyboard.
+    pub fn focused(mut self, focused: bool) -> Self {
+        self.focused = focused;
+        self
+    }
+
+    /// How the name is shortened when it does not fit: abbreviated to its first letters (as at
+    /// first), its detail likewise; or [`Shorten::Elide`], keeping as much of the name as fits
+    /// and ending in `…`, its detail shown only whole (a branch's row, whose name matters more
+    /// than its upstream status).
+    pub fn shorten(mut self, shorten: Shorten) -> Self {
+        self.shorten = shorten;
+        self
+    }
+
+    /// Draw the row with a measured trailing area (`trailing` given whether the pointer is
+    /// over the row; `|_, _| {}` for none). Controls are laid out before the name, so they
+    /// never overlap it. The response is the whole row's.
+    pub fn show(self, ui: &mut Ui, trailing: impl FnOnce(&mut Ui, bool)) -> Response {
+        let (rect, response) = ui.allocate_exact_size(egui::vec2(ui.available_width(), ROW_HEIGHT), Sense::click());
+        row_fill(ui, rect, self.selected, self.focused, response.hovered());
+        focus_ring_for(ui, &response, rect.shrink(0.5));
+        let over = ui.rect_contains_pointer(rect);
+        let right = trailing_ui(ui, rect, SPACE_XS, |ui| trailing(ui, over));
+        let indent = rect.left() + TREE_INDENT * self.depth as f32;
+        paint_tree_lead(ui, rect, indent, &self);
+        let shortened = self.paint_name(ui, rect, indent, right);
+        response.widget_info(|| {
+            egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, self.selected, self.text)
+        });
+        match self.hint {
+            Some(hint) if shortened && !hint.contains(self.text) => {
+                response.on_hover_text(format!("{}\n{hint}", self.text))
+            }
+            Some(hint) => response.on_hover_text(hint),
+            None if shortened => response.on_hover_text(self.text),
+            None => response,
+        }
+    }
+
+    /// Paint the name and the detail of the row `rect` between `indent`'s lead and `right`:
+    /// whether the name was shortened.
+    fn paint_name(&self, ui: &Ui, rect: Rect, indent: f32, right: f32) -> bool {
+        // The row chosen in a list with the keyboard reads in the text colour, whatever its tone.
+        let toned = self.tone.filter(|_| !(self.selected && self.focused));
+        let ink = toned.map_or(Ink::Text, Ink::Tone);
+        let name_rect = text_rect(rect, indent + TREE_ROW_LEAD, right);
+        // As `text::paint` decides it.
+        let shortened = tree_name_width(ui, self.text) > name_rect.width();
+        let name = text::paint(ui.painter(), name_rect, self.text, BODY_SIZE, ink, self.shorten);
+        if let Some(detail) = self.detail {
+            let detail_rect = text_rect(rect, name_rect.left() + name.width() + SPACE_S, right);
+            // A detail is abbreviated as its name is; an elided name's detail shows only whole.
+            let detail_shorten = if self.shorten == Shorten::Elide { Shorten::WholeOrNothing } else { self.shorten };
+            text::paint(ui.painter(), detail_rect, detail, SMALL_SIZE, Ink::Muted, detail_shorten);
+        }
+        shortened
+    }
 }
 
 /// The width `text` takes as a tree row's name, unshortened.
@@ -190,35 +299,14 @@ pub fn tree_row_trailing_room(width: f32, depth: usize, name: f32) -> f32 {
     (width - SPACE_XS - SPACE_XS - lead - name).max(0.0)
 }
 
-/// How a tree row shortens a name that does not fit.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Shortening {
-    /// The first letters and `...` ([`crate::text::abbreviated`]); a detail the same way.
-    Abbreviate,
-    /// As much of the name as fits, then `…`; a detail that does not fit whole is left out.
-    Elide,
-}
-
 /// A tree row `depth` deep that holds only a spinner: what a folder shows under it while its
 /// listing is under way, where its first child's icon will be.
-pub fn tree_loading_row(ui: &mut Ui, depth: usize) {
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), ROW_HEIGHT), Sense::hover());
+pub fn tree_loading_row(ui: &mut Ui, depth: usize) -> Response {
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(ui.available_width(), ROW_HEIGHT), Sense::hover());
     let x = rect.left() + TREE_INDENT * depth as f32 + TREE_ICON_LEFT;
     let at = Rect::from_center_size(egui::pos2(x + ICON_SIZE / 2.0, rect.center().y), Vec2::splat(ICON_SIZE));
     egui::Spinner::new().size(ICON_SIZE).paint_at(ui, at);
-}
-
-/// A tree row with a measured trailing area (`trailing` given whether the pointer is over the
-/// row). Controls are laid out before its name, so they never overlap it.
-pub fn tree_row_with_trailing(ui: &mut Ui, row: &TreeRow<'_>, trailing: impl FnOnce(&mut Ui, bool)) -> Response {
-    tree_row_shortened(ui, row, Shortening::Abbreviate, trailing)
-}
-
-/// A [`tree_row_with_trailing`] whose name, when it does not fit, keeps as much of itself as
-/// fits and ends in `…`, and whose detail shows only when it fits whole: a branch's row, whose
-/// name matters more than its upstream status.
-pub fn tree_row_elided_with_trailing(ui: &mut Ui, row: &TreeRow<'_>, trailing: impl FnOnce(&mut Ui, bool)) -> Response {
-    tree_row_shortened(ui, row, Shortening::Elide, trailing)
+    response
 }
 
 /// The arrow and icon of a tree row in `rect`, its level's indent at `indent`.
@@ -235,48 +323,6 @@ fn paint_tree_lead(ui: &Ui, rect: Rect, indent: f32, row: &TreeRow<'_>) {
     icons::paint(ui.painter(), Rect::from_center_size(centre, Vec2::splat(ICON_SIZE)), row.icon.clone(), row.tint);
 }
 
-/// A tree row with a measured trailing area, its name and detail shortened by `shortening`.
-fn tree_row_shortened(
-    ui: &mut Ui,
-    row: &TreeRow<'_>,
-    shortening: Shortening,
-    trailing: impl FnOnce(&mut Ui, bool),
-) -> Response {
-    let (rect, response) = ui.allocate_exact_size(egui::vec2(ui.available_width(), ROW_HEIGHT), Sense::click());
-    row_fill(ui, rect, row.selected, row.focused, response.hovered());
-    focus_ring_for(ui, &response, rect.shrink(0.5));
-    let over = ui.rect_contains_pointer(rect);
-    let right = trailing_ui(ui, rect, SPACE_XS, |ui| trailing(ui, over));
-    let indent = rect.left() + TREE_INDENT * row.depth as f32;
-    paint_tree_lead(ui, rect, indent, row);
-    // The row chosen in a list with the keyboard reads in the text colour, whatever its tone.
-    let toned = row.tone.filter(|_| !(row.selected && row.focused));
-    let ink = toned.map_or(Ink::Text, Ink::Tone);
-    let name_rect = text_rect(rect, indent + TREE_ROW_LEAD, right);
-    // As `paint_name` and `paint_elided` decide it.
-    let shortened = tree_name_width(ui, row.text) > name_rect.width();
-    let width = match shortening {
-        Shortening::Abbreviate => paint_name(ui, row.text, name_rect, BODY_SIZE, ink),
-        Shortening::Elide => paint_elided(ui, row.text, name_rect, BODY_SIZE, ink),
-    };
-    if let Some(detail) = row.detail.filter(|detail| !detail.is_empty()) {
-        let detail_rect = text_rect(rect, name_rect.left() + width + SPACE_S, right);
-        if shortening == Shortening::Abbreviate {
-            paint_name(ui, detail, detail_rect, SMALL_SIZE, Ink::Muted);
-        } else {
-            paint_whole(ui, detail, detail_rect, SMALL_SIZE, Ink::Muted);
-        }
-    }
-    response
-        .widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, row.selected, row.text));
-    match row.hint {
-        Some(hint) if shortened && !hint.contains(row.text) => response.on_hover_text(format!("{}\n{hint}", row.text)),
-        Some(hint) => response.on_hover_text(hint),
-        None if shortened => response.on_hover_text(row.text),
-        None => response,
-    }
-}
-
 /// What happened to a tree row's name field ([`tree_row_editing`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RowEdit {
@@ -288,7 +334,7 @@ pub enum RowEdit {
     Cancelled,
 }
 
-/// A [`tree_row`] whose name is a field being typed in (renaming in place): its arrow and
+/// A [`TreeRow`] whose name is a field being typed in (renaming in place): its arrow and
 /// icon as the row's, `text` in a framed field where the name was, the name without its
 /// suffix chosen. The field takes the keyboard when `focus`.
 #[expect(
@@ -313,7 +359,8 @@ pub fn tree_row_editing(ui: &mut Ui, row: &TreeRow<'_>, text: &mut String, focus
         response.request_focus();
         select_stem(ui, response.id, text);
     }
-    if ui.input(|input| input.key_pressed(egui::Key::Escape)) {
+    // Taken, so a dialog around the tree does not close with it.
+    if crate::input::take_key(ui, egui::Key::Escape) {
         return RowEdit::Cancelled;
     }
     if response.lost_focus() && !focus {
@@ -339,8 +386,8 @@ pub fn quick_row(
     ui: &mut Ui,
     icon: Option<(ImageSource<'_>, Ink)>,
     text: &str,
-    detail: &str,
-    keys: &str,
+    detail: Option<&str>,
+    keys: Option<&str>,
     selected: bool,
 ) -> Response {
     let palette = Palette::of(ui);
@@ -352,11 +399,11 @@ pub fn quick_row(
         icons::paint(ui.painter(), at, icon, tint);
         x += ICON_SIZE + SPACE_S;
     }
-    let keys_galley = (!keys.is_empty()).then(|| line(ui, keys, SMALL_SIZE, palette.text_muted));
+    let keys_galley = keys.map(|keys| line(ui, keys, SMALL_SIZE));
     let keys_width = keys_galley.as_ref().map_or(0.0, |galley| galley.size().x + 2.0 * SPACE_S);
     let mut job = egui::text::LayoutJob::default();
     job.append(text, 0.0, egui::TextFormat::simple(FontId::proportional(BODY_SIZE), palette.text));
-    if !detail.is_empty() {
+    if let Some(detail) = detail {
         job.append(detail, SPACE_S, egui::TextFormat::simple(FontId::proportional(SMALL_SIZE), palette.text_muted));
     }
     let galley = elided_job(ui.painter(), job, (rect.right() - x - keys_width - SPACE_S).max(0.0));
@@ -370,8 +417,9 @@ pub fn quick_row(
 }
 
 /// A thin upright line between groups of tool buttons.
-pub fn tool_separator(ui: &mut Ui) {
+pub fn tool_separator(ui: &mut Ui) -> Response {
     let palette = Palette::of(ui);
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(SEPARATOR_ROOM, ICON_SIZE), Sense::hover());
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(SEPARATOR_ROOM, ICON_SIZE), Sense::hover());
     ui.painter().vline(rect.center().x, rect.y_range(), palette.line(palette.border_strong));
+    response
 }

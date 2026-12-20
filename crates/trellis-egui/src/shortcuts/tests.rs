@@ -32,6 +32,7 @@ const PAN: Shortcut = gesture("pan", "Space + drag");
 const OPEN: Shortcut = keys("open", &[plain(Key::Enter)]);
 const DEBUG: Shortcut = keys("debug", &[plain(Key::F5)]);
 const STOP: Shortcut = keys("stop", &[chord(Key::F5, Mods::Shift)]);
+const ZOOM: Shortcut = keys("zoom-in", &[chord(Key::Equals, Mods::Command)]);
 
 const GROUPS: &[Group] = &[
     Group { title: "app", editor: None, page: false, shortcuts: &[&UNDO, &REDO, &SUBMIT] },
@@ -148,6 +149,58 @@ fn single_keys_pause_while_typing_and_every_key_while_one_is_recorded() {
     use_overrides(&BTreeMap::new());
 }
 
+/// A button reached with Tab, or a view that takes focus when clicked, holds focus but not
+/// the keyboard's text: the shortcuts keep firing. Only a text field pauses them.
+#[test]
+fn shortcuts_fire_while_a_button_or_view_holds_focus_but_not_a_text_field() {
+    let _turn = TURN.lock().expect("no test panics while holding the turn");
+    let zoom = press(Key::Equals, Modifiers::COMMAND, false);
+    let ctx = themed(false);
+    let button = |ui: &mut egui::Ui| {
+        let _ = crate::controls::secondary_button(ui, "plain");
+    };
+    frame_ctx(&ctx, Vec::new(), button);
+    frame_ctx(&ctx, vec![press(Key::Tab, Modifiers::NONE, false)], button);
+    frame_ctx(&ctx, Vec::new(), button);
+    assert!(ctx.memory(|memory| memory.focused().is_some()), "Tab gave the button focus");
+    let mut zoomed = false;
+    frame_ctx(&ctx, vec![zoom.clone()], |ui| {
+        let _ = crate::controls::secondary_button(ui, "plain");
+        zoomed = hit(ui, &ZOOM);
+    });
+    assert!(zoomed, "a button holding focus leaves the shortcuts working");
+    // A view that takes focus when clicked, as a live view does.
+    let ctx = themed(false);
+    let view = |ui: &mut egui::Ui| {
+        let response = ui.allocate_response(egui::vec2(300.0, 200.0), egui::Sense::click());
+        if response.clicked() {
+            response.request_focus();
+        }
+    };
+    frame_ctx(&ctx, Vec::new(), view);
+    for event in crate::testing::click(egui::pos2(100.0, 100.0)) {
+        frame_ctx(&ctx, vec![event], view);
+    }
+    frame_ctx(&ctx, Vec::new(), view);
+    assert!(ctx.memory(|memory| memory.focused().is_some()), "the click gave the view focus");
+    assert!(fired(&ctx, vec![zoom.clone()], |ui| hit(ui, &ZOOM)));
+    assert!(!crate::input::text_input_focused(&ctx));
+    // A text field holding the keyboard pauses them.
+    let ctx = themed(false);
+    let field = |ui: &mut egui::Ui| {
+        let mut text = String::new();
+        ui.text_edit_singleline(&mut text).request_focus();
+    };
+    frame_ctx(&ctx, Vec::new(), field);
+    frame_ctx(&ctx, Vec::new(), field);
+    let mut typed = true;
+    frame_ctx(&ctx, vec![zoom], |ui| {
+        field(ui);
+        typed = hit(ui, &ZOOM);
+    });
+    assert!(!typed, "a field holding the keyboard pauses them");
+}
+
 #[test]
 fn a_binding_replaces_the_defaults_and_a_clash_is_refused() {
     let mut overrides = BTreeMap::new();
@@ -190,7 +243,7 @@ fn table_harness(
 ) -> egui_kittest::Harness<'static, (Rebinding, Option<BTreeMap<String, Chord>>)> {
     let mut harness = egui_kittest::Harness::builder().build_ui_state(
         |ui, (rebinding, saved): &mut (Rebinding, Option<BTreeMap<String, Chord>>)| {
-            if let Some(changed) = table_ui(ui, GROUPS, said, rebinding) {
+            if let Some(changed) = bindings_table(ui, GROUPS, said, rebinding) {
                 *saved = Some(changed);
             }
         },
@@ -268,7 +321,7 @@ fn preferences_harness() -> egui_kittest::Harness<'static, Preferences> {
         |ui, prefs: &mut Preferences| {
             prefs.fired.extend(queries(ui));
             if prefs.open
-                && let Some(changed) = table_ui(ui, GROUPS, said, &mut prefs.rebinding)
+                && let Some(changed) = bindings_table(ui, GROUPS, said, &mut prefs.rebinding)
             {
                 prefs.saved = Some(changed);
             }
@@ -361,7 +414,7 @@ fn the_sheet_lists_the_groups_given_and_closes_with_escape() {
     for theme in crate::look::Theme::ALL {
         set_sheet_open(true);
         let mut harness = egui_kittest::Harness::builder().build_ui(|ui| {
-            sheet_ui(ui.ctx(), &[&GROUPS[1], &GROUPS[0]], "Change keys in the preferences.", said);
+            sheet(ui.ctx(), &[&GROUPS[1], &GROUPS[0]], "Change keys in the preferences.", said);
         });
         theme.install(&harness.ctx);
         harness.run();
@@ -388,4 +441,47 @@ fn the_bindings_outlive_a_thread_that_panicked_holding_them() {
     assert_eq!(overrides(), bound, "written and read back");
     use_overrides(&BTreeMap::new());
     assert!(overrides().is_empty());
+}
+
+/// The caps follow the chord, not every `+`: `Ctrl++` is Ctrl and +, and macOS's ⌘ joins the
+/// next modifier without one.
+#[test]
+fn key_caps_split_by_the_chord() {
+    let ctx = crate::testing::themed(false);
+    for (keys, caps) in [
+        ("Ctrl++", vec!["Ctrl", "+", "+"]),
+        ("⌘Shift+Z", vec!["⌘", "+", "Shift", "+", "Z"]),
+        ("Ctrl+Y / Ctrl+Shift+Z", vec!["Ctrl", "+", "Y", "/", "Ctrl", "+", "Shift", "+", "Z"]),
+    ] {
+        let output = frame_ctx(&ctx, Vec::new(), |ui| {
+            keycaps(ui, keys);
+        });
+        assert_eq!(crate::testing::texts(&output.shapes), caps, "{keys}");
+    }
+}
+
+#[test]
+fn key_caps_are_as_tall_as_a_key_and_stay_inside_a_row_either_way() {
+    for theme in crate::look::Theme::ALL {
+        let ctx = crate::testing::in_theme(theme);
+        let mut caps = egui::Rect::NOTHING;
+        let mut rows = Vec::new();
+        frame_ctx(&ctx, Vec::new(), |ui| {
+            caps = ui.scope(|ui| keycaps(ui, "Ctrl+1 / 2")).response.rect;
+            for align in
+                [egui::Layout::left_to_right(egui::Align::Center), egui::Layout::right_to_left(egui::Align::Center)]
+            {
+                let size = egui::vec2(200.0, crate::look::ROW_HEIGHT);
+                let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+                let mut inside = ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(align));
+                keycaps(&mut inside, "Ctrl+1");
+                rows.push((rect, inside.min_rect()));
+            }
+        });
+        let name = theme.name();
+        assert!(caps.height() < crate::look::CONTROL_HEIGHT, "{name}: caps {} tall", caps.height());
+        for (row, drawn) in rows {
+            assert!(row.contains_rect(drawn), "{name}: caps {drawn:?} outside the row {row:?}");
+        }
+    }
 }

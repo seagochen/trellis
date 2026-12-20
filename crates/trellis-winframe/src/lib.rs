@@ -36,8 +36,8 @@ mod preferences;
 pub use material::{Backdrop, Unavailable, apply_backdrop, apply_system_backdrop, clear_backdrop, preferred};
 pub use preferences::{SystemLook, system_look};
 
-use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
-use std::sync::{Mutex, OnceLock};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use raw_window_handle::HasWindowHandle;
 
@@ -71,73 +71,111 @@ struct Regions {
     holes: [Option<Area>; MOST_HOLES],
 }
 
-/// Most controls over the caption [`set_regions_with_holes`] takes.
+/// Most controls over the caption [`set_regions`] takes.
 pub const MOST_HOLES: usize = 4;
 
 /// The regions [`set_regions`] gave, read on each `WM_NCHITTEST`. Its critical
 /// sections only copy a value in or out, so a panic never poisons it; were it
 /// poisoned, reads fall back to no regions and writes are dropped.
 static REGIONS: Mutex<Regions> = Mutex::new(Regions { caption: None, maximize: None, holes: [None; MOST_HOLES] });
-/// Whether [`install`] took over the caption.
-static INSTALLED: AtomicBool = AtomicBool::new(false);
-/// The app's window (a Win32 `HWND`), 0 until [`install`] is given it.
-static WINDOW: AtomicIsize = AtomicIsize::new(0);
 /// The pointer is over the maximize button: the system has it then, and
 /// the app hears nothing, so the button's highlight comes from here.
 static HOVERED: AtomicBool = AtomicBool::new(false);
+
 /// How to ask the UI to draw again, given to [`install`].
-static REPAINT: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
+type Repaint = Arc<dyn Fn() + Send + Sync>;
+
+/// The window taken over and how to have its UI draw again: written once the
+/// system took the window ([`begin`]), cleared when the window is destroyed
+/// ([`end`]).
+struct Session {
+    /// The app's window (a Win32 `HWND`).
+    window: isize,
+    /// How to ask the UI to draw again.
+    #[cfg_attr(not(any(windows, test)), expect(dead_code, reason = "only Win32 says when the UI must draw again"))]
+    repaint: Repaint,
+}
+
+/// The session, none while no window is taken over. Its critical sections
+/// only move a value in or out (the app's closure is called outside it).
+static SESSION: Mutex<Option<Session>> = Mutex::new(None);
+
+/// The session locked; a lock poisoned by a panic elsewhere is still the
+/// session, which is only ever replaced whole.
+fn session() -> MutexGuard<'static, Option<Session>> {
+    SESSION.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Take over `window` with `take` (the system's subclassing) unless a window
+/// is taken over already; the session is written only once `take` succeeded,
+/// so a failed attempt leaves nothing behind and a later one keeps its own
+/// `repaint`. Whether a window is taken over. The lock is not held while
+/// `take` runs: the system sends the window messages during it.
+fn begin(window: isize, repaint: Repaint, take: impl FnOnce(isize) -> bool) -> bool {
+    if session().is_some() {
+        return true;
+    }
+    if !take(window) {
+        return false;
+    }
+    session().get_or_insert(Session { window, repaint });
+    true
+}
+
+/// The window `window` is gone: its session ends (when it is the one taken
+/// over), and a later [`install`] may take over another.
+#[cfg(any(windows, test))]
+fn end(window: isize) {
+    let mut session = session();
+    if session.as_ref().is_some_and(|session| session.window == window) {
+        *session = None;
+        HOVERED.store(false, Ordering::SeqCst);
+    }
+}
 
 /// Take over `window`'s caption; `repaint` asks the UI to draw again
 /// (the maximize button's highlight changed).
 ///
 /// The state is the whole process's: a process serves one program, and only
-/// the first window installed is taken over. The answer is whether the
-/// process has a window taken over ([`installed`]), not whether it is
-/// `window`: once one is, a later call with any window changes nothing and
-/// answers `true`. Elsewhere than Windows it answers `false`.
+/// one window at a time is taken over. The answer is whether the process has
+/// a window taken over ([`installed`]), not whether it is `window`: once one
+/// is, a later call with any window changes nothing and answers `true`. When
+/// the system refuses, nothing is kept and a later call tries again with its
+/// own `repaint`; when the window taken over is destroyed, its state goes
+/// with it. Elsewhere than Windows it answers `false`.
 pub fn install(window: &impl HasWindowHandle, repaint: impl Fn() + Send + Sync + 'static) -> bool {
-    if INSTALLED.load(Ordering::SeqCst) {
+    if installed() {
         return true;
     }
     let Ok(handle) = window.window_handle() else { return false };
     let raw_window_handle::RawWindowHandle::Win32(handle) = handle.as_raw() else { return false };
-    WINDOW.store(handle.hwnd.get(), Ordering::SeqCst);
-    let _ = REPAINT.set(Box::new(repaint));
     #[cfg(windows)]
-    {
-        let taken = ffi::install(handle.hwnd.get());
-        INSTALLED.store(taken, Ordering::SeqCst);
-        taken
-    }
+    let take = ffi::install;
     #[cfg(not(windows))]
-    false
+    let take = |_| false;
+    begin(handle.hwnd.get(), Arc::new(repaint), take)
 }
 
-/// The program's window as a Win32 `HWND`, once [`install`] has seen it:
-/// what a system dialog would be shown over. One for the whole process: the
-/// first window [`install`] was given.
+/// The program's window as a Win32 `HWND`, while [`install`] has it taken
+/// over: what a system dialog would be shown over. One for the whole process.
 pub fn window() -> Option<isize> {
-    Some(WINDOW.load(Ordering::SeqCst)).filter(|hwnd| *hwnd != 0)
+    session().as_ref().map(|session| session.window)
 }
 
 /// Whether the system's frame is kept and asks the app where the caption is,
 /// for the one window of the process [`install`] took over.
 pub fn installed() -> bool {
-    INSTALLED.load(Ordering::SeqCst)
+    session().is_some()
 }
 
-/// Where the caption (the menu bar's empty space) and the maximize button
-/// are now, in the window [`install`] took over: one set for the whole
-/// process.
-pub fn set_regions(caption: Option<Area>, maximize: Option<Area>) {
-    set_regions_with_holes(caption, maximize, &[]);
-}
-
-/// [`set_regions`] with the app's own controls that lie over the caption
-/// (`holes`, at most [`MOST_HOLES`]; the command centre in the middle of
-/// the title bar): those stay the app's.
-pub fn set_regions_with_holes(caption: Option<Area>, maximize: Option<Area>, holes: &[Area]) {
+/// Where the caption (the menu bar's empty space), the maximize button and
+/// the app's own controls that lie over the caption (`holes`, at most
+/// [`MOST_HOLES`]; the command centre in the middle of the title bar; `&[]`
+/// for none) are now, in the window [`install`] took over: one set for the
+/// whole process. The holes stay the app's. More than [`MOST_HOLES`] is the
+/// program's mistake: debug builds stop on it, release builds keep the first.
+pub fn set_regions(caption: Option<Area>, maximize: Option<Area>, holes: &[Area]) {
+    debug_assert!(holes.len() <= MOST_HOLES, "at most {MOST_HOLES} controls over the caption, not {}", holes.len());
     let mut kept = [None; MOST_HOLES];
     for (slot, hole) in kept.iter_mut().zip(holes) {
         *slot = Some(*hole);
@@ -148,7 +186,7 @@ pub fn set_regions_with_holes(caption: Option<Area>, maximize: Option<Area>, hol
 }
 
 /// Where the program last said the caption, the maximize button and its
-/// own controls over the caption are ([`set_regions_with_holes`]): what the
+/// own controls over the caption are ([`set_regions`]): what the
 /// system's questions are answered from. A program's tests read it to check
 /// what its title bar reported; it works everywhere, like `set_regions`.
 pub fn current_regions() -> (Option<Area>, Option<Area>, Vec<Area>) {
@@ -163,12 +201,22 @@ pub fn maximize_hovered() -> bool {
 
 /// Note whether the pointer is over the maximize button, and have the UI
 /// draw again when that changed.
-#[cfg(windows)]
+#[cfg(any(windows, test))]
 fn hover(over: bool) {
-    if HOVERED.swap(over, Ordering::SeqCst) != over
-        && let Some(repaint) = REPAINT.get()
-    {
+    if HOVERED.swap(over, Ordering::SeqCst) != over {
         repaint();
+    }
+}
+
+/// Ask the UI to draw again, through the app's `repaint`, called outside
+/// the session's lock. It runs inside the window procedure, which the system
+/// calls across a boundary no panic may cross: a panic in it is stopped here
+/// (the panic hook has reported it), and only that repaint is lost.
+#[cfg(any(windows, test))]
+fn repaint() {
+    let repaint = session().as_ref().map(|session| Arc::clone(&session.repaint));
+    if let Some(repaint) = repaint {
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| repaint()));
     }
 }
 
@@ -190,14 +238,14 @@ mod ffi {
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
         GetDoubleClickTime, TME_LEAVE, TME_NONCLIENT, TRACKMOUSEEVENT, TrackMouseEvent,
     };
-    use windows_sys::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
+    use windows_sys::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         EnableMenuItem, GetClientRect, GetMessageTime, GetSystemMenu, HTCAPTION, HTCLIENT, HTMAXBUTTON, HTTOP,
         HTTOPLEFT, HTTOPRIGHT, IsZoomed, MF_BYCOMMAND, MF_ENABLED, MF_GRAYED, NCCALCSIZE_PARAMS, PostMessageW,
         SC_CLOSE, SC_MAXIMIZE, SC_MOVE, SC_RESTORE, SC_SIZE, SM_CXDOUBLECLK, SM_CXPADDEDBORDER, SM_CYDOUBLECLK,
         SM_CYFRAME, SW_MAXIMIZE, SW_RESTORE, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
         SetMenuDefaultItem, SetWindowPos, ShowWindow, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, WM_DPICHANGED,
-        WM_MOUSEMOVE, WM_NCCALCSIZE, WM_NCHITTEST, WM_NCLBUTTONDBLCLK, WM_NCLBUTTONDOWN, WM_NCLBUTTONUP,
+        WM_MOUSEMOVE, WM_NCCALCSIZE, WM_NCDESTROY, WM_NCHITTEST, WM_NCLBUTTONDBLCLK, WM_NCLBUTTONDOWN, WM_NCLBUTTONUP,
         WM_NCMOUSELEAVE, WM_NCMOUSEMOVE, WM_NCRBUTTONUP, WM_SYSCOMMAND,
     };
 
@@ -211,6 +259,9 @@ mod ffi {
     thread_local! {
         /// The last press on the caption, for double clicks.
         static PRESSED: Cell<Option<Press>> = const { Cell::new(None) };
+        /// The left button went down on the maximize button and has not come up
+        /// or left it since: only its release there is a click.
+        static MAXIMIZE_PRESSED: Cell<bool> = const { Cell::new(false) };
     }
 
     /// This subclass among the window's.
@@ -219,6 +270,8 @@ mod ffi {
     /// Subclass the window and have its frame computed again without the
     /// caption; whether the subclass was taken.
     pub(crate) fn install(hwnd: HWND) -> bool {
+        PRESSED.set(None);
+        MAXIMIZE_PRESSED.set(false);
         // SAFETY: `hwnd` is the app's live window and this runs on its
         // thread (the UI's creator); `subclass` has SUBCLASSPROC's signature.
         let taken = unsafe { SetWindowSubclass(hwnd, Some(subclass), SUBCLASS, 0) } != 0;
@@ -366,7 +419,10 @@ mod ffi {
     /// the window reaches).
     fn calc_size(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
         let params = lparam as *mut NCCALCSIZE_PARAMS;
-        // SAFETY: with `wparam` true, `lparam` is this call's NCCALCSIZE_PARAMS.
+        if params.is_null() {
+            return next(hwnd, message, wparam, lparam);
+        }
+        // SAFETY: with `wparam` true, `lparam` is this call's NCCALCSIZE_PARAMS, not null.
         let top = unsafe { (*params).rgrc[0].top };
         let result = next(hwnd, message, wparam, lparam);
         if result != 0 {
@@ -386,8 +442,12 @@ mod ffi {
     /// crosses. The system's suggested place, as WM_DPICHANGED asks, keeps
     /// the pointer where it is on the window.
     fn dpi_changed(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
-        // SAFETY: WM_DPICHANGED's `lparam` is the suggested RECT, valid during the call.
-        let suggested = unsafe { *(lparam as *const RECT) };
+        let suggested = lparam as *const RECT;
+        if suggested.is_null() {
+            return next(hwnd, message, wparam, lparam);
+        }
+        // SAFETY: WM_DPICHANGED's `lparam` is the suggested RECT, valid during the call, not null.
+        let suggested = unsafe { *suggested };
         let result = next(hwnd, message, wparam, lparam);
         let (width, height) = (suggested.right - suggested.left, suggested.bottom - suggested.top);
         // SAFETY: the live window, moved and sized only.
@@ -437,6 +497,34 @@ mod ffi {
         super::hover(over_maximize);
     }
 
+    /// The left button over the frame (`WM_NCLBUTTON*`) where it is the
+    /// maximize button's: the button is the app's to draw and to press (the
+    /// system would draw its own old one over it), and a release on it
+    /// maximizes only after a press on it. Other presses and releases end a
+    /// press on it and go on as they came.
+    fn maximize_button(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+        let over = wparam == HTMAXBUTTON as WPARAM;
+        let mut pressed = MAXIMIZE_PRESSED.get();
+        let clicked = super::hit::maximize_click(&mut pressed, message != WM_NCLBUTTONUP, over);
+        MAXIMIZE_PRESSED.set(pressed);
+        if clicked {
+            toggle_maximized(hwnd);
+        }
+        if over { 0 } else { next(hwnd, message, wparam, lparam) }
+    }
+
+    /// The window is being destroyed (`WM_NCDESTROY`, its last message): the
+    /// subclass is taken off and the session ends, so a window made later
+    /// may be taken over afresh.
+    fn destroyed(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+        PRESSED.set(None);
+        MAXIMIZE_PRESSED.set(false);
+        // SAFETY: the live window's own subclass, removed on its thread.
+        unsafe { RemoveWindowSubclass(hwnd, Some(subclass), SUBCLASS) };
+        super::end(hwnd);
+        next(hwnd, message, wparam, lparam)
+    }
+
     /// The window's subclass procedure: the frame without the caption, what
     /// each point is (`WM_NCHITTEST`), double clicks and the window menu on the
     /// caption, the maximize button's hover and the place after a change of
@@ -451,12 +539,17 @@ mod ffi {
     ) -> LRESULT {
         let maximize = HTMAXBUTTON as WPARAM;
         let caption = HTCAPTION as WPARAM;
+        if matches!(message, WM_NCLBUTTONDOWN | WM_NCLBUTTONDBLCLK | WM_NCLBUTTONUP) && wparam != caption {
+            return maximize_button(hwnd, message, wparam, lparam);
+        }
         match message {
-            WM_NCLBUTTONDOWN if wparam == caption && caption_double_click(hwnd, lparam) => {
+            WM_NCLBUTTONDOWN if caption_double_click(hwnd, lparam) => {
+                MAXIMIZE_PRESSED.set(false);
                 toggle_maximized(hwnd);
                 0
             }
-            WM_NCLBUTTONDBLCLK if wparam == caption => {
+            WM_NCLBUTTONDBLCLK => {
+                MAXIMIZE_PRESSED.set(false);
                 PRESSED.set(None);
                 toggle_maximized(hwnd);
                 0
@@ -468,18 +561,18 @@ mod ffi {
             WM_NCCALCSIZE if wparam != 0 => calc_size(hwnd, message, wparam, lparam),
             WM_DPICHANGED => dpi_changed(hwnd, message, wparam, lparam),
             WM_NCHITTEST => hit_test(hwnd, message, wparam, lparam),
-            // The maximize button is the app's to draw and to press: the
-            // system would draw its own old one over it.
-            WM_NCLBUTTONDOWN | WM_NCLBUTTONDBLCLK if wparam == maximize => 0,
-            WM_NCLBUTTONUP if wparam == maximize => {
-                toggle_maximized(hwnd);
-                0
+            // A press on the caption ends one on the maximize button.
+            WM_NCLBUTTONDOWN | WM_NCLBUTTONUP => {
+                MAXIMIZE_PRESSED.set(false);
+                next(hwnd, message, wparam, lparam)
             }
+            WM_NCDESTROY => destroyed(hwnd, message, wparam, lparam),
             WM_NCMOUSEMOVE => {
                 frame_mouse_move(hwnd, wparam == maximize);
                 next(hwnd, message, wparam, lparam)
             }
             WM_NCMOUSELEAVE | WM_MOUSEMOVE => {
+                MAXIMIZE_PRESSED.set(false);
                 super::hover(false);
                 next(hwnd, message, wparam, lparam)
             }
@@ -495,9 +588,9 @@ mod tests {
     #[test]
     fn the_regions_set_are_read_back() {
         let area = |left| Area { left, top: 0, right: left + 10, bottom: 40 };
-        set_regions_with_holes(Some(area(0)), Some(area(100)), &[area(20), area(40)]);
+        set_regions(Some(area(0)), Some(area(100)), &[area(20), area(40)]);
         assert_eq!(current_regions(), (Some(area(0)), Some(area(100)), vec![area(20), area(40)]));
-        set_regions(None, None);
+        set_regions(None, None, &[]);
         assert_eq!(current_regions(), (None, None, vec![]));
     }
 
@@ -505,5 +598,54 @@ mod tests {
     fn points_become_rounded_physical_pixels() {
         let area = Area::from_points([10.2, 0.0], [100.5, 35.0], 1.5);
         assert_eq!(area, Area { left: 15, top: 0, right: 151, bottom: 53 });
+    }
+
+    #[cfg(debug_assertions)]
+    #[test]
+    #[should_panic(expected = "at most 4 controls over the caption")]
+    fn more_controls_over_the_caption_than_kept_stop_a_debug_build() {
+        let hole = Area { left: 0, top: 0, right: 10, bottom: 10 };
+        set_regions(None, None, &[hole; MOST_HOLES + 1]);
+    }
+
+    /// A repaint that counts its calls in `count`.
+    fn counting(count: &Arc<std::sync::atomic::AtomicUsize>) -> Repaint {
+        let count = Arc::clone(count);
+        Arc::new(move || {
+            count.fetch_add(1, Ordering::SeqCst);
+        })
+    }
+
+    /// The one test of the process's session (tests run in parallel threads).
+    #[test]
+    fn a_session_begins_once_taken_ends_with_its_window_and_outlives_a_panicking_repaint() {
+        let (refused, taken) = (Arc::default(), Arc::default());
+        assert!(!begin(7, counting(&refused), |_| false));
+        assert_eq!((installed(), window()), (false, None), "a refusal leaves nothing behind");
+        assert!(begin(7, counting(&taken), |_| true));
+        assert_eq!((installed(), window()), (true, Some(7)));
+        hover(true);
+        hover(true);
+        hover(false);
+        assert_eq!((refused.load(Ordering::SeqCst), taken.load(Ordering::SeqCst)), (0, 2), "the taken one's repaint");
+
+        let mut asked = false;
+        assert!(begin(8, counting(&refused), |_| {
+            asked = true;
+            true
+        }));
+        assert_eq!((asked, window()), (false, Some(7)), "one window at a time");
+        hover(true);
+        end(8);
+        assert_eq!((window(), maximize_hovered()), (Some(7), true), "another window's end changes nothing");
+        end(7);
+        assert_eq!((installed(), window(), maximize_hovered()), (false, None, false), "the window's end ends it");
+
+        assert!(begin(9, Arc::new(|| panic!("the app's repaint")), |_| true));
+        hover(true);
+        hover(false);
+        assert_eq!(window(), Some(9), "a panicking repaint is stopped, and the session stays usable");
+        end(9);
+        assert!(!installed());
     }
 }

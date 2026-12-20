@@ -8,6 +8,18 @@ mod confirm;
 
 pub use confirm::{ConfirmSpec, confirm};
 
+/// What was answered to a question with a go-ahead and a Cancel ([`confirm`],
+/// [`confirm_actions`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Decision {
+    /// Nothing yet: the question is still open.
+    Open,
+    /// Gone ahead with.
+    Confirmed,
+    /// Cancelled.
+    Cancelled,
+}
+
 use crate::look::{
     CONTROL_HEIGHT, DIALOG_CHROME_HEIGHT, DIALOG_CLEARANCE, DIALOG_FOOTER_ROOM, DIALOG_MEDIUM_WIDTH,
     DIALOG_NARROW_WIDTH, DIALOG_WIDE_WIDTH, HEADLINE_SIZE, SPACE_M, SPACE_S,
@@ -20,14 +32,14 @@ pub fn frame(ctx: &Context) -> egui::Frame {
 }
 
 /// A modal with the same frame as the host's windows.
-pub fn modal(ctx: &Context, id: Id) -> Modal {
-    Modal::new(id).frame(frame(ctx))
+pub fn modal(ctx: &Context, id: impl Into<Id>) -> Modal {
+    Modal::new(id.into()).frame(frame(ctx))
 }
 
 /// The title row: `title`, wrapped when too long rather than losing its end (a host key's
 /// warning), and the close button at the right: a dialog's and the preferences window's.
-/// Whether that was clicked.
-pub(crate) fn title_row(ui: &mut Ui, title: RichText) -> bool {
+/// That button's response.
+pub(crate) fn title_row(ui: &mut Ui, title: RichText) -> Response {
     ui.horizontal(|ui| {
         let room = (ui.available_width() - CONTROL_HEIGHT - ui.spacing().item_spacing.x).max(0.0);
         ui.scope(|ui| {
@@ -36,20 +48,20 @@ pub(crate) fn title_row(ui: &mut Ui, title: RichText) -> bool {
             ui.add(egui::Label::new(title.size(HEADLINE_SIZE).strong()).wrap());
         });
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            crate::controls::close_action(ui, &crate::words().text("trellis-close")).clicked()
+            crate::controls::close_action(ui, &crate::words().text("trellis-close"))
         })
         .inner
     })
     .inner
 }
 
-/// Only the topmost dialog receives Enter, after focused editors and popups.
+/// Only the topmost dialog receives Enter, after focused editors and popups
+/// ([`crate::input::take_key`]).
 pub fn enter(ui: &Ui) -> bool {
     let ctx = ui.ctx();
     ctx.memory(|memory| memory.top_modal_layer() == Some(ui.layer_id()))
-        && !egui::Popup::is_any_open(ctx)
         && !ctx.egui_wants_keyboard_input()
-        && ctx.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Enter))
+        && crate::input::take_key(ui, Key::Enter)
 }
 
 /// Close requests and Escape. A popup receives Escape before the dialog.
@@ -74,14 +86,14 @@ pub fn confirm_actions(
     enter: bool,
     confirm: impl FnOnce(&mut Ui) -> Response,
     cancel: impl FnOnce(&mut Ui) -> Response,
-) -> Option<bool> {
+) -> Decision {
     let go = ui.add_enabled_ui(ready, confirm).inner;
     if cancel(ui).clicked() {
-        Some(false)
+        Decision::Cancelled
     } else if ready && go.enabled() && (go.clicked() || enter) {
-        Some(true)
+        Decision::Confirmed
     } else {
-        None
+        Decision::Open
     }
 }
 
@@ -227,9 +239,9 @@ impl DialogUi<'_> {
 
 impl Dialog {
     /// A medium form titled `title`, closed by Esc and its close button.
-    pub fn new(id: Id, title: impl Into<RichText>) -> Self {
+    pub fn new(id: impl Into<Id>, title: impl Into<RichText>) -> Self {
         Self {
-            id,
+            id: id.into(),
             title: Some(title.into()),
             width: DialogWidth::Medium,
             kind: DialogKind::Form,
@@ -240,8 +252,15 @@ impl Dialog {
 
     /// A wide form without a title row, which keeps its own header and keyboard rules (a
     /// wizard).
-    pub fn custom(id: Id) -> Self {
-        Self { id, title: None, width: DialogWidth::Wide, kind: DialogKind::Form, keyboard: false, frame: None }
+    pub fn custom(id: impl Into<Id>) -> Self {
+        Self {
+            id: id.into(),
+            title: None,
+            width: DialogWidth::Wide,
+            kind: DialogKind::Form,
+            keyboard: false,
+            frame: None,
+        }
     }
 
     /// With `width`.
@@ -319,7 +338,7 @@ impl Dialog {
             let bottom = ctx.content_rect().bottom() - DIALOG_CLEARANCE / 2.0;
             ui.set_max_height((bottom - ui.max_rect().top()).max(0.0));
             if let Some(title) = title {
-                close = title_row(ui, title);
+                close = title_row(ui, title).clicked();
                 ui.add_space(SPACE_S);
             }
             contents(ui)

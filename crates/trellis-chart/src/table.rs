@@ -1,9 +1,9 @@
 //! A chart's table view: the rows it draws (its shown series' only) in Trellis's data table
-//! ([`trellis_egui::data::table_ui`]), read-only, sortable by any column. Every value a
+//! ([`trellis_egui::data::table()`]), read-only, sortable by any column. Every value a
 //! tooltip shows is here too, so none is reached by hovering alone.
 
 use egui::Ui;
-use trellis_egui::data::{TableModel, table_ui};
+use trellis_egui::data::{TableModel, table};
 
 use crate::scene::Scene;
 use crate::view::{Shown, TableKept};
@@ -61,8 +61,6 @@ impl TableModel for ChartTable<'_> {
 pub(crate) fn show(ui: &mut Ui, id: egui::Id, scene: &Scene, shown: &Shown) {
     let model = ChartTable::of(scene, shown);
     let mut kept: TableKept = ui.ctx().data_mut(|data| data.remove_temp(id)).unwrap_or_default();
-    ui.push_id(id, |ui| {
-        table_ui(ui, &model, &mut kept.0, None);
-    });
+    table(ui, id, &model, &mut kept.0, None);
     ui.ctx().data_mut(|data| data.insert_temp(id, kept));
 }

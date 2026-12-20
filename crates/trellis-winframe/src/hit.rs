@@ -66,6 +66,17 @@ pub(crate) fn double_click(previous: Option<Press>, press: Press, limit: u32, re
     })
 }
 
+/// The left button pressed (`down`) or released over the frame, `over` the
+/// maximize button or not: whether this completes a click on the button, a
+/// release on it after a press on it. `pressed` is whether the button went
+/// down on it and has not come up since; a press or release anywhere else
+/// ends that, so a drag from the caption let go over the button is no click.
+pub(crate) fn maximize_click(pressed: &mut bool, down: bool, over: bool) -> bool {
+    let click = !down && *pressed && over;
+    *pressed = down && over;
+    click
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -106,5 +117,20 @@ mod tests {
             double_click(Some(press(u32::MAX - 100, 500, 20)), press(100, 500, 20), 500, (4, 4)),
             "the message time wraps"
         );
+    }
+
+    #[test]
+    fn only_a_release_after_a_press_on_the_maximize_button_clicks_it() {
+        let mut pressed = false;
+        // Pressed and released on it.
+        assert!(!maximize_click(&mut pressed, true, true));
+        assert!(maximize_click(&mut pressed, false, true));
+        // A drag from the caption let go over it.
+        assert!(!maximize_click(&mut pressed, true, false));
+        assert!(!maximize_click(&mut pressed, false, true), "pressed elsewhere");
+        // Pressed on it, let go elsewhere, then let go on it again.
+        assert!(!maximize_click(&mut pressed, true, true));
+        assert!(!maximize_click(&mut pressed, false, false));
+        assert!(!maximize_click(&mut pressed, false, true), "the press was used up");
     }
 }

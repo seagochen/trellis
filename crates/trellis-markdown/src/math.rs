@@ -13,7 +13,7 @@
 use std::sync::Arc;
 
 use egui::{Color32, FontId, Galley, Pos2, Sense, Stroke, Ui, Vec2};
-use trellis_egui::look::{MARKDOWN_MATH_MAX_SIZE, MARKDOWN_MATH_MIN_SIZE};
+use trellis_egui::look::markdown::{MARKDOWN_MATH_MAX_SIZE, MARKDOWN_MATH_MIN_SIZE};
 
 use crate::NESTING_LIMIT;
 
@@ -32,8 +32,8 @@ enum Node {
     Scripts(Box<Node>, Option<Box<Node>>, Option<Box<Node>>),
     Frac(Box<Node>, Box<Node>),
     Sqrt(Box<Node>),
-    /// A base with a combining accent over it.
-    Accent(Box<Node>, char),
+    /// A base with an accent over it.
+    Accent(Box<Node>, Accent),
     /// Horizontal space, in ems.
     Space(f32),
 }
@@ -64,9 +64,24 @@ const SYMBOLS: &[(&str, &str)] = &[
 const NAMES: &[&str] =
     &["log", "ln", "exp", "sin", "cos", "tan", "max", "min", "arg", "lim", "sup", "inf", "det", "dim", "softmax"];
 
-/// The combining accent a command puts over its argument.
-const ACCENTS: &[(&str, char)] =
-    &[("hat", '\u{302}'), ("bar", '\u{304}'), ("vec", '\u{20D7}'), ("tilde", '\u{303}'), ("dot", '\u{307}')];
+/// An accent put over its argument, drawn its own way ([`accent_marks`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Accent {
+    /// `\hat`: a caret.
+    Hat,
+    /// `\bar`: a bar.
+    Bar,
+    /// `\vec`: an arrow pointing right.
+    Vec,
+    /// `\tilde`: a wave.
+    Tilde,
+    /// `\dot`: a dot.
+    Dot,
+}
+
+/// The accent each command puts over its argument.
+const ACCENTS: &[(&str, Accent)] =
+    &[("hat", Accent::Hat), ("bar", Accent::Bar), ("vec", Accent::Vec), ("tilde", Accent::Tilde), ("dot", Accent::Dot)];
 
 /// Read math source into nodes; what it cannot read stays as text.
 struct Parser<'a> {
@@ -270,6 +285,8 @@ fn parse(source: &str) -> Node {
 enum Mark {
     Text(Vec2, Arc<Galley>),
     Line(Vec2, Vec2),
+    /// A filled dot: its centre and radius.
+    Dot(Vec2, f32),
 }
 
 /// A laid-out piece: how wide, how far above and below the baseline.
@@ -292,6 +309,7 @@ impl Laid {
             self.marks.push(match mark {
                 Mark::Text(at, galley) => Mark::Text(at + by, galley),
                 Mark::Line(from, to) => Mark::Line(from + by, to + by),
+                Mark::Dot(at, radius) => Mark::Dot(at + by, radius),
             });
         }
     }
@@ -326,10 +344,16 @@ const RADICAL_GAP: f32 = 0.1;
 const RADICAL_ROOM: f32 = 0.12;
 /// The points a radical's bar reaches past the sign and past what is under it.
 const RADICAL_OVERHANG: f32 = 1.0;
-/// The room between an accent's bar and its base, in ems.
+/// The room between an accent and its base, in ems.
 const ACCENT_GAP: f32 = 0.05;
-/// The room an accent's bar adds above its base, in ems.
-const ACCENT_ROOM: f32 = 0.1;
+/// How tall an accent is drawn (a caret, a wave, an arrow's head), in ems.
+const ACCENT_HEIGHT: f32 = 0.16;
+/// The widest a caret, a wave or a dot is drawn, in ems: over a wider base it is centred.
+const ACCENT_WIDTH: f32 = 0.5;
+/// An accent's dot's radius, in ems.
+const ACCENT_DOT: f32 = 0.06;
+/// The segments an accent's wave is drawn in.
+const WAVE_STEPS: usize = 8;
 
 /// `size` held between [`MARKDOWN_MATH_MIN_SIZE`] and [`MARKDOWN_MATH_MAX_SIZE`]; a size that
 /// is not a number the least.
@@ -452,19 +476,55 @@ fn lay_sqrt(ui: &Ui, inner: &Node, size: f32, colour: Color32) -> Laid {
     root
 }
 
-/// `base` with `accent` over it: combined with a single letter, else a bar over the whole.
-fn lay_accent(ui: &Ui, base: &Node, accent: char, size: f32, colour: Color32) -> Laid {
-    match base {
-        Node::Text(value) | Node::Upright(value) if value.chars().count() == 1 => {
-            lay_text(ui, &format!("{value}{accent}"), matches!(base, Node::Upright(_)), size, colour)
+/// `base` with `accent` over it: the base set as it is anywhere (a letter leaning, braced or
+/// not), the accent drawn over it its own way.
+fn lay_accent(ui: &Ui, base: &Node, accent: Accent, size: f32, colour: Color32) -> Laid {
+    let mut laid = lay(ui, sole(base), size, colour);
+    let over = -laid.up - size * ACCENT_GAP;
+    laid.marks.extend(accent_marks(accent, laid.width, over, size));
+    laid.up += size * (ACCENT_GAP + ACCENT_HEIGHT);
+    laid
+}
+
+/// `node`, or the one node a row holds when it holds only one (`{x}` read as `x`).
+fn sole(mut node: &Node) -> &Node {
+    while let Node::Row(items) = node
+        && let [only] = items.as_slice()
+    {
+        node = only;
+    }
+    node
+}
+
+/// What `accent` paints over a base `width` wide at `size` points, its lowest point at `over`
+/// (up is negative): a bar or an arrow as wide as the base, a caret, a wave or a dot centred
+/// over it.
+fn accent_marks(accent: Accent, width: f32, over: f32, size: f32) -> Vec<Mark> {
+    let (height, middle) = (size * ACCENT_HEIGHT, width / 2.0);
+    let half = width.min(size * ACCENT_WIDTH) / 2.0;
+    let at = |x: f32, rise: f32| egui::vec2(x, over - rise);
+    match accent {
+        Accent::Bar => vec![Mark::Line(at(0.0, 0.0), at(width, 0.0))],
+        Accent::Vec => {
+            let head = height / 2.0;
+            vec![
+                Mark::Line(at(0.0, head), at(width, head)),
+                Mark::Line(at(width - head, height), at(width, head)),
+                Mark::Line(at(width - head, 0.0), at(width, head)),
+            ]
         }
-        other => {
-            let mut laid = lay(ui, other, size, colour);
-            let over = -laid.up - size * ACCENT_GAP;
-            laid.marks.push(Mark::Line(egui::vec2(0.0, over), egui::vec2(laid.width, over)));
-            laid.up += size * ACCENT_ROOM;
-            laid
+        Accent::Hat => vec![
+            Mark::Line(at(middle - half, 0.0), at(middle, height)),
+            Mark::Line(at(middle, height), at(middle + half, 0.0)),
+        ],
+        Accent::Tilde => {
+            let point = |step: usize| {
+                let t = step as f32 / WAVE_STEPS as f32;
+                at(middle - half + 2.0 * half * t, height / 2.0 * (1.0 + (t * std::f32::consts::TAU).sin()))
+            };
+            (0..WAVE_STEPS).map(|step| Mark::Line(point(step), point(step + 1))).collect()
         }
+        Accent::Dot => vec![Mark::Dot(at(middle, height / 2.0), size * ACCENT_DOT)],
     }
 }
 
@@ -513,6 +573,9 @@ pub fn show(ui: &mut Ui, source: &str, size: f32) -> egui::Response {
             Mark::Line(from, to) => {
                 // conventions: allow line-width: a rule scales with its glyphs, a hairline at least
                 painter.line_segment([origin + from, origin + to], Stroke::new((size / 16.0).max(1.0), colour));
+            }
+            Mark::Dot(at, radius) => {
+                painter.circle_filled(origin + at, radius, colour);
             }
         }
     }
@@ -582,8 +645,52 @@ mod tests {
 
 #[cfg(test)]
 mod drawn {
+    use egui::Color32;
     use trellis_egui::look::Theme;
     use trellis_egui::testing;
+
+    use super::{Mark, lay, parse};
+
+    /// What `source` paints, laid out at 16 points: each text with whether it leans, each line
+    /// and dot with where it is, to a tenth of a point.
+    fn painted(ui: &egui::Ui, source: &str) -> Vec<String> {
+        let at = |v: egui::Vec2| format!("({:.1}, {:.1})", v.x, v.y);
+        lay(ui, &parse(source), 16.0, Color32::WHITE)
+            .marks
+            .iter()
+            .map(|mark| match mark {
+                Mark::Text(_, galley) => {
+                    let leans = galley.job.sections.iter().all(|section| section.format.italics);
+                    format!("text {:?} leaning {leans}", galley.job.text)
+                }
+                Mark::Line(from, to) => format!("line {} {}", at(*from), at(*to)),
+                Mark::Dot(centre, radius) => format!("dot {} {radius:.1}", at(*centre)),
+            })
+            .collect()
+    }
+
+    /// Each accent is drawn its own way over its argument, the same whether the argument is
+    /// braced or not, and a letter under it still leans as a variable does.
+    #[test]
+    fn accents_are_drawn_by_kind_braced_or_not() {
+        let ctx = testing::themed(false);
+        testing::frame_ctx(&ctx, Vec::new(), |ui| {
+            let mut kinds: Vec<Vec<String>> = Vec::new();
+            for accent in ["hat", "bar", "vec", "tilde", "dot"] {
+                let braced = painted(ui, &format!(r"\{accent}{{x}}"));
+                assert_eq!(braced, painted(ui, &format!(r"\{accent} x")), "{accent}");
+                assert!(braced.contains(&r#"text "x" leaning true"#.to_string()), "{accent}: {braced:?}");
+                assert!(braced.len() > 1, "{accent}: something over the letter: {braced:?}");
+                assert!(!kinds.contains(&braced), "{accent} is drawn as another accent is: {braced:?}");
+                kinds.push(braced);
+                // Over a word too, each its own way.
+                let word = painted(ui, &format!(r"\{accent}{{xy}}"));
+                if accent != "bar" {
+                    assert_ne!(word, painted(ui, r"\bar{xy}"), "{accent}");
+                }
+            }
+        });
+    }
 
     #[test]
     fn maths_is_drawn_in_every_theme_taller_for_a_fraction() {

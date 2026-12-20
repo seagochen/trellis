@@ -31,6 +31,7 @@
 //! [`PolygonTool`] and [`RectTool`] keep only points of their own and add a new shape, so the
 //! program's changes never reach them; [`SelectTool`] keeps the shape it was pressed on.
 
+mod gesture;
 mod polygon;
 mod rect;
 mod select;
@@ -39,6 +40,7 @@ mod tests;
 
 use egui::{Pos2, Response, Ui};
 use trellis_egui::canvas::Canvas;
+use trellis_egui::input;
 use trellis_egui::look::annotate::ANNOTATE_DRAG_SLOP;
 
 pub use polygon::{PathKind, PolygonTool};
@@ -147,29 +149,30 @@ fn key_of(key: egui::Key) -> Option<Key> {
 }
 
 /// What egui saw this frame over the canvas `response` (from [`Canvas::show`]), as events: a
-/// primary press inside it (not while Space pans), every release and move, and the keys a tool
-/// answers while the pointer is over it or it has focus.
+/// primary press that lands on it (not while Space pans, not on a menu or popup over it), every
+/// release and move, and the keys a tool answers while the canvas holds the keyboard (as
+/// `trellis_egui::input::holds_keys` decides: never while a text field has it, nor under a
+/// modal or an open popup).
 pub fn read_events(ui: &Ui, response: &Response) -> Vec<Event> {
     let panning = Canvas::space_held(ui);
-    let keys = response.hovered() || response.contains_pointer() || response.has_focus();
-    let held = ui.input(|input| input.modifiers);
-    ui.input(|input| {
-        input
-            .events
-            .iter()
-            .filter_map(|event| match event {
-                egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers } => {
-                    let modifiers = modifiers_of(*modifiers);
-                    match pressed {
-                        true if !panning && response.rect.contains(*pos) => Some(Event::Press { at: *pos, modifiers }),
-                        true => None,
-                        false => Some(Event::Release { at: *pos, modifiers }),
+    let keys = input::holds_keys(response);
+    let (held, events) = ui.input(|input| (input.modifiers, input.events.clone()));
+    events
+        .iter()
+        .filter_map(|event| match event {
+            egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers } => {
+                let modifiers = modifiers_of(*modifiers);
+                match pressed {
+                    true if !panning && input::press_lands(ui, response.rect, *pos) => {
+                        Some(Event::Press { at: *pos, modifiers })
                     }
+                    true => None,
+                    false => Some(Event::Release { at: *pos, modifiers }),
                 }
-                egui::Event::PointerMoved(pos) => Some(Event::Move { at: *pos, modifiers: modifiers_of(held) }),
-                egui::Event::Key { key, pressed: true, .. } if keys => key_of(*key).map(Event::Key),
-                _ => None,
-            })
-            .collect()
-    })
+            }
+            egui::Event::PointerMoved(pos) => Some(Event::Move { at: *pos, modifiers: modifiers_of(held) }),
+            egui::Event::Key { key, pressed: true, .. } if keys => key_of(*key).map(Event::Key),
+            _ => None,
+        })
+        .collect()
 }

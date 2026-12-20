@@ -117,9 +117,18 @@ fn the_rules_catch_what_they_forbid() {
     }
 }
 
+/// Where `paint` says it painted the search icon in `rect`, in the accent's ink.
+fn painted_at(ctx: &egui::Context, rect: Rect) -> Rect {
+    let mut at = Rect::NOTHING;
+    frame_ctx(ctx, Vec::new(), |ui| at = paint(ui.painter(), rect, Icon::Search, crate::look::Ink::Accent));
+    at
+}
+
 /// The shapes `ctx` paints for `icon` in `rect` in the accent's ink.
 fn painted(ctx: &egui::Context, rect: Rect) -> Vec<(Rect, Color32)> {
-    let output = frame_ctx(ctx, Vec::new(), |ui| paint(ui.painter(), rect, Icon::Search, crate::look::Ink::Accent));
+    let output = frame_ctx(ctx, Vec::new(), |ui| {
+        paint(ui.painter(), rect, Icon::Search, crate::look::Ink::Accent);
+    });
     output
         .shapes
         .iter()
@@ -153,13 +162,26 @@ fn a_large_icon_has_its_lighter_copy_down_and_right_a_small_one_none() {
 #[test]
 fn nothing_is_painted_before_the_icon_loads() {
     let ctx = themed(false);
-    assert!(painted(&ctx, Rect::from_min_size(pos2(0.0, 0.0), Vec2::splat(40.0))).is_empty());
+    let rect = Rect::from_min_size(pos2(0.0, 0.0), Vec2::splat(40.0));
+    assert!(painted(&ctx, rect).is_empty());
+    assert_eq!(painted_at(&ctx, rect), Rect::NOTHING);
+}
+
+/// `paint` gives back where it painted: its rect rounded to physical pixels.
+#[test]
+fn an_icon_painted_says_where() {
+    let ctx = themed(false);
+    with_icons(&ctx);
+    let rect = Rect::from_min_size(pos2(10.0, 10.0), Vec2::splat(crate::look::ICON_SIZE));
+    assert_eq!(painted_at(&ctx, rect), rect);
+    let off_grid = Rect::from_min_size(pos2(10.3, 10.6), Vec2::splat(crate::look::ICON_SIZE));
+    assert_eq!(painted_at(&ctx, off_grid), off_grid.round_to_pixels(ctx.pixels_per_point()));
 }
 
 #[test]
 fn an_image_is_hidden_from_screen_readers_unless_labelled() {
     let harness = egui_kittest::Harness::new_ui(|ui| {
-        crate::look::install(ui.ctx());
+        crate::look::Look::STANDARD.install(ui.ctx());
         ui.add(image(Icon::Folder, crate::look::ICON_LARGE, crate::look::Ink::Text));
         ui.add(image(Icon::Lock, crate::look::ICON_SIZE, crate::look::Ink::Text).label("Pro"));
     });
@@ -170,22 +192,19 @@ fn an_image_is_hidden_from_screen_readers_unless_labelled() {
 
 #[test]
 fn every_icon_control_has_a_name_and_its_icon_none() {
-    use crate::controls::{
-        ButtonVariant, close_action, compact_icon_text_button, counted_action, dismiss_button, icon_action,
-        icon_button, icon_text_button, more_action, refresh, tool_button,
-    };
+    use crate::controls::{Button, ButtonVariant, IconAction, close_action, dismiss_button, icon_action, more_action};
     let harness = egui_kittest::Harness::new_ui(|ui| {
-        crate::look::install(ui.ctx());
+        crate::look::Look::STANDARD.install(ui.ctx());
         icon_action(ui, Icon::Undo, "Undo");
-        tool_button(ui, false, Icon::Brush, "Brush");
-        counted_action(ui, Icon::Sync, "Sync", "↑1");
+        ui.add_enabled_ui(false, |ui| IconAction::new(Icon::Brush, "Brush").tooltip().show(ui));
+        IconAction::new(Icon::Sync, "Sync").counts("↑1").show(ui);
         close_action(ui, "Close");
         more_action(ui, "More");
         dismiss_button(ui, "Dismiss");
-        icon_button(ui, Icon::Settings, "Settings", ButtonVariant::Secondary, Vec2::splat(28.0));
-        icon_text_button(ui, Icon::Add, "New", ButtonVariant::Primary);
-        compact_icon_text_button(ui, true, Icon::RunCell, "Run", ButtonVariant::Secondary);
-        refresh(ui, Icon::Refresh, "Refresh", 28.0);
+        Button::icon_only(Icon::Settings, "Settings").min_size(Vec2::splat(28.0)).show(ui);
+        Button::new("New").icon(Icon::Add).variant(ButtonVariant::Primary).show(ui);
+        Button::new("Run").icon(Icon::RunCell).compact().show(ui);
+        Button::icon_only(Icon::Refresh, "Refresh").min_size(egui::Vec2::splat(28.0)).show(ui).on_hover_text("Refresh");
         crate::nav::nav_item(ui, Icon::Dashboard, "Overview", true);
     });
     let buttons: Vec<String> =

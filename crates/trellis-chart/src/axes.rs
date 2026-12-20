@@ -5,7 +5,7 @@
 
 use egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Shape, Stroke, Ui, Vec2};
 use trellis_egui::look::chart::{
-    CHART_COLOUR_BAR, CHART_COLOUR_BAR_STEPS, CHART_GRID, CHART_LABEL_SHARE, CHART_TICK, CHART_TICK_SPACING_X,
+    CHART_COLOUR_BAR, CHART_COLOUR_BAR_STEPS, CHART_GRID_WIDTH, CHART_LABEL_SHARE, CHART_TICK, CHART_TICK_SPACING_X,
     CHART_TICK_SPACING_Y,
 };
 use trellis_egui::look::{Ink, LABEL_SIZE, SMALL_SIZE, SPACE_M, SPACE_S, SPACE_XS};
@@ -141,7 +141,7 @@ impl Axes {
     pub fn paint_ground(&self, painter: &Painter, scene: &Scene, ink: &Inks) {
         let plot = self.transform.plot;
         painter.rect_filled(plot, 0, ink.colours.plot);
-        let grid = Stroke::new(CHART_GRID, ink.colours.grid);
+        let grid = Stroke::new(CHART_GRID_WIDTH, ink.colours.grid);
         if scene.y.is_continuous() {
             for (value, _) in labels(&self.y, &scene.y) {
                 let y = self.transform.y.place(value);
@@ -163,7 +163,7 @@ impl Axes {
     /// The baselines, ticks, labels, titles and colour bar, over the marks.
     pub fn paint_frame(&self, ui: &Ui, painter: &Painter, scene: &Scene, ink: &Inks) {
         let plot = self.transform.plot;
-        let axis = Stroke::new(CHART_GRID, ink.colours.axis);
+        let axis = Stroke::new(CHART_GRID_WIDTH, ink.colours.axis);
         painter.line_segment([plot.left_bottom(), plot.right_bottom()], axis);
         painter.line_segment([plot.left_top(), plot.left_bottom()], axis);
         self.x_labels(ui, painter, scene, ink, axis);
@@ -223,7 +223,7 @@ impl ColourBar {
         let rect = self.rect;
         // Each band takes the scale's colour at its middle.
         let colours: Vec<Color32> = (0..CHART_COLOUR_BAR_STEPS)
-            .map(|index| ink.scale_colour((index as f32 + 0.5) / CHART_COLOUR_BAR_STEPS as f32, self.scale))
+            .map(|index| ink.scale_colour((f32::from(index) + 0.5) / f32::from(CHART_COLOUR_BAR_STEPS), self.scale))
             .collect();
         gradient(painter, rect, egui::Direction::BottomUp, &colours);
         let along = Scale { low: self.scale.low, high: self.scale.high, from: rect.bottom(), to: rect.top() };
