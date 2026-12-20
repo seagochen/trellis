@@ -574,14 +574,13 @@ mod tests {
         }
         fn list(&self, dir: &Path) -> Vec<PathBuf> {
             let under = |names: &[&str]| names.iter().map(|name| dir.join(name)).collect();
-            match dir.to_str() {
-                Some("/System/Library/AssetsV2") => under(&[
-                    "com_apple_MobileAsset_Font7",
-                    "com_apple_MobileAsset_Font8",
-                    "com_apple_MobileAsset_Other",
-                ]),
-                Some("/System/Library/AssetsV2/com_apple_MobileAsset_Font8") => under(&["b2.asset"]),
-                _ => Vec::new(),
+            // Compared as paths, by component: joined on Windows, a path's separators differ.
+            if dir == Path::new("/System/Library/AssetsV2") {
+                under(&["com_apple_MobileAsset_Font7", "com_apple_MobileAsset_Font8", "com_apple_MobileAsset_Other"])
+            } else if dir == Path::new("/System/Library/AssetsV2/com_apple_MobileAsset_Font8") {
+                under(&["b2.asset"])
+            } else {
+                Vec::new()
             }
         }
     }
