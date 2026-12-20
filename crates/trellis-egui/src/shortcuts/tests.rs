@@ -389,3 +389,29 @@ fn the_bindings_outlive_a_thread_that_panicked_holding_them() {
     use_overrides(&BTreeMap::new());
     assert!(overrides().is_empty());
 }
+
+#[test]
+fn key_caps_are_as_tall_as_a_key_and_stay_inside_a_row_either_way() {
+    for theme in crate::look::Theme::ALL {
+        let ctx = crate::testing::in_theme(theme);
+        let mut caps = egui::Rect::NOTHING;
+        let mut rows = Vec::new();
+        frame_ctx(&ctx, Vec::new(), |ui| {
+            caps = ui.scope(|ui| keycaps(ui, "Ctrl+1 / 2")).response.rect;
+            for align in
+                [egui::Layout::left_to_right(egui::Align::Center), egui::Layout::right_to_left(egui::Align::Center)]
+            {
+                let size = egui::vec2(200.0, crate::look::ROW_HEIGHT);
+                let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+                let mut inside = ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(align));
+                keycaps(&mut inside, "Ctrl+1");
+                rows.push((rect, inside.min_rect()));
+            }
+        });
+        let name = theme.name();
+        assert!(caps.height() < crate::look::CONTROL_HEIGHT, "{name}: caps {} tall", caps.height());
+        for (row, drawn) in rows {
+            assert!(row.contains_rect(drawn), "{name}: caps {drawn:?} outside the row {row:?}");
+        }
+    }
+}
