@@ -11,7 +11,8 @@
 //! - [`number`]: a number typed or dragged, at a control's height;
 //! - [`chip`](mod@chip): small tinted tags, whole, cut or wrapped to a width, or painted where
 //!   no widget is laid out;
-//! - [`choice`]: sliders, toggles, captions that open a menu, and suggestion lists.
+//! - [`choice`]: sliders, continuous or over a few stops, toggles, captions that open a menu,
+//!   and suggestion lists.
 
 pub mod button;
 pub mod chip;
@@ -26,7 +27,7 @@ pub use button::{
     more_action, primary_button, secondary_button, wrap_before,
 };
 pub use chip::{Chip, paint_chip, tag_frame};
-pub use choice::{Suggestion, slider, suggestions, text_menu_button, toggle};
+pub use choice::{Suggestion, slider, stepped_slider, suggestions, text_menu_button, toggle};
 pub use combo::{ComboBox, combo_box, combo_option};
 pub use field::{
     PathAction, PathFieldResponse, browse_field, field_error, field_hint, field_label, info, path_field, search_field,

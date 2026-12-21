@@ -31,6 +31,8 @@ pub struct State {
     port: u16,
     limit: f64,
     scale: f32,
+    quality: usize,
+    strength: usize,
 }
 
 impl Default for State {
@@ -50,6 +52,8 @@ impl Default for State {
             port: 8080,
             limit: 12.5,
             scale: 1.0,
+            quality: 2,
+            strength: 10,
         }
     }
 }
@@ -279,7 +283,11 @@ fn painted_chips(ui: &mut Ui) {
     });
 }
 
-/// The toggle, sliders, combo boxes (plain, compact, empty) and a caption opening a slider.
+/// The stops of the short stepped slider.
+const QUALITIES: [&str; 4] = ["Draft", "Normal", "Fine", "Best"];
+
+/// The toggle, sliders (continuous, and stepped over a short and a dense scale at a narrow and
+/// a wide width), combo boxes (plain, compact, empty) and a caption opening a slider.
 fn choosing(ui: &mut Ui, state: &mut State) {
     ui.horizontal_wrapped(|ui| {
         controls::toggle(ui, &mut state.on, "Show hidden files");
@@ -287,6 +295,23 @@ fn choosing(ui: &mut Ui, state: &mut State) {
         controls::slider(ui, Slider::new(&mut state.amount, 0.0..=100.0).text("Opacity"));
         let mut fixed = 60.0_f32;
         layout::enabled(ui, false, |ui| controls::slider(ui, Slider::new(&mut fixed, 0.0..=100.0).text("disabled")));
+    });
+    ui.add_space(tokens::SPACE_S);
+    let percents: Vec<String> = (0..=20).map(|stop| format!("{}%", stop * 5)).collect();
+    for (width, name) in [(tokens::FORM_LABEL_WIDTH, "narrow"), (tokens::DIALOG_NARROW_WIDTH, "wide")] {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().slider_width = width;
+            controls::stepped_slider(ui, &mut state.quality, &QUALITIES);
+            ui.add_space(tokens::SPACE_L);
+            controls::stepped_slider(ui, &mut state.strength, &percents);
+            caption(ui, name);
+        });
+        ui.add_space(tokens::SPACE_XS);
+    }
+    ui.horizontal(|ui| {
+        let mut fixed = 1;
+        layout::enabled(ui, false, |ui| controls::stepped_slider(ui, &mut fixed, &QUALITIES));
+        caption(ui, "disabled");
     });
     ui.add_space(tokens::SPACE_S);
     ui.horizontal_wrapped(|ui| {
