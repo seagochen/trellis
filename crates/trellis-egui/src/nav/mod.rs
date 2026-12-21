@@ -20,7 +20,7 @@ use std::sync::Arc;
 
 use egui::{Color32, FontId, Galley, Rect, Ui};
 
-use crate::look::{BADGE_HEIGHT, LABEL_SIZE, MIX_INAPPLICABLE, Palette, SPACE_S, SPACE_XS, VEIL_HOVER};
+use crate::look::{BADGE_HEIGHT, DisabledStyle, LABEL_SIZE, MIX_INAPPLICABLE, Palette, SPACE_S, SPACE_XS, VEIL_HOVER};
 
 pub use bars::{StatusEmphasis, activity_item, activity_text_item, status_item};
 pub use menu::{
@@ -41,18 +41,15 @@ pub(crate) fn line(ui: &Ui, text: &str, size: f32) -> Arc<Galley> {
 }
 
 /// The name of a part one acts on (a menu entry, a tab, a row) laid out as [`line`] does:
-/// italic while disabled where the look has a [`DisabledStyle`](crate::look::DisabledStyle).
+/// in the look's [`DisabledStyle`] while it has one ([`DisabledStyle::text_format`]).
 pub(crate) fn name_line(ui: &Ui, text: &str, size: f32) -> Arc<Galley> {
-    if crate::look::DisabledStyle::of(ui).is_none() {
-        return line(ui, text, size);
+    match DisabledStyle::of(ui) {
+        Some(style) => {
+            let format = style.text_format(FontId::proportional(size));
+            ui.painter().layout_job(egui::text::LayoutJob::single_section(text.to_owned(), format))
+        }
+        None => line(ui, text, size),
     }
-    let format = egui::TextFormat {
-        font_id: FontId::proportional(size),
-        color: Color32::PLACEHOLDER,
-        italics: true,
-        ..Default::default()
-    };
-    ui.painter().layout_job(egui::text::LayoutJob::single_section(text.to_owned(), format))
 }
 
 /// Paint `galley` (laid out by [`line`]) in `ink`, with its left end at `x`, centred on

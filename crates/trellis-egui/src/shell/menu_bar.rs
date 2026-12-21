@@ -5,8 +5,8 @@
 use egui::{Id, InnerResponse, Popup, Response, Sense, Ui};
 
 use crate::look::shell::MENU_BAR_MENU_WIDTH;
-use crate::look::{BODY_SIZE, CONTROL_HEIGHT, Palette, RADIUS_SMALL, ROW_HEIGHT, SPACE_S, VEIL_BAR};
-use crate::nav::{line, paint_line};
+use crate::look::{BODY_SIZE, CONTROL_HEIGHT, DisabledStyle, Palette, RADIUS_SMALL, ROW_HEIGHT, SPACE_S, VEIL_BAR};
+use crate::nav::{name_line, paint_line};
 
 /// Where the menu bar's open menu is kept between frames, for moving to another name.
 fn open_key() -> Id {
@@ -14,17 +14,26 @@ fn open_key() -> Id {
 }
 
 /// A menu's name in a menu bar (`File`, `Edit`): muted at rest, filled under the pointer and
-/// while its menu is open. [`menu`] opens its entries; this is the name alone.
+/// while its menu is open. [`menu`] opens its entries; this is the name alone. Disabled where
+/// the look has a [`DisabledStyle`], drawn in it with a dashed frame, its name italic.
 pub fn menu_bar_item(ui: &mut Ui, text: &str) -> Response {
     let palette = Palette::of(ui);
-    let galley = line(ui, text, BODY_SIZE);
+    let disabled = DisabledStyle::of(ui);
+    let galley = name_line(ui, text, BODY_SIZE);
     let height = ui.available_height().clamp(ROW_HEIGHT, CONTROL_HEIGHT);
     let (rect, response) = ui.allocate_exact_size(egui::vec2(galley.size().x + 2.0 * SPACE_S, height), Sense::click());
     let lit = Popup::is_id_open(ui.ctx(), Popup::default_response_id(&response)) || response.hovered();
     if lit {
         ui.painter().rect_filled(rect, RADIUS_SMALL, palette.veil(VEIL_BAR));
     }
-    let ink = if lit { palette.text } else { palette.text_muted };
+    let ink = match disabled {
+        Some(style) => {
+            style.paint_outline(ui.painter(), rect, f32::from(RADIUS_SMALL));
+            style.text
+        }
+        None if lit => palette.text,
+        None => palette.text_muted,
+    };
     paint_line(ui, galley, rect.left() + SPACE_S, rect, ink);
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, text));
     response

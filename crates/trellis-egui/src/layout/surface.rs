@@ -89,7 +89,9 @@ pub fn narrow<R>(ui: &mut Ui, width: f32, contents: impl FnOnce(&mut Ui) -> R) -
 /// parameters): the folding mark ([`crate::icons::paint_fold_before`]) then the title, and
 /// `summary` in muted text beside it saying what is folded away (none without it); the whole
 /// title row folds and unfolds it. `id_salt`, salted with `ui`'s id, keeps whether it is open:
-/// cards with the same salt under different parents fold apart. The card's response.
+/// cards with the same salt under different parents fold apart. Disabled, it does not fold,
+/// and where the look has a [`DisabledStyle`] its title row is drawn in it, the title italic.
+/// The card's response.
 pub fn collapsible_card(
     ui: &mut Ui,
     id_salt: impl egui::AsIdSalt,
@@ -107,7 +109,8 @@ pub fn collapsible_card(
         if header.hovered() {
             ui.painter().rect_filled(rect, RADIUS, palette.veil(VEIL_HOVER));
         }
-        let text_left = crate::icons::paint_fold_before(ui.painter(), rect.left(), rect.center().y, !open, Ink::Text);
+        let mark = if DisabledStyle::of(ui).is_some() { Ink::Disabled } else { Ink::Text };
+        let text_left = crate::icons::paint_fold_before(ui.painter(), rect.left(), rect.center().y, !open, mark);
         let heading = ui.painter().layout_job(card_heading(ui, title, summary, &palette));
         let at = egui::pos2(text_left, rect.center().y - heading.size().y / 2.0);
         ui.painter().with_clip_rect(rect.intersect(ui.clip_rect())).galley(at, heading, palette.text);
@@ -121,12 +124,16 @@ pub fn collapsible_card(
     })
 }
 
-/// A [`collapsible_card`]'s title row: `title` in the buttons' text, `summary` small and muted
-/// after it.
+/// A [`collapsible_card`]'s title row: `title` in the buttons' text (in the look's
+/// [`DisabledStyle`] where it has one), `summary` small and muted after it.
 fn card_heading(ui: &Ui, title: &str, summary: Option<&str>, palette: &Palette) -> egui::text::LayoutJob {
     let mut heading = egui::text::LayoutJob::default();
     let font = ui.style().text_styles.get(&egui::TextStyle::Button).cloned().unwrap_or_default();
-    heading.append(title, 0.0, egui::TextFormat { font_id: font, color: palette.text, ..Default::default() });
+    let format = match DisabledStyle::of(ui) {
+        Some(style) => style.text_format(font),
+        None => egui::TextFormat { font_id: font, color: palette.text, ..Default::default() },
+    };
+    heading.append(title, 0.0, format);
     if let Some(summary) = summary {
         let format = egui::TextFormat {
             font_id: egui::FontId::proportional(SMALL_SIZE),
@@ -274,7 +281,7 @@ pub fn option_card<'a>(ui: &mut Ui, icon: impl Into<ImageSource<'a>>, title: &st
     let disabled = DisabledStyle::of(ui);
     let icon = icon.into();
     let (title, ink) = match disabled {
-        Some(style) => (DisabledStyle::words(RichText::new(title).strong().color(style.text)), Ink::Disabled),
+        Some(style) => (style.words(RichText::new(title).strong()), Ink::Disabled),
         None => (RichText::new(title).strong().color(palette.text), Ink::Accent),
     };
     choice_card(ui, false, |ui| {

@@ -4,12 +4,12 @@
 
 use std::sync::Arc;
 
-use egui::text::{LayoutJob, LayoutSection, TextWrapping};
+use egui::text::{LayoutJob, LayoutSection, TextFormat, TextWrapping};
 use egui::{Color32, FontId, Galley, Painter, Rect, RichText, Ui};
 use trellis_i18n::{Arg, Catalog, Fitted};
 use unicode_segmentation::UnicodeSegmentation;
 
-use crate::look::{Ink, Palette};
+use crate::look::{DisabledStyle, Ink, Palette};
 
 /// Full-width punctuation a line must not start with. epaint's line breaker keeps `、` and `。`
 /// off a line start, not these.
@@ -186,28 +186,29 @@ pub enum Shorten {
 /// was painted, so a description after it can use the rest ([`Rect::NOTHING`] when
 /// [`Shorten::WholeOrNothing`] left it out).
 pub fn paint(painter: &Painter, rect: Rect, text: &str, size: f32, ink: Ink, shorten: Shorten) -> Rect {
-    paint_slanted(painter, rect, text, size, ink.resolve_ctx(painter.ctx()), shorten, false)
+    paint_name(painter, rect, text, size, ink.resolve_ctx(painter.ctx()), shorten, None)
 }
 
-/// [`paint`] in a colour the caller worked out, italic when `italics`: the name of a part
-/// that cannot be used now ([`DisabledStyle`](crate::look::DisabledStyle)).
-pub(crate) fn paint_slanted(
+/// [`paint`] in a colour the caller worked out: the name of a part one acts on (a row's, a
+/// header's), drawn in the look's [`DisabledStyle`] instead of `ink` while it has one
+/// (`disabled`, [`DisabledStyle::of`]).
+pub(crate) fn paint_name(
     painter: &Painter,
     rect: Rect,
     text: &str,
     size: f32,
     ink: Color32,
     shorten: Shorten,
-    italics: bool,
+    disabled: Option<DisabledStyle>,
 ) -> Rect {
     let font = FontId::proportional(size);
+    let (format, ink) = match disabled {
+        Some(style) => (style.text_format(font), style.text),
+        None => (TextFormat::simple(font, ink), ink),
+    };
     let lay = |text: String, one_line: bool| {
-        let mut job = if one_line {
-            LayoutJob::simple_singleline(text, font.clone(), ink)
-        } else {
-            LayoutJob::simple(text, font.clone(), ink, f32::INFINITY)
-        };
-        job.sections.iter_mut().for_each(|section| section.format.italics = italics);
+        let mut job = LayoutJob::single_section(text, format.clone());
+        job.break_on_newline = !one_line;
         job
     };
     let galley = match shorten {

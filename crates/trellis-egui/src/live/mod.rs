@@ -310,7 +310,8 @@ impl Live {
                 (response, Some(view), None)
             }
             Mode::Scene => {
-                let (rect, response) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
+                let (whole, response) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
+                let rect = crate::canvas::view_inside_edge(ui, whole);
                 // Opaque in every theme, glass included: the picture's ground.
                 ui.painter_at(rect).rect_filled(rect, 0.0, palette.canvas);
                 let size = picture.map_or(rect.size(), |picture| picture.size);

@@ -7,7 +7,7 @@
 
 use egui::{Color32, Pos2, Rect, Sense, Stroke, Ui, Vec2, WidgetInfo, WidgetType};
 use trellis_egui::look::chart::{CHART_GAP, CHART_KEY, CHART_LEGEND_VEIL, CHART_LINE_WIDTH, CHART_MARKER};
-use trellis_egui::look::{MarkerShape, Palette, SPACE_L, SPACE_XS};
+use trellis_egui::look::{DisabledStyle, MarkerShape, Palette, SPACE_L, SPACE_XS};
 
 use crate::paint::{Inks, line, marker, marker_shapes, rect_edge};
 use crate::scene::{Key, Scene, Tag};
@@ -80,8 +80,17 @@ fn entry_ui(ui: &mut Ui, id: egui::Id, scene: &Scene, ink: &Inks, key: EntryKey,
     let palette = Palette::of(ui);
     let hidden = state.is_hidden(semantic, label);
     let font = egui::TextStyle::Body.resolve(ui.style());
-    let ink_text = if hidden { palette.text_muted } else { palette.text };
-    let galley = ui.painter().layout_no_wrap(label.to_owned(), font, ink_text);
+    let (galley, ink_text) = match DisabledStyle::of(ui) {
+        Some(style) => {
+            let mut job = egui::text::LayoutJob::single_section(label.to_owned(), style.text_format(font));
+            job.break_on_newline = false;
+            (ui.painter().layout_job(job), style.text)
+        }
+        None => {
+            let ink = if hidden { palette.text_muted } else { palette.text };
+            (ui.painter().layout_no_wrap(label.to_owned(), font, ink), ink)
+        }
+    };
     let height = galley.size().y.max(CHART_KEY);
     let size = Vec2::new(CHART_KEY + SPACE_XS + galley.size().x + SPACE_XS, height);
     let (rect, _) = ui.allocate_exact_size(size, Sense::hover());

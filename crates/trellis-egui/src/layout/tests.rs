@@ -387,6 +387,48 @@ fn a_board_keeps_to_its_room_in_every_theme() {
     }
 }
 
+/// A card let go over a board's column is dropped there while the board is enabled; disabled,
+/// the board takes no drop and its columns are not lit under the card.
+#[test]
+fn a_disabled_board_takes_no_drop() {
+    use std::cell::Cell;
+    let columns = vec![
+        Column { title: "To do".to_string(), items: vec![1u32], empty: String::new() },
+        Column { title: "Done".to_string(), items: Vec::new(), empty: "Nothing yet".to_string() },
+    ];
+    for on in [true, false] {
+        let ctx = themed(false);
+        let palette = crate::look::Palette::of_ctx(&ctx);
+        let (room, dropped) = (Cell::new(Rect::NOTHING), Cell::new(None));
+        let draw = |events| {
+            frame_ctx(&ctx, events, |ui| {
+                crate::layout::enabled(ui, on, |ui| {
+                    room.set(ui.max_rect());
+                    let now = kanban(ui, "board", &columns, |ui, item| {
+                        kanban_card(ui, item, true, |ui| {
+                            ui.label(item.to_string());
+                        });
+                    });
+                    if let Some(drop) = now {
+                        dropped.set(Some((drop.item, drop.column)));
+                    }
+                });
+            })
+        };
+        draw(Vec::new());
+        egui::DragAndDrop::set_payload(&ctx, 9u32);
+        let over = pos2(room.get().left() + room.get().width() * 0.75, room.get().top() + 120.0);
+        draw(vec![Event::PointerMoved(over)]);
+        let output = draw(Vec::new());
+        let lit = crate::testing::shapes(&output.shapes)
+            .into_iter()
+            .any(|shape| matches!(shape, Shape::Rect(rect) if rect.stroke == palette.press_line(palette.accent_ink)));
+        draw(vec![pointer(over, false)]);
+        assert_eq!(lit, on, "enabled {on}: the column under the card lit");
+        assert_eq!(dropped.get(), on.then_some((9, 1)), "enabled {on}");
+    }
+}
+
 /// A foldable card opens on a click on its title; a choice card answers clicks only while
 /// its `Ui` is enabled; an option card is disabled the same way.
 #[test]

@@ -23,7 +23,7 @@ use crate::look::shell::{
     COMMAND_CENTRE_MAX_WIDTH, COMMAND_CENTRE_MIN_WIDTH, COMMAND_CENTRE_SHARE, TITLE_BAR_HEIGHT, WINDOW_BUTTON_WIDTH,
     WINDOW_CLOSE_HOVER as CLOSE_HOVER, WINDOW_CLOSE_INK, WINDOW_MAC_BUTTONS,
 };
-use crate::look::{ACTION_SIZE, CONTROL_HEIGHT, ICON_SIZE, Palette, SPACE_M, SPACE_S};
+use crate::look::{ACTION_SIZE, CONTROL_HEIGHT, DisabledStyle, ICON_SIZE, Palette, SPACE_M, SPACE_S};
 use crate::window::{behind_dialog, maximized, resize_from_edges, set_bar, set_space};
 
 /// Whether the program's bar is the window's title bar: everywhere but macOS, which keeps
@@ -173,8 +173,11 @@ fn raw_pointer(ui: &Ui, rect: Rect) -> (bool, bool) {
 }
 
 /// Whether the pointer is over `button` (its `response`) and whether it clicked it, read past a
-/// dialog in front when `blocked`.
+/// dialog in front when `blocked`; neither while `ui` is disabled.
 fn hit(platform: Platform, ui: &Ui, button: Button, response: &egui::Response, blocked: bool) -> (bool, bool) {
+    if !ui.is_enabled() {
+        return (false, false);
+    }
     let (raw_hovered, raw_clicked) = if blocked { raw_pointer(ui, response.rect) } else { (false, false) };
     // The system has the pointer over maximize (for its snap layouts): its highlight comes from there.
     let snap = button == Button::Maximize && platform.system_frame() && trellis_winframe::maximize_hovered();
@@ -184,7 +187,8 @@ fn hit(platform: Platform, ui: &Ui, button: Button, response: &egui::Response, b
 /// Close, maximize (restore) and minimize, right to left in a right-to-left layout, when
 /// the bar draws them ([`drawn`]); where the maximize button is ([`Rect::NOTHING`] when none
 /// is drawn). They work behind a dialog too: the bar must still move, minimize and close the
-/// window.
+/// window. Disabled with the `Ui` ([`layout::enabled`](crate::layout::enabled)) they do not,
+/// drawn where the look has a [`DisabledStyle`] in it with a dashed frame.
 pub fn buttons(ui: &mut Ui) -> Rect {
     buttons_on(Platform::current(), ui)
 }
@@ -205,7 +209,13 @@ fn buttons_on(platform: Platform, ui: &mut Ui) -> Rect {
         }
         let (hovered, clicked) = hit(platform, ui, button, &response, blocked);
         let (icon, id, command) = button.spec(is_maximized);
-        let (fill, ink) = button.colours(hovered, &Palette::of(ui));
+        let (fill, ink) = match DisabledStyle::of(ui) {
+            Some(style) => {
+                style.paint_outline(ui.painter(), rect, 0.0);
+                (Color32::TRANSPARENT, style.icon)
+            }
+            None => button.colours(hovered, &Palette::of(ui)),
+        };
         paint(ui, rect, icon, fill, ink);
         let label = crate::words().text(id);
         response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &label));
@@ -548,6 +558,51 @@ mod tests {
                 });
             });
             output.textures_delta.clear();
+        }
+    }
+
+    /// Disabled with the `Ui`, the window's buttons send nothing when clicked, behind a dialog
+    /// or not; under high contrast they are framed in the look's disabled colour in dashes,
+    /// and elsewhere add no line of their own to egui's fade.
+    #[test]
+    fn disabled_window_buttons_send_nothing() {
+        for theme in crate::look::Theme::ALL {
+            let style = theme.palette().disabled_style();
+            for on in [true, false] {
+                let ctx = crate::testing::in_theme(theme);
+                crate::testing::with_icons(&ctx);
+                let maximize = std::cell::Cell::new(Rect::NOTHING);
+                let run = |events: Vec<Event>| {
+                    let input = RawInput {
+                        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(400.0, 300.0))),
+                        events,
+                        ..RawInput::default()
+                    };
+                    let mut output = ctx.run_ui(input, |ui| {
+                        let layout = egui::Layout::right_to_left(egui::Align::Center);
+                        ui.allocate_ui_with_layout(Vec2::new(400.0, 30.0), layout, |ui| {
+                            maximize.set(crate::layout::enabled(ui, on, |ui| buttons_on(Platform::Linux, ui)).inner);
+                        });
+                    });
+                    output.textures_delta.clear();
+                    output
+                };
+                run(Vec::new());
+                let at = maximize.get().center();
+                run(vec![Event::PointerMoved(at), press(at, true)]);
+                let output = run(vec![press(at, false)]);
+                let sent = output.viewport_output.get(&ViewportId::ROOT).map_or(0, |viewport| viewport.commands.len());
+                assert_eq!(sent > 0, on, "{} enabled {on}: sent {sent}", theme.label());
+                let dashes = crate::testing::shapes(&output.shapes)
+                    .into_iter()
+                    .filter(|shape| {
+                        matches!(shape, egui::Shape::LineSegment { stroke, .. }
+                            if style.is_some_and(|style| stroke.color == style.border))
+                    })
+                    .count();
+                let expected = !on && style.is_some();
+                assert_eq!(dashes > 8, expected, "{} enabled {on}: {dashes} dashes", theme.label());
+            }
         }
     }
 

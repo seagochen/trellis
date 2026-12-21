@@ -1,9 +1,9 @@
 //! A board of columns of cards dragged between them, and a progress track.
 
-use egui::{Response, RichText, Ui, UiBuilder};
+use egui::{Color32, Response, RichText, Ui, UiBuilder};
 
 use crate::look::{
-    CARD_RADIUS, KANBAN_COLUMN_MIN_WIDTH, KANBAN_MIN_HEIGHT, PROGRESS_HEIGHT, Palette, SPACE_S, SPACE_XS,
+    CARD_RADIUS, DisabledStyle, KANBAN_COLUMN_MIN_WIDTH, KANBAN_MIN_HEIGHT, PROGRESS_HEIGHT, Palette, SPACE_S, SPACE_XS,
 };
 
 /// One column of a board: its title, its cards' items, and what an empty one says.
@@ -28,7 +28,8 @@ pub struct Dropped<T> {
 /// A board: `columns` side by side, each its title and count over a drop zone whose cards
 /// (`card`, one per item) scroll on their own; `id_salt` keeps the columns' scroll positions.
 /// What was dropped this frame: a card's payload (see [`kanban_card`]) and the column it was
-/// dropped on.
+/// dropped on. Disabled with the `Ui` ([`layout::enabled`](super::enabled)), its columns take
+/// no drop, their edges dashed where the look has a [`DisabledStyle`].
 #[expect(
     clippy::disallowed_methods,
     reason = "a Trellis surface: egui's Frame made here in the look's colours and margins"
@@ -70,7 +71,7 @@ pub fn kanban<T: Clone + Send + Sync + 'static>(
                     .height();
                 // What is left below the title row, inside the zone's border and margin.
                 let body = (height - title - gap.y - inner.y).max(0.0);
-                let (_, payload) = ui.dnd_drop_zone::<T, ()>(frame, |ui| {
+                let payload = drop_zone::<T>(ui, frame, |ui| {
                     ui.set_width(width - inner.x);
                     ui.set_min_height(body);
                     column_cards(ui, (&id_salt, index), column, body, &mut card);
@@ -82,6 +83,28 @@ pub fn kanban<T: Clone + Send + Sync + 'static>(
         }
     });
     dropped
+}
+
+/// A column's zone in `frame` around `contents`, which takes a dragged card: egui's drop zone
+/// while `ui` is enabled, what was dropped on it this frame. Disabled, the zone as egui draws
+/// it at rest that takes nothing, its edge dashed where the look has a [`DisabledStyle`].
+fn drop_zone<T: Send + Sync + 'static>(
+    ui: &mut Ui,
+    frame: egui::Frame,
+    contents: impl FnOnce(&mut Ui),
+) -> Option<std::sync::Arc<T>> {
+    if ui.is_enabled() {
+        return ui.dnd_drop_zone::<T, ()>(frame, contents).1;
+    }
+    let resting = ui.visuals().widgets.inactive;
+    let disabled = DisabledStyle::of(ui);
+    let edge = if disabled.is_some() { Color32::TRANSPARENT } else { resting.bg_stroke.color };
+    let frame = frame.fill(resting.bg_fill).stroke(egui::Stroke::new(resting.bg_stroke.width, edge));
+    let shown = frame.show(ui, contents);
+    if let Some(style) = disabled {
+        style.paint_outline(ui.painter(), shown.response.rect, f32::from(CARD_RADIUS));
+    }
+    None
 }
 
 /// A column's cards in their own scroll area `height` tall, or what an empty one says.
@@ -107,7 +130,8 @@ fn column_cards<T>(
 /// on it reaches the card (its buttons stay on top). `draggable`, it carries `payload` to
 /// another column; then its response, for the page's own extras (a context menu). The payload
 /// names the card itself (the item, or its id), not its place in a column: the program's
-/// columns may change while it is dragged.
+/// columns may change while it is dragged. Disabled with the `Ui`, it cannot be dragged, and a
+/// draggable one's edge is dashed where the look has a [`DisabledStyle`].
 pub fn kanban_card<T: Clone + Send + Sync + 'static>(
     ui: &mut Ui,
     payload: &T,
@@ -115,11 +139,19 @@ pub fn kanban_card<T: Clone + Send + Sync + 'static>(
     contents: impl FnOnce(&mut Ui),
 ) -> Option<Response> {
     let sense = if draggable { egui::Sense::click_and_drag() } else { egui::Sense::hover() };
+    let disabled = DisabledStyle::of(ui).filter(|_| draggable);
     let scoped = ui.scope_builder(UiBuilder::new().sense(sense), |ui| {
-        super::card(ui, |ui| {
+        let mut frame = super::card_frame(ui);
+        if disabled.is_some() {
+            frame.stroke.color = Color32::TRANSPARENT;
+        }
+        let shown = super::framed(ui, frame, |ui| {
             ui.style_mut().interaction.selectable_labels = false;
             contents(ui);
-        })
+        });
+        if let Some(style) = disabled {
+            style.paint_outline(ui.painter(), shown.response.rect, f32::from(CARD_RADIUS));
+        }
     });
     if !draggable {
         return None;

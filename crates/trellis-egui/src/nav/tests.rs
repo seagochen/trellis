@@ -998,3 +998,74 @@ fn a_count_pill_on_the_chrome_is_the_accent() {
         assert!(pill, "{}: the pill in the accent", theme.name());
     }
 }
+
+/// The meshes `output` painted: the icons, with the icon loader of the tests.
+fn meshes(output: &egui::FullOutput) -> usize {
+    crate::testing::shapes(&output.shapes).into_iter().filter(|shape| matches!(shape, Shape::Mesh(_))).count()
+}
+
+/// Disabled, an editor tab answers no pointer: under it, it shows no close button, and a
+/// click where the button is closes nothing; enabled, it shows the button and closes.
+#[test]
+fn a_disabled_editor_tab_neither_shows_its_close_button_nor_closes() {
+    for theme in crate::look::Theme::ALL {
+        let ctx = crate::testing::in_theme(theme);
+        with_icons(&ctx);
+        let tab = EditorTab {
+            name: "lib.rs",
+            icon: icon(),
+            tint: Ink::Accent,
+            selected: false,
+            pane_chosen: true,
+            dirty: false,
+            conflict: false,
+        };
+        for on in [true, false] {
+            let mut rect = Rect::NOTHING;
+            let draw = |events: Vec<Event>, rect: &mut Rect, closed: &mut bool| {
+                frame_ctx(&ctx, events, |ui| {
+                    let shown = crate::layout::enabled(ui, on, |ui| editor_tab(ui, &tab)).inner;
+                    *rect = shown.response.rect;
+                    *closed |= shown.close;
+                })
+            };
+            let mut closed = false;
+            draw(Vec::new(), &mut rect, &mut closed);
+            let close = egui::pos2(rect.right() - CONTROL_HEIGHT / 2.0, rect.center().y);
+            draw(vec![Event::PointerMoved(close)], &mut rect, &mut closed);
+            let hovered = draw(Vec::new(), &mut rect, &mut closed);
+            assert_eq!(meshes(&hovered), if on { 2 } else { 1 }, "{} enabled {on}: the close button", theme.label());
+            for event in click(close) {
+                draw(vec![event], &mut rect, &mut closed);
+            }
+            assert_eq!(closed, on, "{} enabled {on}", theme.label());
+        }
+    }
+}
+
+/// Disabled, a section's header shows no actions under the pointer and does not fold.
+#[test]
+fn a_disabled_section_header_shows_no_actions_and_does_not_fold() {
+    use std::cell::Cell;
+    for on in [true, false] {
+        let ctx = themed(false);
+        let (folded, rect, acted) = (Cell::new(false), Cell::new(Rect::NOTHING), Cell::new(false));
+        let draw = |events: Vec<Event>| {
+            frame_ctx(&ctx, events, |ui| {
+                crate::layout::enabled(ui, on, |ui| {
+                    let mut now = folded.get();
+                    rect.set(section_header(ui, "Outline", None, &mut now, |_| acted.set(true)).rect);
+                    folded.set(now);
+                });
+            });
+        };
+        draw(Vec::new());
+        let at = egui::pos2(rect.get().left() + 40.0, rect.get().center().y);
+        draw(vec![Event::PointerMoved(at)]);
+        draw(Vec::new());
+        for event in click(at) {
+            draw(vec![event]);
+        }
+        assert_eq!((acted.get(), folded.get()), (on, on), "enabled {on}");
+    }
+}

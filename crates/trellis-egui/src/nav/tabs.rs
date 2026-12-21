@@ -3,7 +3,7 @@
 
 use egui::{Color32, ImageSource, Rect, Response, RichText, Sense, Stroke, Ui, Vec2};
 
-use super::{badge, badge_width, faint, hover_fill, line, name_line, paint_line};
+use super::{badge, badge_width, faint, hover_fill, name_line, paint_line};
 use crate::icons;
 use crate::icons::Icon;
 use crate::look::{
@@ -32,7 +32,7 @@ pub fn segmented<T: PartialEq, S: AsRef<str>>(
             let (fill, stroke) = raised(&palette, selected);
             let text = segment_text(&palette, label.as_ref(), selected, false);
             let text = match disabled {
-                Some(style) => DisabledStyle::words(text.color(style.text)),
+                Some(style) => style.words(text),
                 None => text,
             };
             let button = egui::Button::new(text)
@@ -196,7 +196,9 @@ pub fn tab(ui: &mut Ui, label: &str, count: Option<usize>, selected: bool) -> Re
         ui.painter().rect_filled(rect, RADIUS, palette.accent_soft);
     }
     match disabled {
-        Some(style) => style.paint_underline(ui.painter(), rect),
+        Some(style) => {
+            style.paint_underline(ui.painter(), rect);
+        }
         None if selected => super::paint_chosen_underline(ui, rect),
         None => {}
     }
@@ -268,17 +270,23 @@ pub struct TabResponse {
 /// An editor tab, a tab strip's height: its icon and name, then a close button that shows
 /// while the tab is shown or under the pointer, or a dot when it has changes not saved; the
 /// tab shown has the page's colour and a line along its top (the accent's while its pane is
-/// chosen).
+/// chosen). Disabled, it neither shows its close button under the pointer nor closes; where
+/// the look has a [`DisabledStyle`] it is drawn in it with a dashed underline, its name italic.
 pub fn editor_tab(ui: &mut Ui, tab: &EditorTab<'_>) -> TabResponse {
     let palette = Palette::of(ui);
-    let ink = editor_tab_ink(&palette, tab);
-    let galley = line(ui, tab.name, BODY_SIZE);
+    let disabled = DisabledStyle::of(ui);
+    let ink = disabled.map_or_else(|| editor_tab_ink(&palette, tab), |style| style.text);
+    let galley = name_line(ui, tab.name, BODY_SIZE);
     let conflict_mark = conflict_mark(&palette, tab);
     let mark_width = if conflict_mark.is_some() { SPACE_XS + ICON_SMALL } else { 0.0 };
     let name_width = galley.size().x + mark_width;
     let width = (SPACE_M + ICON_SIZE + SPACE_S + name_width + SPACE_XS + CONTROL_HEIGHT).max(TAB_MIN_WIDTH);
     let (rect, response) = ui.allocate_exact_size(egui::vec2(width, TAB_HEIGHT), Sense::click());
     paint_editor_tab_ground(ui, rect, tab, response.hovered());
+    if let Some(style) = disabled {
+        // Above the line under the tabs, apart from it.
+        style.paint_underline(ui.painter(), rect.shrink2(Vec2::new(SPACE_S, SPACE_XXS)));
+    }
     let x = rect.left() + SPACE_M;
     let at = Rect::from_center_size(egui::pos2(x + ICON_SIZE / 2.0, rect.center().y), Vec2::splat(ICON_SIZE));
     icons::paint(ui.painter(), at, tab.icon.clone(), tab.tint);
@@ -292,7 +300,7 @@ pub fn editor_tab(ui: &mut Ui, tab: &EditorTab<'_>) -> TabResponse {
         egui::pos2(rect.right() - CONTROL_HEIGHT / 2.0, rect.center().y),
         Vec2::splat(DISMISS_SIZE),
     );
-    let over_tab = ui.rect_contains_pointer(rect);
+    let over_tab = ui.is_enabled() && ui.rect_contains_pointer(rect);
     let close = ui.interact(close_rect, response.id.with("close"), Sense::click());
     if close.hovered() {
         ui.painter().rect_filled(close_rect, RADIUS, palette.veil(VEIL_CLOSE));

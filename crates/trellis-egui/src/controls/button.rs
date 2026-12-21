@@ -154,7 +154,10 @@ pub(crate) fn outline(ui: &Ui, response: &Response) {
 /// [`DisabledStyle`].
 pub(crate) fn words(ui: &Ui, text: impl Into<RichText>) -> RichText {
     let text = text.into();
-    if DisabledStyle::of(ui).is_some() { DisabledStyle::words(text) } else { text }
+    match DisabledStyle::of(ui) {
+        Some(style) => style.words(text),
+        None => text,
+    }
 }
 
 /// A framed button's focus ring, a little outside its frame: inside, it would sink into the

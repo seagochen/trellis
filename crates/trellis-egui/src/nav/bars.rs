@@ -3,11 +3,11 @@
 
 use egui::{Color32, ImageSource, Rect, Response, Sense, Ui, Vec2};
 
-use super::{badge, badge_width, line, paint_line};
+use super::{badge, badge_width, name_line, paint_line};
 use crate::icons;
 use crate::look::{
-    ACTIVITY_SIZE, BADGE_HEIGHT, HEADLINE_SIZE, ICON_LARGE, ICON_SIZE, Palette, ROW_HEIGHT, SMALL_SIZE, SPACE_S,
-    SPACE_XS, SPACE_XXS, VEIL_BAR,
+    ACTIVITY_SIZE, BADGE_HEIGHT, DisabledStyle, HEADLINE_SIZE, ICON_LARGE, ICON_SIZE, Palette, ROW_HEIGHT, SMALL_SIZE,
+    SPACE_S, SPACE_XS, SPACE_XXS, VEIL_BAR,
 };
 
 /// What a status bar item stands on.
@@ -34,11 +34,16 @@ impl StatusEmphasis {
 
 /// An item of a status bar: `icon` and `text` (either may be missing) as tall as the bar,
 /// filled under the pointer or focused as `emphasis` says. The caller adds its tooltip.
+/// Disabled where the look has a [`DisabledStyle`], drawn in it on its background with a
+/// dashed frame, its text italic.
 pub fn status_item(ui: &mut Ui, icon: Option<ImageSource<'_>>, text: &str, emphasis: StatusEmphasis) -> Response {
     let palette = Palette::of(ui);
+    let disabled = DisabledStyle::of(ui);
     let (ink, fill, hover) = emphasis.colours(&palette);
-    let galley = (!text.is_empty()).then(|| line(ui, text, SMALL_SIZE));
     let padding = if fill.is_some() { SPACE_S } else { SPACE_XS };
+    // Off the accent, which the disabled colours are not held against.
+    let (ink, fill) = disabled.map_or((ink, fill), |style| (style.text, Some(style.background)));
+    let galley = (!text.is_empty()).then(|| name_line(ui, text, SMALL_SIZE));
     let icon_width = if icon.is_some() { ICON_SIZE } else { 0.0 };
     let gap = if icon.is_some() && galley.is_some() { SPACE_XS } else { 0.0 };
     let text_width = galley.as_ref().map_or(0.0, |galley| galley.size().x);
@@ -50,6 +55,9 @@ pub fn status_item(ui: &mut Ui, icon: Option<ImageSource<'_>>, text: &str, empha
     }
     if response.hovered() || response.has_focus() {
         ui.painter().rect_filled(rect, 0.0, hover);
+    }
+    if let Some(style) = disabled {
+        style.paint_outline(ui.painter(), rect, 0.0);
     }
     let mut x = rect.left() + padding;
     if let Some(icon) = icon {
@@ -66,7 +74,8 @@ pub fn status_item(ui: &mut Ui, icon: Option<ImageSource<'_>>, text: &str, empha
 
 /// A button of an activity bar: `icon` (large) on a square as wide as the bar, the view shown
 /// (`active`) marked by a bar at its left, a count (`badge`) at its lower right; `label` read
-/// out. The caller adds its tooltip.
+/// out. The caller adds its tooltip. Disabled where the look has a [`DisabledStyle`], drawn in
+/// it with a dashed frame.
 pub fn activity_item<'a>(
     ui: &mut Ui,
     icon: impl Into<ImageSource<'a>>,
@@ -78,7 +87,7 @@ pub fn activity_item<'a>(
 }
 
 /// An activity button marked by a short word instead of an icon, with the same hit area and
-/// active mark.
+/// active mark; disabled, as an [`activity_item`], its word italic.
 pub fn activity_text_item(ui: &mut Ui, mark: &str, label: &str, active: bool) -> Response {
     activity_button(ui, Mark::Word(mark), label, active, None)
 }
@@ -92,20 +101,28 @@ enum Mark<'a> {
 /// An activity button's square, mark, active bar and count.
 fn activity_button(ui: &mut Ui, mark: Mark<'_>, label: &str, active: bool, count: Option<usize>) -> Response {
     let palette = Palette::of(ui);
+    let disabled = DisabledStyle::of(ui);
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(ACTIVITY_SIZE), Sense::click());
     response.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Button, true, active, label));
     let lit = active || response.hovered() || response.has_focus();
+    let (ink, bar_ink) = match disabled {
+        Some(style) => {
+            style.paint_outline(ui.painter(), rect, 0.0);
+            (style.icon, style.icon)
+        }
+        None if lit => (palette.text, palette.accent_ink),
+        None => (palette.text_muted, palette.accent_ink),
+    };
     if active {
         let bar = Rect::from_min_size(rect.left_top(), egui::vec2(SPACE_XXS, rect.height()));
-        ui.painter().rect_filled(bar, 0.0, palette.accent_ink);
+        ui.painter().rect_filled(bar, 0.0, bar_ink);
     }
-    let ink = if lit { palette.text } else { palette.text_muted };
     match mark {
         Mark::Icon(icon) => {
             icons::paint_raw(ui.painter(), Rect::from_center_size(rect.center(), Vec2::splat(ICON_LARGE)), icon, ink)
         }
         Mark::Word(word) => {
-            let galley = line(ui, word, HEADLINE_SIZE);
+            let galley = name_line(ui, word, HEADLINE_SIZE);
             let at = rect.center() - galley.size() / 2.0;
             ui.painter().galley(at, galley, ink);
         }

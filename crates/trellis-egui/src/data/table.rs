@@ -21,8 +21,8 @@ use egui::{Align2, FontId, ImageSource, Rect, Sense, Ui, Vec2};
 use crate::icons;
 use crate::input;
 use crate::look::{
-    BODY_SIZE, ICON_SIZE, Ink, LABEL_SIZE, MENU_MIN_WIDTH, POPUP_MARGIN, Palette, ROW_HEIGHT, SPACE_S, SPACE_XS,
-    SPACE_XXS, TABLE_COLUMN_MAX_WIDTH, TABLE_COLUMN_MIN_WIDTH, TABLE_NUMBER_WIDTH, Tone, VEIL_STRIPE,
+    BODY_SIZE, DisabledStyle, ICON_SIZE, Ink, LABEL_SIZE, MENU_MIN_WIDTH, POPUP_MARGIN, Palette, ROW_HEIGHT, SPACE_S,
+    SPACE_XS, SPACE_XXS, TABLE_COLUMN_MAX_WIDTH, TABLE_COLUMN_MIN_WIDTH, TABLE_NUMBER_WIDTH, Tone, VEIL_STRIPE,
 };
 
 /// Where a table's cells come from.
@@ -317,7 +317,10 @@ pub fn one_line(text: &str) -> String {
 /// double-click, Enter or F2 edits it, its text selected so typing replaces it (Enter keeps
 /// the edit, Escape drops it); click a column's title to sort by it, again to sort the other
 /// way, a third time to stop. A key column's title shows `key_icon` (the program's). `id_salt`
-/// tells the table from others in the same `ui` (its scrolling, cells and edit).
+/// tells the table from others in the same `ui` (its scrolling, cells and edit). Disabled
+/// with the `Ui` ([`layout::enabled`](crate::layout::enabled)), it reads as ever but neither
+/// selects, sorts nor edits; where the look has a [`DisabledStyle`] its view is
+/// edged in dashes.
 pub fn table(
     ui: &mut Ui,
     id_salt: impl egui::AsIdSalt,
@@ -337,28 +340,32 @@ pub fn table(
     let was_editing = state.editing();
     let palette = Palette::of(ui);
     let id = ui.make_persistent_id(("trellis-table", id_salt));
-    egui::ScrollArea::both().id_salt(id).auto_shrink([false, false]).show_viewport(ui, |ui, viewport| {
-        ui.set_min_size(Vec2::new(total_width, ROW_HEIGHT * (rows + 1) as f32));
-        let grid = Grid {
-            id,
-            origin: ui.min_rect().min,
-            viewport,
-            widths: &widths,
-            total_width,
-            font: &font,
-            painter: ui.painter().clone(),
-            palette: &palette,
-            key_icon: key_icon.clone(),
-        };
-        let first = ((viewport.min.y / ROW_HEIGHT).floor() as usize).saturating_sub(1);
-        let last = ((viewport.max.y / ROW_HEIGHT).ceil() as usize).min(rows);
-        // The rows in view (the header takes the first row's place).
-        for shown in first..last {
-            row_ui(ui, &grid, model, state, shown, &mut actions);
-        }
-        sort_clicked = header_ui(ui, &grid, model, state);
-        holder = Some(holder_ui(ui, id, was_editing, state.editing()));
-    });
+    let scrolled =
+        egui::ScrollArea::both().id_salt(id).auto_shrink([false, false]).show_viewport(ui, |ui, viewport| {
+            ui.set_min_size(Vec2::new(total_width, ROW_HEIGHT * (rows + 1) as f32));
+            let grid = Grid {
+                id,
+                origin: ui.min_rect().min,
+                viewport,
+                widths: &widths,
+                total_width,
+                font: &font,
+                painter: ui.painter().clone(),
+                palette: &palette,
+                key_icon: key_icon.clone(),
+            };
+            let first = ((viewport.min.y / ROW_HEIGHT).floor() as usize).saturating_sub(1);
+            let last = ((viewport.max.y / ROW_HEIGHT).ceil() as usize).min(rows);
+            // The rows in view (the header takes the first row's place).
+            for shown in first..last {
+                row_ui(ui, &grid, model, state, shown, &mut actions);
+            }
+            sort_clicked = header_ui(ui, &grid, model, state);
+            holder = Some(holder_ui(ui, id, was_editing, state.editing()));
+        });
+    if let Some(style) = DisabledStyle::of(ui) {
+        style.paint_outline(ui.painter(), scrolled.inner_rect, 0.0);
+    }
     if let Some(column) = sort_clicked {
         state.sort = next_sort(state.sort, column);
     }
@@ -392,7 +399,7 @@ fn holder_ui(ui: &Ui, table: egui::Id, was_editing: bool, editing: bool) -> egui
     let view = ui.clip_rect();
     let holder = ui.interact(view, table.with("keys"), Sense::focusable_noninteractive());
     // The click, not the press: the release of a press elsewhere takes focus from it.
-    let clicked = !editing && input::clicked_in(ui, view).is_some();
+    let clicked = ui.is_enabled() && !editing && input::clicked_in(ui, view).is_some();
     let ended = was_editing && !editing && input::nobody_focused(ui.ctx());
     if clicked || ended {
         holder.request_focus();

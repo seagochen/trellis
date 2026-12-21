@@ -237,6 +237,42 @@ fn a_cell_clicked_is_selected_and_enter_edits_it_until_enter_keeps_it() {
     }
 }
 
+/// Disabled, a table reads as ever but a click on a cell or a title selects or sorts nothing
+/// and a double click edits nothing; under high contrast its view is edged in the look's
+/// disabled colour in dashes.
+#[test]
+fn a_disabled_table_selects_sorts_and_edits_nothing() {
+    for theme in crate::look::Theme::ALL {
+        let ctx = crate::testing::in_theme(theme);
+        let model = Cells::of(&[&["alpha", "1"], &["beta", "2"]]);
+        let mut state = TableState::default();
+        let origin = table_origin(&ctx);
+        let frame = |state: &mut TableState, events: Vec<Event>| {
+            frame_ctx(&ctx, events, |ui| {
+                crate::layout::enabled(ui, false, |ui| table(ui, "table", &model, state, None));
+            })
+        };
+        let output = frame(&mut state, Vec::new());
+        let title = origin + egui::vec2(TABLE_NUMBER_WIDTH + 20.0, ROW_HEIGHT / 2.0);
+        for at in [cell_at(origin, 0, 64.0), title] {
+            for event in click(at).into_iter().chain(click(at)) {
+                frame(&mut state, vec![event]);
+            }
+        }
+        assert_eq!((state.selected, state.sort, state.editing()), (None, None, false), "{}", theme.label());
+        assert!(texts(&output.shapes).iter().any(|text| text == "alpha"), "{}: it reads", theme.label());
+        let style = theme.palette().disabled_style();
+        let dashes = crate::testing::shapes(&output.shapes)
+            .into_iter()
+            .filter(|shape| {
+                matches!(shape, egui::Shape::LineSegment { stroke, .. }
+                    if style.is_some_and(|style| stroke.color == style.border))
+            })
+            .count();
+        assert_eq!(dashes > 8, style.is_some(), "{}: {dashes} dashes", theme.label());
+    }
+}
+
 #[test]
 fn escape_drops_an_edit_and_a_table_that_cannot_be_edited_is_not() {
     let ctx = themed(false);

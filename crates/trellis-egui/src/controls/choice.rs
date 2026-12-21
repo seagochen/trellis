@@ -50,7 +50,7 @@ pub fn toggle(ui: &mut Ui, value: &mut bool, label: &str) -> Response {
             return ui.add(egui::Checkbox::new(value, label));
         };
         style.apply_edgeless(ui.visuals_mut());
-        let response = ui.add(egui::Checkbox::new(value, DisabledStyle::words(RichText::new(label))));
+        let response = ui.add(egui::Checkbox::new(value, style.words(label)));
         let (_, mark) = ui.spacing().icon_rectangles(response.rect);
         style.paint_outline(ui.painter(), mark, f32::from(RADIUS));
         response
@@ -76,7 +76,7 @@ pub fn toggle(ui: &mut Ui, value: &mut bool, label: &str) -> Response {
 pub fn text_menu_button(ui: &mut Ui, current: &str, label: &str) -> Response {
     let said = format!("{label}: {current}");
     let text = match DisabledStyle::of(ui) {
-        Some(style) => DisabledStyle::words(RichText::new(current).small().color(style.text)),
+        Some(style) => style.words(RichText::new(current).small()),
         None => RichText::new(current).small(),
     };
     let response = ui.add(egui::Label::new(text).selectable(false).sense(Sense::click())).on_hover_text(&said);

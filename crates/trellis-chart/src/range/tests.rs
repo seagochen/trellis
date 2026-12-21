@@ -244,6 +244,37 @@ fn disabled_it_does_not_move() {
     assert!(!picked.changed && !picked.committed && !picked.response_changed);
 }
 
+/// Disabled, the picker answers no pointer in any theme: under it nothing lights. Under high
+/// contrast the histogram's edge is dashed and the range's edges are in the look's disabled
+/// colour; elsewhere they are the accent, egui's fade of the disabled `Ui` the only one.
+#[test]
+fn disabled_it_is_drawn_in_the_disabled_style_under_high_contrast() {
+    let histogram = ValueHistogram::new(&values());
+    for theme in Theme::ALL {
+        let mut harness = harness(&histogram, theme.look, theme.dark, false);
+        let palette = theme.palette();
+        harness.hover_at(at(&harness, 400.0));
+        harness.run_steps(2);
+        let shapes = testing::shapes(&harness.output().shapes);
+        let segments = |colour: egui::Color32| {
+            shapes
+                .iter()
+                .filter(|shape| matches!(shape, Shape::LineSegment { stroke, .. } if stroke.color == colour))
+                .count()
+        };
+        let lit = shapes.iter().any(|shape| matches!(shape, Shape::Rect(rect) if rect.fill == palette.accent_soft));
+        assert!(!lit, "{}: nothing lights", theme.label());
+        let faded = palette.accent_ink.gamma_multiply(palette.disabled_alpha());
+        match palette.disabled_style() {
+            Some(style) => {
+                assert!(segments(style.border) > 8, "{}: the dashed edge", theme.label());
+                assert_eq!(segments(palette.accent_ink), 0, "{}: no accent edge", theme.label());
+            }
+            None => assert_eq!(segments(faded), 2, "{}: the accent's edges, faded once", theme.label()),
+        }
+    }
+}
+
 /// The bar past the range's edges takes the picture's under and over colours when the shading
 /// has them, as the picture shows the values there; the map's ends when it has none.
 #[test]

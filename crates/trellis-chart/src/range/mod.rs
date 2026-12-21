@@ -32,6 +32,11 @@
 //! (`ChartColours::plot`), muted text for the bars, the accent for the edges (the text's colour
 //! while lit), the `CHART_RANGE_*` sizes.
 //!
+//! Disabled with its `Ui` ([`layout::enabled`](trellis_egui::layout::enabled)), the picker
+//! takes neither pointer nor keys and lights nothing; where the look has a
+//! [`DisabledStyle`](trellis_egui::look::DisabledStyle) the histogram's edge is dashed and the
+//! range's edges are in the disabled colour, the histogram and the colour bar read as ever.
+//!
 //! ```no_run
 //! # fn draw(ui: &mut egui::Ui, values: &[f64], range: &mut (f64, f64)) {
 //! use trellis_chart::RangePicker;
@@ -57,7 +62,7 @@ use trellis_egui::look::chart::{
     CHART_RANGE_HISTOGRAM, CHART_RANGE_MIN_WIDTH,
 };
 use trellis_egui::look::data_colour;
-use trellis_egui::look::{self, LABEL_SIZE, Palette, RADIUS_SMALL, SPACE_XS};
+use trellis_egui::look::{self, DisabledStyle, LABEL_SIZE, Palette, RADIUS_SMALL, SPACE_XS};
 
 use self::drag::{Grab, Held, axis_of, dragged, finite_within, grab_at, widened};
 use crate::paint::gradient;
@@ -186,12 +191,14 @@ impl<'a> RangePicker<'a> {
         let active = match held {
             Some(held) => Some(held.grab),
             None => response.hover_pos().map(|pointer| grab_at(pointer.x, edges, CHART_RANGE_GRAB)),
-        };
-        if let Some(grab) = active.filter(|_| ui.is_enabled()) {
+        }
+        .filter(|_| ui.is_enabled());
+        if let Some(grab) = active {
             ui.ctx().set_cursor_icon(grab.cursor(held.is_some()));
         }
         let painter = ui.painter_at(rect);
-        paint(&painter, &geometry, self.histogram, (edges, active), &self.shading, &palette);
+        let look = Look { palette: &palette, disabled: DisabledStyle::of(ui) };
+        paint(&painter, &geometry, self.histogram, (edges, active), &self.shading, &look);
         paint_numbers(&painter, rect, picked, font, &palette);
         look::focus_ring_for(ui, &response, rect);
         describe(ui, &response, &name, Some(picked));
@@ -325,16 +332,26 @@ fn keys(ui: &Ui, response: &Response, axis: (f64, f64), range: &mut (f64, f64), 
     }
 }
 
+/// What the picker is drawn in: the theme's palette, and the look's disabled style while the
+/// picker is disabled where the look has one.
+struct Look<'a> {
+    palette: &'a Palette,
+    disabled: Option<DisabledStyle>,
+}
+
 /// Paint the histogram (log-scaled bars on the plot's ground, faded outside the range), the
-/// band and edges (the `active` part lit) and the colour bar under it.
+/// band and edges (the `active` part lit) and the colour bar under it. Disabled where the look
+/// has a [`DisabledStyle`], the histogram's edge is dashed and the range's edges are in its
+/// icon colour.
 fn paint(
     painter: &Painter,
     geometry: &Geometry,
     histogram: &ValueHistogram,
     ((left, right), active): ((f32, f32), Option<Grab>),
     shading: &Shading,
-    palette: &Palette,
+    look: &Look<'_>,
 ) {
+    let palette = look.palette;
     let colours = palette.chart();
     let bars = geometry.bars;
     painter.rect_filled(bars, RADIUS_SMALL, colours.plot);
@@ -368,11 +385,20 @@ fn paint(
             palette.accent_soft,
         );
     }
-    painter.rect_stroke(bars, RADIUS_SMALL, palette.line(colours.axis), egui::StrokeKind::Inside);
+    let rest = match look.disabled {
+        Some(style) => {
+            style.paint_outline(painter, bars, f32::from(RADIUS_SMALL));
+            style.icon
+        }
+        None => {
+            painter.rect_stroke(bars, RADIUS_SMALL, palette.line(colours.axis), egui::StrokeKind::Inside);
+            palette.accent_ink
+        }
+    };
     for (x, grab) in [(left, Grab::Low), (right, Grab::High)] {
         let lit = active == Some(grab) || active == Some(Grab::Both);
         let (stroke, colour) =
-            if lit { (CHART_RANGE_EDGE_ACTIVE_WIDTH, palette.text) } else { (CHART_LINE_WIDTH, palette.accent_ink) };
+            if lit { (CHART_RANGE_EDGE_ACTIVE_WIDTH, palette.text) } else { (CHART_LINE_WIDTH, rest) };
         painter.line_segment([pos2(x, bars.top()), pos2(x, bars.bottom())], egui::Stroke::new(stroke, colour));
         let [w, h] = CHART_RANGE_HANDLE;
         painter.rect_filled(Rect::from_center_size(pos2(x, bars.top() + h / 2.0), vec2(w, h)), RADIUS_SMALL, colour);
