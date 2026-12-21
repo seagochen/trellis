@@ -164,3 +164,148 @@ fn tones_are_marked_by_more_than_colour_under_high_contrast() {
         }
     }
 }
+
+/// The strokes `output` paints as lines (egui's spinner is one): their bounds and colours.
+fn spinner_strokes(output: &egui::FullOutput) -> Vec<(egui::Rect, egui::Color32)> {
+    crate::testing::shapes(&output.shapes)
+        .into_iter()
+        .filter_map(|shape| match shape {
+            egui::Shape::Path(path) => match path.stroke.color {
+                egui::epaint::ColorMode::Solid(colour) => Some((shape.visual_bounding_rect(), colour)),
+                egui::epaint::ColorMode::UV(_) => None,
+            },
+            _ => None,
+        })
+        .collect()
+}
+
+/// The widgets laid out so far this pass, on every layer.
+fn widget_count(ui: &Ui) -> usize {
+    ui.ctx().viewport(|viewport| viewport.this_pass.widgets.layers().map(|(_, widgets)| widgets.len()).sum())
+}
+
+/// `spinner` and `busy` take the room they took before `Spinner`: a spinner an icon square,
+/// and `busy`'s line as egui's own spinner of that size and the muted label lay it out.
+#[test]
+fn spinner_and_busy_keep_their_size_and_layout() {
+    let ctx = themed(false);
+    frame_ctx(&ctx, Vec::new(), |ui| {
+        let spun = spinner(ui);
+        assert_eq!(spun.rect.size(), egui::Vec2::splat(ICON_SIZE));
+        assert!(!spun.sense.senses_click(), "a spinner answers no click");
+        let line = busy(ui, "Loading").rect;
+        let before = ui
+            .horizontal(|ui| {
+                ui.add(egui::Spinner::new().size(ICON_SIZE));
+                ui.label(RichText::new("Loading").color(Palette::of(ui).text_muted));
+            })
+            .response
+            .rect;
+        assert_eq!(line.size(), before.size());
+    });
+}
+
+/// Each size is one of the look's icon sizes, the room `show` takes.
+#[test]
+fn spinner_sizes_come_from_the_look() {
+    let ctx = themed(true);
+    assert_eq!(Spinner::new(), Spinner::new().size(SpinnerSize::Normal));
+    frame_ctx(&ctx, Vec::new(), |ui| {
+        for (size, side) in [
+            (SpinnerSize::Small, crate::look::ICON_SMALL),
+            (SpinnerSize::Normal, ICON_SIZE),
+            (SpinnerSize::Large, crate::look::ICON_LARGE),
+        ] {
+            assert_eq!(size.side(), side);
+            assert_eq!(Spinner::new().size(size).show(ui).rect.size(), egui::Vec2::splat(side), "{size:?}");
+        }
+    });
+}
+
+/// Painted over room something else owns, a spinner takes no room, moves no cursor and adds
+/// no widget; it sits at the middle of that room, smaller where the room is, and keeps
+/// itself animated.
+#[test]
+fn a_spinner_painted_at_a_rect_takes_no_room() {
+    let ctx = themed(false);
+    let thumbnail = egui::Rect::from_min_size(egui::pos2(100.0, 100.0), egui::vec2(96.0, 64.0));
+    let mut counts = (0, 0);
+    let output = frame_ctx(&ctx, Vec::new(), |ui| {
+        let (cursor, widgets) = (ui.cursor(), widget_count(ui));
+        let painted = Spinner::new().size(SpinnerSize::Large).paint_at(ui, thumbnail);
+        assert_eq!(painted.size(), egui::Vec2::splat(crate::look::ICON_LARGE));
+        assert_eq!(painted.center(), thumbnail.center());
+        assert_eq!(ui.cursor(), cursor);
+        counts = (widgets, widget_count(ui));
+    });
+    assert_eq!(counts.0, counts.1, "no widget added");
+    let strokes = spinner_strokes(&output);
+    assert_eq!(strokes.len(), 1, "{strokes:?}");
+    let room = egui::Rect::from_center_size(thumbnail.center(), egui::Vec2::splat(crate::look::ICON_LARGE));
+    assert!(room.expand(2.0).contains_rect(strokes[0].0), "{strokes:?}");
+    assert_eq!(output.viewport_output[&egui::ViewportId::ROOT].repaint_delay, std::time::Duration::ZERO);
+}
+
+/// A tiny rect gets a spinner as small as it; an empty one, a degenerate one or one out of
+/// sight gets none; none of them panics or takes room.
+#[test]
+fn a_spinner_in_a_tiny_empty_or_clipped_rect_paints_within_it_or_not_at_all() {
+    let ctx = themed(false);
+    let paint = |rect: egui::Rect| {
+        let output = frame_ctx(&ctx, Vec::new(), |ui| {
+            let cursor = ui.cursor();
+            let painted = Spinner::new().size(SpinnerSize::Large).paint_at(ui, rect);
+            assert!(painted == egui::Rect::NOTHING || rect.contains_rect(painted), "{painted:?}");
+            assert_eq!(ui.cursor(), cursor);
+        });
+        spinner_strokes(&output)
+    };
+    let tiny = egui::Rect::from_min_size(egui::pos2(10.0, 10.0), egui::vec2(6.0, 3.0));
+    for (bounds, _) in paint(tiny) {
+        assert!(tiny.expand(3.0).contains_rect(bounds), "{bounds:?}");
+    }
+    let empty = [
+        egui::Rect::from_min_size(egui::pos2(10.0, 10.0), egui::Vec2::ZERO),
+        egui::Rect::from_min_size(egui::pos2(10.0, 10.0), egui::vec2(40.0, 0.0)),
+        egui::Rect::NOTHING,
+        egui::Rect::EVERYTHING,
+        egui::Rect::from_min_max(egui::pos2(f32::NAN, 0.0), egui::pos2(10.0, 10.0)),
+    ];
+    for rect in empty {
+        assert!(paint(rect).is_empty(), "{rect:?}");
+    }
+    assert!(paint(egui::Rect::from_min_size(egui::pos2(-500.0, -500.0), egui::Vec2::splat(40.0))).is_empty());
+    let clipped = egui::Rect::from_min_size(egui::pos2(-12.0, 20.0), egui::Vec2::splat(40.0));
+    assert_eq!(paint(clipped).len(), 1, "partly in sight: painted, the clip cutting it");
+}
+
+/// In every theme the spinner is drawn in the strong text ink; in a disabled part under high
+/// contrast in the disabled icon colour, elsewhere as egui fades the part.
+#[test]
+fn a_spinner_takes_its_ink_from_the_theme_and_the_disabled_style() {
+    for theme in crate::look::Theme::ALL {
+        let ctx = crate::testing::in_theme(theme);
+        let palette = theme.palette();
+        let mut strong = egui::Color32::TRANSPARENT;
+        let output = frame_ctx(&ctx, Vec::new(), |ui| {
+            strong = ui.visuals().strong_text_color();
+            Spinner::new().show(ui);
+            crate::layout::enabled(ui, false, |ui| {
+                Spinner::new().show(ui);
+                Spinner::new()
+                    .paint_at(ui, egui::Rect::from_min_size(egui::pos2(300.0, 300.0), egui::Vec2::splat(40.0)));
+            });
+        });
+        let strokes = spinner_strokes(&output);
+        assert_eq!(strokes.len(), 3, "{theme:?}");
+        assert_eq!(strokes[0].1, strong, "{theme:?}");
+        assert_ne!(strokes[0].1, palette.page, "{theme:?}: seen on the page");
+        match palette.disabled_style() {
+            Some(style) => {
+                assert_eq!(strokes[1].1, style.icon, "{theme:?}");
+                assert_eq!(strokes[2].1, style.icon, "{theme:?}");
+            }
+            None => assert_eq!(strokes[1].1, strokes[2].1, "{theme:?}: faded alike"),
+        }
+    }
+}

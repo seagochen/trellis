@@ -330,7 +330,7 @@ pub fn tree_loading_row(ui: &mut Ui, depth: usize) -> Response {
     let (rect, response) = ui.allocate_exact_size(egui::vec2(ui.available_width(), ROW_HEIGHT), Sense::hover());
     let x = rect.left() + TREE_INDENT * depth as f32 + TREE_ICON_LEFT;
     let at = Rect::from_center_size(egui::pos2(x + ICON_SIZE / 2.0, rect.center().y), Vec2::splat(ICON_SIZE));
-    egui::Spinner::new().size(ICON_SIZE).paint_at(ui, at);
+    crate::feedback::Spinner::new().paint_at(ui, at);
     response
 }
 
