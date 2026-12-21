@@ -362,6 +362,9 @@ mod tests {
         ("text_menu_button", "Level 3", |ui| {
             controls::text_menu_button(ui, "Level 3", "Detail");
         }),
+        ("text_link", "Details", |ui| {
+            controls::text_link(ui, "Details");
+        }),
     ];
 
     /// The colour the text saying `words` that `part` paints in `ctx` is drawn in, enabled or
@@ -385,10 +388,11 @@ mod tests {
             .unwrap_or_else(|| panic!("{words} is painted"))
     }
 
-    /// Disabled with the `Ui`, a menu entry, a submenu entry, an option card and a text menu
-    /// button keep their ink and are faded by egui's opacity of the disabled `Ui` alone, as a
-    /// button is, where the theme fades a disabled `Ui`: never twice. Under high contrast
-    /// nothing fades: their words are in the look's disabled colour, whole, and italic.
+    /// Disabled with the `Ui`, a menu entry, a submenu entry, an option card, a text menu
+    /// button and a link keep their ink and are faded by egui's opacity of the disabled `Ui`
+    /// alone, as a button is, where the theme fades a disabled `Ui`: never twice. Under high
+    /// contrast nothing fades: their words are in the look's disabled colour, whole, and
+    /// italic.
     #[test]
     fn a_disabled_part_fades_once_or_takes_the_disabled_style() {
         let mut wrong = Vec::new();

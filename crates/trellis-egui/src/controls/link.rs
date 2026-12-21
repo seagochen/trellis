@@ -1,13 +1,13 @@
 //! Links in the look: words in the link ink that do something when clicked (open a page,
 //! follow an address, show more). Every link of Trellis is drawn here, so they all read alike:
 //! underlined always (a link in a sentence is told from its words by more than colour), the
-//! pointer a hand over them, faint and inert while the [`Ui`] is disabled, reached with Tab
-//! (ringed as every focusable part is) and said as a link to a screen reader.
+//! pointer a hand over them, inert while the [`Ui`] is disabled (faded once, by egui), reached
+//! with Tab (ringed as every focusable part is) and said as a link to a screen reader.
 
 use egui::{Color32, ImageSource, Rect, Response, RichText, Sense, Ui, Vec2};
 
 use crate::icons;
-use crate::look::{DisabledStyle, ICON_SIZE, MIX_FAINT, Palette, ROW_HEIGHT, SPACE_S, SPACE_XXS, focus_ring_for};
+use crate::look::{DisabledStyle, ICON_SIZE, Palette, ROW_HEIGHT, SPACE_S, SPACE_XXS, focus_ring_for};
 
 /// `text` as a link, as tall as its line: a summary's “Show full content”, a link in a
 /// paragraph (set in the text's size and style the [`RichText`] gives; its colour is the
@@ -21,15 +21,10 @@ pub fn icon_link<'a>(ui: &mut Ui, icon: impl Into<ImageSource<'a>>, text: &str) 
     paint_link(ui, Some(icon.into()), RichText::new(text), ROW_HEIGHT)
 }
 
-/// The ink a link is drawn in: the accent's, faint while disabled ([`Palette::faint`]), or
-/// the look's [`DisabledStyle`] where it has one.
+/// The ink a link is drawn in: the accent's, which egui's fade of a disabled `Ui` alone fades
+/// ([`Palette::disabled_alpha`]), or the look's [`DisabledStyle`] where it has one.
 fn link_ink(ui: &Ui) -> Color32 {
-    let palette = Palette::of(ui);
-    match DisabledStyle::of(ui) {
-        Some(style) => style.text,
-        None if ui.is_enabled() => palette.accent_ink,
-        None => palette.faint(palette.accent_ink, palette.page, MIX_FAINT),
-    }
+    DisabledStyle::of(ui).map_or_else(|| Palette::of(ui).accent_ink, |style| style.text)
 }
 
 /// A link of `text` after `icon` (if any), at least `height` tall, the text centred on it and
