@@ -9,6 +9,7 @@ use crate::look::{ROW_HEIGHT, TABLE_NUMBER_WIDTH};
 use crate::testing::{click, fills, frame_ctx, key, screen, texts, themed};
 
 mod keyboard;
+mod picking;
 mod sequences;
 
 #[test]

@@ -1,9 +1,13 @@
 //! Data: a hundred thousand rows drawn only where in view, the data table with its marks, and
-//! quick pick with its fuzzy match.
+//! quick pick with its fuzzy match, over a box or by a target with a row that creates what is
+//! typed.
 
 use egui::{Rect, RichText, ScrollArea, Sense, Ui};
 use trellis::egui::controls;
-use trellis::egui::data::{self, QuickAnswer, QuickPick, QuickPopup, RowMark, TableAction, TableModel, TableState};
+use trellis::egui::data::{
+    self, QuickAnswer, QuickPick, QuickPickOptions, QuickPicked, QuickPopup, RowMark, TableAction, TableModel,
+    TableState,
+};
 use trellis::egui::icons::Icon;
 use trellis::egui::look::{self as tokens, Ink, Palette};
 use trellis::egui::nav;
@@ -85,7 +89,8 @@ impl TableModel for Classes {
     }
 }
 
-/// What the page keeps: the list's row chosen, the table and its state, quick pick.
+/// What the page keeps: the list's row chosen, the table and its state, quick pick, and the
+/// class picker by its button with the classes it has made.
 pub struct State {
     chosen: usize,
     shown: std::ops::Range<usize>,
@@ -93,6 +98,9 @@ pub struct State {
     table_state: TableState,
     quick: Option<QuickPick>,
     picked: String,
+    classes: Vec<String>,
+    class_pick: Option<QuickPick>,
+    class: String,
 }
 
 impl Default for State {
@@ -104,14 +112,22 @@ impl Default for State {
             table_state: TableState::default(),
             quick: None,
             picked: String::new(),
+            classes: ["car", "cat", "dog", "person"].map(String::from).to_vec(),
+            class_pick: None,
+            class: String::new(),
         }
     }
 }
 
 impl State {
-    /// As a PNG shows it: quick pick open with something typed.
+    /// As a PNG shows it: both quick picks open with something typed, the class picker
+    /// offering to create it.
     pub fn for_shot() -> Self {
-        Self { quick: Some(QuickPick::with_text("re")), ..Self::default() }
+        Self {
+            quick: Some(QuickPick::with_text("re")),
+            class_pick: Some(QuickPick::with_text("ca")),
+            ..Self::default()
+        }
     }
 }
 
@@ -155,6 +171,7 @@ pub fn show(ui: &mut Ui, state: &mut State) {
         });
     });
     group(ui, "Quick pick", |ui| quick(ui, state));
+    group(ui, "Quick pick by a target", |ui| class_pick(ui, state));
 }
 
 /// The commands matching what is typed, best first, as indexes of [`COMMANDS`].
@@ -198,6 +215,53 @@ fn quick(ui: &mut Ui, state: &mut State) {
             state.picked =
                 shown.get(at).and_then(|at| COMMANDS.get(*at)).map(|command| command.1.to_string()).unwrap_or_default();
             state.quick = None;
+        }
+    }
+}
+
+/// A class picker under its button: the classes matching what is typed, then a row that
+/// creates a class of that name when the name is new.
+fn class_pick(ui: &mut Ui, state: &mut State) {
+    caption(
+        ui,
+        "show_with: the box opens below its target (above where there is no room) and ends in a create row the program words and offers.",
+    );
+    let button = ui.horizontal(|ui| {
+        let button = controls::secondary_button(ui, "Choose a class");
+        if button.clicked() {
+            state.class_pick = Some(QuickPick::with_text(""));
+        }
+        if !state.class.is_empty() {
+            ui.label(RichText::new(format!("Class: {}", state.class)).color(Palette::of(ui).text_muted));
+        }
+        button.rect
+    });
+    let Some(pick) = &mut state.class_pick else { return };
+    let typed = pick.text.trim().to_string();
+    let shown: Vec<usize> = (0..state.classes.len())
+        .filter(|at| state.classes.get(*at).is_some_and(|name| data::fuzzy_score(name, &typed).is_some()))
+        .collect();
+    let new = !typed.is_empty() && !state.classes.iter().any(|name| name.eq_ignore_ascii_case(&typed));
+    let create = format!("Create class \u{201c}{typed}\u{201d}");
+    let options = QuickPickOptions { anchor: Some(button.inner), create: new.then_some(create.as_str()) };
+    let popup = QuickPopup { id: ui.id().with("gallery-class"), area: ui.max_rect(), hint: "Class name" };
+    let answer = pick.show_with(ui, popup, options, shown.len(), |ui, selected, moved| {
+        data::pick_rows(ui, &shown, selected, moved, "", |ui, at, chosen| {
+            let name = state.classes.get(*at)?;
+            Some(nav::quick_row(ui, Some((Icon::Tag.into(), Ink::Muted)), name, None, None, chosen))
+        })
+    });
+    match answer {
+        QuickPicked::Open => {}
+        QuickPicked::Closed => state.class_pick = None,
+        QuickPicked::Chosen(at) => {
+            state.class = shown.get(at).and_then(|at| state.classes.get(*at)).cloned().unwrap_or_default();
+            state.class_pick = None;
+        }
+        QuickPicked::Create => {
+            state.classes.push(typed.clone());
+            state.class = typed;
+            state.class_pick = None;
         }
     }
 }
