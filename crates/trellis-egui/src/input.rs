@@ -10,7 +10,9 @@
 //! - Keys reach a layer only while no modal is above it and no popup is open
 //!   ([`keys_reach`]). A component reads them while it holds focus, or is hovered while no
 //!   one holds the keyboard ([`holds_keys`]). A key held down counts the same way, and not
-//!   while a text field has the keyboard, where it is typing ([`key_held`]).
+//!   while a text field has the keyboard, where it is typing ([`key_held`]). Shortcuts are
+//!   keys too: read under a modal or while a popup is open, they do not fire; read in the
+//!   modal, they do.
 //! - Keys reach a popup (a menu, a submenu, a list or a box shown over the page) while no
 //!   modal is above it and the keyboard is with it: a widget on it holds focus, or it is the
 //!   top popup ([`keys_reach_popup`], [`take_popup_key`]).

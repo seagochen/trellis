@@ -1,12 +1,21 @@
 //! Reading the keys pressed this frame: a shortcut hit, a chord hit, a digit, the arrows'
-//! nudge. No key fires while one is being recorded for a new binding, and keys that do not
-//! fire while typing pause while a text field has the keyboard
-//! ([`crate::input::text_input_focused`]); a button or view holding focus does not pause them.
+//! nudge. No key fires while one is being recorded for a new binding, nor where keys do not
+//! reach the `Ui` it is read in: under a modal or while a popup is open
+//! ([`crate::input::keys_reach`]); read in the modal, it fires. Keys that do not fire while
+//! typing pause while a text field has the keyboard ([`crate::input::text_input_focused`]); a
+//! button or view holding focus does not pause them.
 
 use egui::{Key, Ui};
 
 use super::{Chord, Shortcut, effective, recording};
-use crate::input::text_input_focused;
+use crate::input::{keys_reach, text_input_focused};
+
+/// Whether keys pressed now fire nothing read in `ui`: one is being recorded, keys do not
+/// reach `ui`'s layer, or `typing` pauses them and a text field has the keyboard.
+fn paused(ui: &Ui, typing: bool) -> bool {
+    let ctx = ui.ctx();
+    recording(ctx) || !keys_reach(ctx, ui.layer_id()) || typing && text_input_focused(ctx)
+}
 
 /// Was `chord` pressed this frame? The presses a held key repeats count too, unless `once`.
 ///
@@ -37,29 +46,28 @@ pub fn hit_once(ui: &Ui, shortcut: &Shortcut) -> bool {
 /// Whether one of the shortcut's chords was pressed this frame; its repeats too, unless
 /// `once`.
 fn hit_as(ui: &Ui, shortcut: &Shortcut, once: bool) -> bool {
-    let ctx = ui.ctx();
-    if recording(ctx) || text_input_focused(ctx) && !shortcut.while_typing {
+    if paused(ui, !shortcut.while_typing) {
         return false;
     }
-    effective(shortcut).iter().any(|chord| pressed_as(ctx, chord, once))
+    effective(shortcut).iter().any(|chord| pressed_as(ui.ctx(), chord, once))
 }
 
 /// Whether `chord` was pressed this frame (its repeats too), typing or not: a code editor's
-/// keys, which no binding replaces. Never while a key is being recorded.
+/// keys, which no binding replaces. Never while a key is being recorded, nor where keys do not
+/// reach `ui`.
 pub fn chord_hit(ui: &Ui, chord: &Chord) -> bool {
-    !recording(ui.ctx()) && pressed_as(ui.ctx(), chord, false)
+    !paused(ui, false) && pressed_as(ui.ctx(), chord, false)
 }
 
 /// How far the arrow keys move a selected thing this frame: one point a
 /// press, ten with Shift. Not with Ctrl / ⌘ or Alt (Alt + arrows go elsewhere), nor while
-/// typing or recording a key.
+/// typing or recording a key, nor where keys do not reach `ui`.
 pub fn nudge(ui: &Ui) -> Option<egui::Vec2> {
-    let ctx = ui.ctx();
-    if recording(ctx) || text_input_focused(ctx) {
+    if paused(ui, true) {
         return None;
     }
     let mut total = egui::Vec2::ZERO;
-    ctx.input(|input| {
+    ui.input(|input| {
         for event in &input.events {
             let egui::Event::Key { key, pressed: true, modifiers, .. } = event else { continue };
             if modifiers.command || modifiers.alt {
@@ -85,7 +93,7 @@ pub fn pick(ui: &Ui, shortcut: &Shortcut, count: usize) -> Option<usize> {
 
 /// The 0-based index of the chord pressed of a shortcut of several (1–9).
 pub fn digit(ui: &Ui, shortcut: &Shortcut) -> Option<usize> {
-    if recording(ui.ctx()) || text_input_focused(ui.ctx()) && !shortcut.while_typing {
+    if paused(ui, !shortcut.while_typing) {
         return None;
     }
     shortcut.chords.iter().position(|chord| pressed_as(ui.ctx(), chord, false))

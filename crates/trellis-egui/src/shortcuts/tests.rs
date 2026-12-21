@@ -201,6 +201,54 @@ fn shortcuts_fire_while_a_button_or_view_holds_focus_but_not_a_text_field() {
     assert!(!typed, "a field holding the keyboard pauses them");
 }
 
+/// A modal holds the keyboard: the shortcuts read under it fire not, every kind of query
+/// alike, and those read in it do; so while a popup is open. Gone, they fire again.
+#[test]
+fn shortcuts_under_a_modal_or_while_a_popup_is_open_do_not_fire() {
+    let _turn = TURN.lock().expect("no test panics while holding the turn");
+    use_overrides(&BTreeMap::new());
+    let zoom = press(Key::Equals, Modifiers::COMMAND, false);
+    let ctx = themed(false);
+    let page = |ctx: &egui::Context, events: Vec<Event>, modal: bool| {
+        let (mut under, mut inside) = (false, false);
+        frame_ctx(ctx, events, |ui| {
+            under = hit(ui, &ZOOM);
+            if modal {
+                egui::Modal::new(egui::Id::new("over")).show(ui.ctx(), |ui| inside = hit(ui, &ZOOM));
+            }
+        });
+        (under, inside)
+    };
+    page(&ctx, Vec::new(), true);
+    page(&ctx, Vec::new(), true);
+    assert_eq!(page(&ctx, vec![zoom.clone()], true), (false, true), "under the modal: no; in it: yes");
+    let others = |ctx: &egui::Context, events: Vec<Event>| {
+        let mut fired = Vec::new();
+        frame_ctx(ctx, events, |ui| {
+            fired = queries(ui);
+            egui::Modal::new(egui::Id::new("over")).show(ui.ctx(), |ui| ui.label("Over"));
+        });
+        fired
+    };
+    for (key, modifiers) in [
+        (Key::Z, Modifiers::COMMAND),
+        (Key::Enter, Modifiers::COMMAND),
+        (Key::F5, Modifiers::NONE),
+        (Key::Num2, Modifiers::NONE),
+        (Key::ArrowLeft, Modifiers::NONE),
+    ] {
+        assert_eq!(others(&ctx, vec![press(key, modifiers, false)]), Vec::<&str>::new(), "{key:?}");
+    }
+    page(&ctx, Vec::new(), false);
+    assert_eq!(page(&ctx, vec![zoom.clone()], false), (true, false), "the modal gone, it fires again");
+    let ctx = themed(false);
+    let popup = |ui: &egui::Ui| {
+        egui::Popup::open_id(ui.ctx(), egui::Id::new("a-popup"));
+        hit(ui, &ZOOM)
+    };
+    assert!(!fired(&ctx, vec![zoom], popup), "a popup open");
+}
+
 #[test]
 fn a_binding_replaces_the_defaults_and_a_clash_is_refused() {
     let mut overrides = BTreeMap::new();
