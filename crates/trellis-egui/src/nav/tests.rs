@@ -297,12 +297,15 @@ fn a_quick_row_is_filled_when_chosen() {
     assert!(keys.right() <= 300.0);
 }
 
-/// What the menu in [`menu_harness`] records: which items were chosen.
+/// What the menu in [`menu_harness`] records: which items were chosen; and a dialog over it
+/// while `dialog`, whether that was dismissed.
 #[derive(Default)]
 struct MenuChoices {
     preferences: bool,
     recent: Option<&'static str>,
     removed: bool,
+    dialog: bool,
+    dismissed: bool,
 }
 
 /// A "File" button whose menu holds an item with keys, a danger item and a submenu item,
@@ -347,6 +350,14 @@ fn menu_layout(enabled: bool, bar: bool, layout: Layout) -> egui_kittest::Harnes
             } else {
                 let file = crate::controls::secondary_button(ui, "File");
                 menu_popup(&file).show(items);
+            }
+            if choices.dialog {
+                let over = crate::dialog::Dialog::new(egui::Id::new("over"), "Over").show(ui.ctx(), |dialog| {
+                    dialog.body(|ui| {
+                        ui.label("Over the menu");
+                    });
+                });
+                choices.dismissed |= over.cancelled;
             }
         },
         MenuChoices::default(),
@@ -605,6 +616,52 @@ fn a_submenu_opened_by_hover_is_entered_by_keys() {
         harness.run();
         press(&mut harness, Key::ArrowRight);
         assert_eq!(focused(&harness, &rows), ["folder-a"], "bar={bar}: → enters the open submenu");
+    }
+}
+
+/// With a submenu open, the keys are the top menu's: Esc closes the submenu the pointer
+/// opened, and the menu under it stays open.
+#[test]
+fn escape_closes_only_the_top_menu() {
+    for bar in [false, true] {
+        let mut harness = menu_layout(true, bar, Layout::Minimal);
+        open_file_menu(&mut harness);
+        harness.get_by_label("Open recent").hover();
+        harness.run();
+        harness.get_by_label("folder-a").hover();
+        harness.run();
+        harness.ctx.memory_mut(|memory| memory.stop_text_input());
+        harness.run();
+        press(&mut harness, Key::Escape);
+        assert!(harness.query_by_label("folder-a").is_none(), "bar={bar}: Esc closes the submenu");
+        assert!(harness.query_by_label("Preferences").is_some(), "bar={bar}: the menu stays open");
+    }
+}
+
+/// A dialog over an open menu holds the keyboard though an entry of the menu keeps its focus:
+/// → opens no submenu, and the submenu does not take Esc.
+#[test]
+fn a_menu_under_a_dialog_answers_no_key() {
+    for bar in [false, true] {
+        let mut harness = menu_layout(true, bar, Layout::Minimal);
+        open_file_menu(&mut harness);
+        harness.remove_cursor();
+        harness.get_by_label("Open recent").focus();
+        harness.run();
+        harness.state_mut().dialog = true;
+        harness.run();
+        press(&mut harness, Key::ArrowRight);
+        assert!(harness.query_by_label("folder-a").is_none(), "bar={bar}: → under the dialog opens nothing");
+        harness.state_mut().dialog = false;
+        harness.run();
+        harness.get_by_label("Open recent").focus();
+        harness.run();
+        press(&mut harness, Key::ArrowRight);
+        assert_eq!(focused(&harness, &["folder-a"]), ["folder-a"], "bar={bar}: → enters the submenu again");
+        harness.state_mut().dialog = true;
+        harness.run();
+        press(&mut harness, Key::Escape);
+        assert!(harness.state().dismissed, "bar={bar}: Esc reached the dialog, the submenu left it");
     }
 }
 

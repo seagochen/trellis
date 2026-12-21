@@ -344,6 +344,44 @@ fn quick_pick_chooses_with_the_arrows_and_enter_and_closes_with_escape() {
     }
 }
 
+/// Under a modal the quick pick answers no key, though its field keeps the focus: ↓ chooses
+/// nothing, Enter takes nothing and Esc is left to the modal. With the modal gone, they work.
+#[test]
+fn quick_pick_under_a_modal_answers_no_key() {
+    let ctx = themed(false);
+    let rows = [Some("one"), Some("two")];
+    let mut pick = QuickPick::with_text("");
+    let frame = |pick: &mut QuickPick, events: Vec<Event>, modal: bool| {
+        let mut answer = QuickAnswer::Open;
+        let mut escape = false;
+        frame_ctx(&ctx, events, |ui| {
+            let popup = QuickPopup { id: egui::Id::new("quick"), area: screen(), hint: "Search" };
+            answer = pick.show(ui, popup, 2, |ui, selected, moved| {
+                pick_rows(ui, &rows, selected, moved, "Nothing", |ui, row, lit| {
+                    row.map(|text| crate::nav::quick_row(ui, None, text, None, None, lit))
+                })
+            });
+            if modal {
+                egui::Modal::new(egui::Id::new("over")).show(ui.ctx(), |ui| ui.label("Over"));
+                escape = ui.input(|input| input.key_pressed(Key::Escape));
+            }
+        });
+        (answer, escape)
+    };
+    frame(&mut pick, Vec::new(), false);
+    frame(&mut pick, Vec::new(), true);
+    frame(&mut pick, Vec::new(), true);
+    for pressed in [Key::ArrowDown, Key::Enter] {
+        assert_eq!(frame(&mut pick, vec![key(pressed)], true).0, QuickAnswer::Open, "{pressed:?}");
+        assert_eq!(pick.selected, 0, "{pressed:?}");
+    }
+    assert_eq!(frame(&mut pick, vec![key(Key::Escape)], true), (QuickAnswer::Open, true), "Esc is the modal's");
+    frame(&mut pick, Vec::new(), false);
+    frame(&mut pick, vec![key(Key::ArrowDown)], false);
+    assert_eq!(pick.selected, 1, "the modal gone, ↓ chooses");
+    assert_eq!(frame(&mut pick, vec![key(Key::Escape)], false).0, QuickAnswer::Closed);
+}
+
 #[test]
 fn quick_pick_takes_a_row_clicked_and_closes_on_a_click_elsewhere() {
     let ctx = themed(false);

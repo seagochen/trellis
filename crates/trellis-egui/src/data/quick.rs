@@ -1,12 +1,14 @@
 //! Quick pick, as VS Code's: a box over the top middle of an area, a field
 //! and the rows that match what is typed. ↑ ↓ choose (round the list), Enter takes the row
-//! chosen, Esc or a click elsewhere closes the box. The program makes the rows for what is
-//! typed ([`fuzzy_score`] ranks them) and draws each with [`crate::nav::quick_row`]; the box,
-//! its keys and the choosing are here.
+//! chosen, Esc or a click elsewhere closes the box; these keys are the box's only while they
+//! reach it ([`crate::input::keys_reach_popup`]), never under a modal. The program makes the
+//! rows for what is typed ([`fuzzy_score`] ranks them) and draws each with
+//! [`crate::nav::quick_row`]; the box, its keys and the choosing are here.
 
-use egui::{Id, Rect, Response, RichText, Ui};
+use egui::{Id, Key, Rect, Response, RichText, Ui};
 
 use crate::controls;
+use crate::input;
 use crate::layout::popup_scroll;
 use crate::look::{
     POPUP_MARGIN, Palette, QUICK_MIN_WIDTH, QUICK_ROWS, QUICK_WIDTH, ROW_HEIGHT, SPACE_S, SPACE_XS, SPACE_XXL,
@@ -136,22 +138,19 @@ impl QuickPick {
         list: impl FnOnce(&mut Ui, usize, bool) -> Option<usize>,
     ) -> QuickAnswer {
         let focus = std::mem::take(&mut self.focus);
-        let (up, down, enter, escape) = ui.input_mut(|input| {
-            (
-                input.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp),
-                input.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown),
-                input.consume_key(egui::Modifiers::NONE, egui::Key::Enter),
-                input.consume_key(egui::Modifiers::NONE, egui::Key::Escape),
-            )
-        });
-        self.selected = moved(self.selected, count, up, down);
         let width = QUICK_WIDTH.min(popup.area.width() - SPACE_XXL).max(QUICK_MIN_WIDTH);
-        let mut chosen = enter.then_some(self.selected);
+        let (mut chosen, mut escape) = (None, false);
         let shown = egui::Area::new(popup.id)
             .order(egui::Order::Foreground)
             .pivot(egui::Align2::CENTER_TOP)
             .fixed_pos(egui::pos2(popup.area.center().x, popup.area.top() + SPACE_S))
             .show(ui.ctx(), |ui| {
+                // Taken before the field sees them, while keys reach the box.
+                let [up, down, enter, esc] =
+                    [Key::ArrowUp, Key::ArrowDown, Key::Enter, Key::Escape].map(|key| input::take_popup_key(ui, key));
+                self.selected = moved(self.selected, count, up, down);
+                chosen = enter.then_some(self.selected);
+                escape = esc;
                 egui::Frame::popup(ui.style()).inner_margin(POPUP_MARGIN).show(ui, |ui| {
                     ui.set_width(width);
                     let field = ui.add(controls::text_field(&mut self.text).desired_width(width).hint_text(popup.hint));

@@ -7,7 +7,7 @@
 //! submenu is entered with → and left with ← or Esc ([`submenu_item`]).
 
 use egui::containers::menu::{MenuState, SubMenu};
-use egui::{Color32, FocusDirection, Id, Key, Modifiers, PopupCloseBehavior, Rect, Response, Sense, Ui, Vec2};
+use egui::{Color32, FocusDirection, Id, Key, PopupCloseBehavior, Rect, Response, Sense, Ui, Vec2};
 
 use super::{line, name_line, paint_line};
 use crate::icons::Icon;
@@ -212,7 +212,7 @@ fn entry_key(ui: &Ui) -> Id {
 fn enter_by_key(ui: &Ui, response: &Response, submenu: Id, open: bool) -> bool {
     let entering = submenu.with("trellis-entering");
     let pending = ui.data_mut(|data| data.remove_temp::<bool>(entering)).is_some();
-    if response.has_focus() && ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::ArrowRight)) {
+    if response.has_focus() && crate::input::take_popup_key(ui, Key::ArrowRight) {
         ui.memory_mut(|memory| memory.move_focus(FocusDirection::None));
         if open {
             return true;
@@ -226,15 +226,15 @@ fn enter_by_key(ui: &Ui, response: &Response, submenu: Id, open: bool) -> bool {
 }
 
 /// Whether a key pressed now closes the submenu drawn in `ui` (the deepest open one, drawn
-/// last): Esc, taken so that the menu around it stays open, or ← while one of its entries has
-/// the focus.
+/// last), while keys reach it ([`crate::input::keys_reach_popup`]): Esc, or ← while one of
+/// its entries has the focus; either taken, so that the menu around it stays open.
 fn leaves_by_key(ui: &mut Ui) -> bool {
-    if ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape)) {
+    if crate::input::take_popup_key(ui, Key::Escape) {
         return true;
     }
     let focused = ui.memory(|memory| memory.focused());
     let inside = focused.and_then(|id| ui.ctx().read_response(id)).is_some_and(|it| it.layer_id == ui.layer_id());
-    inside && ui.input(|input| input.key_pressed(Key::ArrowLeft))
+    inside && crate::input::take_popup_key(ui, Key::ArrowLeft)
 }
 
 /// `text` in a menu's faint small capitals: a group's name.

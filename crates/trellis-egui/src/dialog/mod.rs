@@ -24,7 +24,7 @@ use crate::look::{
     CONTROL_HEIGHT, DIALOG_CHROME_HEIGHT, DIALOG_CLEARANCE, DIALOG_FOOTER_ROOM, DIALOG_MEDIUM_WIDTH,
     DIALOG_NARROW_WIDTH, DIALOG_WIDE_WIDTH, HEADLINE_SIZE, SPACE_M, SPACE_S,
 };
-use egui::{Context, Id, Key, Modal, ModalResponse, Modifiers, Response, RichText, Ui};
+use egui::{Context, Id, Key, Modal, ModalResponse, Response, RichText, Ui};
 
 /// Window chrome including the host's shadow.
 pub fn frame(ctx: &Context) -> egui::Frame {
@@ -64,12 +64,10 @@ pub fn enter(ui: &Ui) -> bool {
         && crate::input::take_key(ui, Key::Enter)
 }
 
-/// Close requests and Escape. A popup receives Escape before the dialog.
+/// Close requests and Escape. A popup receives Escape before the dialog
+/// ([`crate::input::take_modal_key`]).
 pub fn dismissed<T>(modal: &ModalResponse<T>) -> bool {
-    modal.response.should_close()
-        || (modal.is_top_modal
-            && !modal.any_popup_open
-            && modal.response.ctx.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape)))
+    modal.response.should_close() || crate::input::take_modal_key(modal, Key::Escape)
 }
 
 /// Place the primary action at the right edge without consuming the remaining height.

@@ -9,11 +9,16 @@
 //!   the press.
 //! - Keys reach a layer only while no modal is above it and no popup is open
 //!   ([`keys_reach`]). A component reads them while it holds focus, or is hovered while no
-//!   one holds the keyboard ([`holds_keys`]).
+//!   one holds the keyboard ([`holds_keys`]). A key held down counts the same way, and not
+//!   while a text field has the keyboard, where it is typing ([`key_held`]).
+//! - Keys reach a popup (a menu, a submenu, a list or a box shown over the page) while no
+//!   modal is above it and the keyboard is with it: a widget on it holds focus, or it is the
+//!   top popup ([`keys_reach_popup`], [`take_popup_key`]).
 //! - Escape and Enter are taken by the innermost holder, drawn first ([`take_key`]): the
-//!   dialog or window around it never sees them.
+//!   dialog or window around it never sees them. A modal takes its own keys as it was shown:
+//!   the top one, with no popup open ([`take_modal_key`]).
 
-use egui::{Context, Key, LayerId, Modifiers, Pos2, Rect, Response, Ui};
+use egui::{Context, Key, LayerId, ModalResponse, Modifiers, Pos2, Rect, Response, Ui};
 
 /// Whether a text field holds the keyboard: keys typed go into it.
 pub fn text_input_focused(ctx: &Context) -> bool {
@@ -64,12 +69,56 @@ pub fn holds_keys(response: &Response) -> bool {
     (response.has_focus() || nobody && pointed) && keys_reach(ctx, response.layer_id)
 }
 
+/// Whether `key` is held down for `ui`'s layer: keys reach it ([`keys_reach`]) and no text
+/// field has the keyboard (a key held there is typing).
+pub fn key_held(ui: &Ui, key: Key) -> bool {
+    let ctx = ui.ctx();
+    keys_reach(ctx, ui.layer_id()) && !text_input_focused(ctx) && ctx.input(|input| input.key_down(key))
+}
+
 /// Take `key`, pressed this frame without modifiers, for a holder on `ui`'s layer: whether
 /// it was pressed. Taken, it is gone for everything drawn after (an enclosing dialog or
 /// window). Never under a modal or while a popup is open ([`keys_reach`]).
 pub fn take_key(ui: &Ui, key: Key) -> bool {
     let ctx = ui.ctx();
-    keys_reach(ctx, ui.layer_id()) && ctx.input_mut(|input| input.consume_key(Modifiers::NONE, key))
+    keys_reach(ctx, ui.layer_id()) && consume(ctx, key)
+}
+
+/// Whether keys reach the popup on `layer` (a menu, a submenu, a list or a box shown over the
+/// page): no modal is above it, and the keyboard is with it: a widget on it holds focus, or
+/// no other popup is shown over it. A submenu the pointer opened over a focused entry leaves
+/// that entry its keys; with no focus on either, the submenu takes them.
+pub fn keys_reach_popup(ctx: &Context, layer: LayerId) -> bool {
+    let focused = ctx.memory(|memory| memory.focused()).and_then(|id| ctx.read_response(id));
+    let holds_focus = focused.is_some_and(|widget| widget.layer_id == layer);
+    ctx.memory(|memory| {
+        let over = |above: &LayerId| {
+            above.order == layer.order && memory.areas().is_visible(above) && memory.allows_interaction(*above)
+        };
+        let top = !memory.layer_ids().skip_while(|it| *it != layer).skip(1).any(|above| over(&above));
+        memory.is_above_modal_layer(layer) && (holds_focus || top)
+    })
+}
+
+/// Take `key`, pressed this frame without modifiers, for the popup `ui` draws: whether it
+/// was pressed. Taken, it is gone for everything drawn after. Only while keys reach that
+/// popup ([`keys_reach_popup`]).
+pub fn take_popup_key(ui: &Ui, key: Key) -> bool {
+    let ctx = ui.ctx();
+    keys_reach_popup(ctx, ui.layer_id()) && consume(ctx, key)
+}
+
+/// Take `key`, pressed this frame without modifiers, for the modal `modal` answers for:
+/// whether it was pressed. Only when, as it was shown, it was the top modal and no popup was
+/// open: a popup that this key closed while the modal's contents were drawn was still open
+/// then, and keeps it.
+pub fn take_modal_key<T>(modal: &ModalResponse<T>, key: Key) -> bool {
+    modal.is_top_modal && !modal.any_popup_open && consume(&modal.response.ctx, key)
+}
+
+/// Take `key`, pressed this frame without modifiers, from the frame's input.
+fn consume(ctx: &Context, key: Key) -> bool {
+    ctx.input_mut(|input| input.consume_key(Modifiers::NONE, key))
 }
 
 #[cfg(test)]
