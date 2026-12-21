@@ -1306,3 +1306,56 @@ fn a_disabled_section_header_shows_no_actions_and_does_not_fold() {
         assert_eq!((acted.get(), folded.get()), (on, on), "enabled {on}");
     }
 }
+
+/// The solid colours of the lines `output` paints (egui's spinner is one).
+fn line_colours(output: &egui::FullOutput) -> Vec<Color32> {
+    crate::testing::shapes(&output.shapes)
+        .into_iter()
+        .filter_map(|shape| match shape {
+            Shape::Path(path) => match path.stroke.color {
+                egui::epaint::ColorMode::Solid(colour) => Some(colour),
+                egui::epaint::ColorMode::UV(_) => None,
+            },
+            _ => None,
+        })
+        .collect()
+}
+
+/// A status bar's spinner is drawn in the ink its emphasis gives the bar's items (on the
+/// accent while debugging), in every theme; it is a small icon's size, as tall as the bar's
+/// items, and answers no click. In a disabled part under high contrast it takes the disabled
+/// icon colour.
+#[test]
+fn a_status_spinner_takes_the_ink_of_the_bar_it_is_in() {
+    for theme in crate::look::Theme::ALL {
+        let palette = theme.palette();
+        let ctx = crate::testing::in_theme(theme);
+        for (emphasis, ink) in [
+            (StatusEmphasis::Plain, palette.text_muted),
+            (StatusEmphasis::OnAccent, palette.on_accent),
+            (StatusEmphasis::Accent, palette.on_accent),
+        ] {
+            let (mut spinner, mut item) = (Rect::NOTHING, Rect::NOTHING);
+            let output = frame_ctx(&ctx, Vec::new(), |ui| {
+                ui.horizontal(|ui| {
+                    spinner = status_spinner(ui, emphasis).rect;
+                    item = status_item(ui, None, "x", emphasis).rect;
+                });
+            });
+            let label = theme.label();
+            assert_eq!(line_colours(&output).first(), Some(&ink), "{label}: {emphasis:?}");
+            assert_eq!(spinner.height(), item.height(), "{label}: as tall as an item");
+            assert_eq!(spinner.width(), crate::look::ICON_SMALL + 2.0 * SPACE_XS, "{label}");
+        }
+        let output = frame_ctx(&ctx, Vec::new(), |ui| {
+            crate::layout::enabled(ui, false, |ui| status_spinner(ui, StatusEmphasis::OnAccent));
+        });
+        if let Some(style) = palette.disabled_style() {
+            assert_eq!(line_colours(&output).first(), Some(&style.icon), "{}: disabled", theme.label());
+        }
+    }
+    let ctx = themed(false);
+    frame_ctx(&ctx, Vec::new(), |ui| {
+        assert!(!status_spinner(ui, StatusEmphasis::Plain).sense.senses_click());
+    });
+}

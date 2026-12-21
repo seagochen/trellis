@@ -4,6 +4,7 @@
 use egui::{Color32, ImageSource, Rect, Response, Sense, Ui, Vec2};
 
 use super::{badge, badge_width, name_line, name_width, paint_line};
+use crate::feedback::{Spinner, SpinnerSize};
 use crate::icons;
 use crate::look::{
     ACTIVITY_SIZE, BADGE_HEIGHT, DisabledStyle, HEADLINE_SIZE, ICON_LARGE, ICON_SIZE, Palette, ROW_HEIGHT, SMALL_SIZE,
@@ -72,6 +73,19 @@ pub fn status_item(ui: &mut Ui, icon: Option<ImageSource<'_>>, text: &str, empha
         paint_line(ui, galley, x, rect, ink);
     }
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, text));
+    response
+}
+
+/// Work in progress in a status bar: a small [`Spinner`] as tall as the bar, in the ink
+/// `emphasis` gives the bar's items (on the accent while debugging), so it reads wherever
+/// [`status_item`] does; in a disabled part under high contrast, the disabled icon colour, as
+/// every [`Spinner`]. It is not a control and answers no click. The caller adds its tooltip.
+pub fn status_spinner(ui: &mut Ui, emphasis: StatusEmphasis) -> Response {
+    let (ink, _, _) = emphasis.colours(&Palette::of(ui));
+    let size = SpinnerSize::Small;
+    let height = ui.available_height().max(ROW_HEIGHT);
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(size.side() + SPACE_XS * 2.0, height), Sense::hover());
+    Spinner::new().size(size).ink(ink).paint_at(ui, rect);
     response
 }
 

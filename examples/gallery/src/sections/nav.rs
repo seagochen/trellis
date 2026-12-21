@@ -204,7 +204,7 @@ const BARS_HEIGHT: f32 = 4.0 * tokens::ACTIVITY_SIZE + tokens::shell::STATUS_BAR
 
 /// An activity bar's items and a status bar's in each emphasis, each in its bar: a workbench
 /// with a plain status bar (Plain items, an Accent one), and one with an accent status bar
-/// (OnAccent items), side by side.
+/// (OnAccent items), side by side; work in progress (a status spinner) in each.
 fn bars(ui: &mut Ui) {
     ui.columns(2, |columns| {
         if let [plain, accent] = columns {
@@ -223,6 +223,7 @@ fn bars(ui: &mut Ui) {
                             nav::status_item(ui, Some(Icon::Remote.into()), "server-01", StatusEmphasis::Accent);
                             nav::status_item(ui, Some(Icon::Branch.into()), "main", StatusEmphasis::Plain);
                             nav::status_item(ui, Some(Icon::Error.into()), "0", StatusEmphasis::Plain);
+                            nav::status_spinner(ui, StatusEmphasis::Plain);
                             nav::rows::tool_separator(ui);
                             nav::status_item(ui, None, "Ln 12, Col 4", StatusEmphasis::Plain);
                         }
@@ -236,6 +237,8 @@ fn bars(ui: &mut Ui) {
                     if part == Part::Status {
                         nav::status_item(ui, Some(Icon::Debug.into()), "Debugging", StatusEmphasis::OnAccent);
                         nav::status_item(ui, None, "Paused on breakpoint", StatusEmphasis::OnAccent);
+                        nav::status_spinner(ui, StatusEmphasis::OnAccent);
+                        nav::status_item(ui, None, "Checking", StatusEmphasis::OnAccent);
                     }
                 });
             });
