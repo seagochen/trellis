@@ -10,6 +10,7 @@ use trellis::egui::look::{self as tokens, Ink};
 use trellis::egui::nav::{self, EditorTab, StatusEmphasis, TreeRow};
 use trellis::egui::shell::welcome::{self, Recent, Start};
 use trellis::egui::shell::{self, PanelShape, Panes, Part, SideWidth, Split, StatusTone, Workbench, preferences};
+use trellis::egui::text::Shorten;
 
 use super::{boxed, caption, group};
 
@@ -110,7 +111,7 @@ fn workbench(ui: &mut Ui, state: &mut State) {
                 }
                 Part::Side => side(ui),
                 Part::Auxiliary => {
-                    nav::part_title(ui, "ASSISTANT", |_| {});
+                    nav::part_title(ui, "ASSISTANT", Shorten::Abbreviate, |_| {});
                     caption(ui, "The auxiliary bar, at the right.");
                 }
                 Part::Panel => {
@@ -127,7 +128,7 @@ fn workbench(ui: &mut Ui, state: &mut State) {
 
 /// The side bar's explorer.
 fn side(ui: &mut Ui) {
-    nav::part_title(ui, "EXPLORER", |ui| {
+    nav::part_title(ui, "EXPLORER", Shorten::Abbreviate, |ui| {
         controls::icon_action(ui, Icon::NewFile, "New file");
     });
     let tint = Ink::Muted;

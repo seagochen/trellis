@@ -99,13 +99,50 @@ fn titles_reserve_the_actual_action_width() {
     let mut action = Rect::NOTHING;
     let output = frame_ctx(&ctx, Vec::new(), |ui| {
         ui.set_width(170.0);
-        part_title(ui, "A very long project name", |ui| {
+        part_title(ui, "A very long project name", Shorten::Abbreviate, |ui| {
             action = crate::controls::icon_action(ui, icon(), "more").rect;
         });
     });
     assert!(!painted_text(&output).is_empty());
     for (_, rect) in painted_text(&output) {
         assert!(rect.right() <= action.left(), "{rect:?} {action:?}");
+    }
+}
+
+/// A part's title that does not fit is shortened as asked: abbreviated to its first letters,
+/// or elided, keeping as much of its start as fits and ending in `…`. One that fits is whole
+/// either way.
+#[test]
+fn a_part_title_is_abbreviated_or_elided_as_asked() {
+    // The title's galley, painted in `width`: its text, whether it was cut short and how many
+    // glyphs its row kept.
+    let title = |width: f32, title: &str, shorten: Shorten| {
+        let ctx = egui::Context::default();
+        let output = frame_ctx(&ctx, Vec::new(), |ui| {
+            ui.set_width(width);
+            part_title(ui, title, shorten, |ui| {
+                crate::controls::icon_action(ui, icon(), "more");
+            });
+        });
+        output.shapes.iter().find_map(|clipped| match &clipped.shape {
+            Shape::Text(text) if text.galley.job.text.chars().any(char::is_alphanumeric) => Some((
+                text.galley.job.text.clone(),
+                text.galley.elided,
+                text.galley.rows.first().map_or(0, |row| row.glyphs.len()),
+            )),
+            _ => None,
+        })
+    };
+    let long = "A very long project name";
+    let abbreviated = title(170.0, long, Shorten::Abbreviate);
+    assert_eq!(abbreviated.map(|(text, ..)| text), Some("A V...".to_string()));
+    let elided = title(170.0, long, Shorten::Elide);
+    let (text, cut, glyphs) = elided.unwrap_or_default();
+    assert_eq!((text.as_str(), cut), ("A VERY LONG PROJECT NAME", true));
+    assert!(glyphs > "A V...".chars().count(), "as much as fits: {glyphs} glyphs");
+    for shorten in [Shorten::Abbreviate, Shorten::Elide] {
+        let whole = title(520.0, long, shorten);
+        assert_eq!(whole, Some(("A VERY LONG PROJECT NAME".to_string(), false, long.len())), "{shorten:?}");
     }
 }
 

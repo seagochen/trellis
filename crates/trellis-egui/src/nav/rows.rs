@@ -93,14 +93,16 @@ pub fn nav_group(ui: &mut Ui, title: &str, rows: usize, folded: bool) -> Respons
 }
 
 /// A part's title row (a side bar's, as `EXPLORER`): `title` in small capitals at the left,
-/// shortened to its first letters when it does not fit, `actions` (tool buttons, right to
-/// left) at the right. The response is the whole row's.
-pub fn part_title(ui: &mut Ui, title: &str, actions: impl FnOnce(&mut Ui)) -> Response {
+/// shortened as `shorten` says when it does not fit ([`Shorten::Abbreviate`] to its first
+/// letters, as a part's name; [`Shorten::Elide`] keeping as much as fits, as a project's or a
+/// file's name), `actions` (tool buttons, right to left) at the right. The whole title shows
+/// on hover. The response is the whole row's.
+pub fn part_title(ui: &mut Ui, title: &str, shorten: Shorten, actions: impl FnOnce(&mut Ui)) -> Response {
     let (rect, response) = ui.allocate_exact_size(egui::vec2(ui.available_width(), TITLE_BAR_HEIGHT), Sense::hover());
     let response = response.on_hover_text(title);
     let right = trailing_ui(ui, rect, SPACE_S, actions);
     let text = text_rect(rect, rect.left() + HEADER_TEXT_LEFT, right);
-    text::paint(ui.painter(), text, &title.to_uppercase(), LABEL_SIZE, Ink::Text, Shorten::Abbreviate);
+    text::paint(ui.painter(), text, &title.to_uppercase(), LABEL_SIZE, Ink::Text, shorten);
     response
 }
 

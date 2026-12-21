@@ -8,6 +8,7 @@ use trellis::egui::layout;
 use trellis::egui::look::{self as tokens, Ink, Tone};
 use trellis::egui::nav::{self, EditorTab, MenuItem, StatusEmphasis, TreeRow};
 use trellis::egui::shell::{Part, StatusTone, Workbench};
+use trellis::egui::text::Shorten;
 
 use super::{boxed, caption, group};
 
@@ -107,10 +108,14 @@ fn tabs(ui: &mut Ui, state: &mut State) {
     });
 }
 
-/// A side navigation's group and items, a part's title and a section header.
+/// A side navigation's group and items, a part's titles (a part's name abbreviated, a
+/// project's elided) and a section header.
 fn side(ui: &mut Ui, state: &mut State) {
-    nav::part_title(ui, "EXPLORER", |ui| {
+    nav::part_title(ui, "EXPLORER", Shorten::Abbreviate, |ui| {
         controls::icon_action(ui, Icon::NewFile, "New file");
+        controls::icon_action(ui, Icon::CollapseAll, "Collapse all");
+    });
+    nav::part_title(ui, "Survey of the northern coastline", Shorten::Elide, |ui| {
         controls::icon_action(ui, Icon::CollapseAll, "Collapse all");
     });
     nav::section_header(ui, "Open editors", Some("2 open"), &mut state.folded, |ui| {

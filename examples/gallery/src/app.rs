@@ -9,6 +9,7 @@ use trellis::egui::layout;
 use trellis::egui::look::{self as tokens, Contrast, Ink, Look, Material, Palette, SystemLook, Theme};
 use trellis::egui::nav::{self, MenuItem, StatusEmphasis};
 use trellis::egui::shell::{self, Part, SideWidth, Slot, StatusTone, TitleBar, Workbench, title_bar};
+use trellis::egui::text::Shorten;
 use trellis::i18n;
 
 use crate::backdrop;
@@ -229,7 +230,7 @@ impl Gallery {
 
     /// The side bar: a row for every page.
     fn side(&mut self, ui: &mut Ui) {
-        nav::part_title(ui, "PAGES", |_| {});
+        nav::part_title(ui, "PAGES", Shorten::Abbreviate, |_| {});
         for section in Section::ALL {
             if nav::nav_item(ui, section.icon(), section.name(), self.section == section).clicked() {
                 self.section = section;
