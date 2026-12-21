@@ -509,3 +509,43 @@ fn text_on_the_content_is_the_look_s_size_times_the_zoom_within_bounds() {
     let view = viewport.view(Rect::from_min_size(Pos2::ZERO, Vec2::splat(100.0)), Vec2::splat(50.0));
     assert_eq!(view.font(SMALL_SIZE), egui::FontId::proportional(1.5 * SMALL_SIZE));
 }
+
+/// Space held is the canvas's pan only while keys reach it: not while a text field has the
+/// keyboard (it is typing), nor under a modal or while a popup is open.
+#[test]
+fn space_held_pans_only_while_keys_reach_the_canvas() {
+    #[derive(Clone, Copy, Debug)]
+    enum Over {
+        Nothing,
+        Field,
+        Modal,
+        Popup,
+    }
+    let space = egui::Event::Key {
+        key: egui::Key::Space,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    };
+    for over in [Over::Nothing, Over::Field, Over::Modal, Over::Popup] {
+        let ctx = themed(false);
+        let mut text = String::new();
+        let mut held = false;
+        for events in [Vec::new(), Vec::new(), vec![space.clone()], Vec::new()] {
+            frame_ctx(&ctx, events, |ui| {
+                match over {
+                    Over::Field => ui.text_edit_singleline(&mut text).request_focus(),
+                    Over::Popup => egui::Popup::open_id(ui.ctx(), egui::Id::new("a-popup")),
+                    Over::Nothing | Over::Modal => {}
+                }
+                held = Canvas::space_held(ui);
+                if let Over::Modal = over {
+                    egui::Modal::new(egui::Id::new("over")).show(ui.ctx(), |ui| ui.label("Over"));
+                }
+            });
+        }
+        assert!(ctx.input(|input| input.key_down(egui::Key::Space)), "{over:?}: Space is down");
+        assert_eq!(held, matches!(over, Over::Nothing), "{over:?}");
+    }
+}

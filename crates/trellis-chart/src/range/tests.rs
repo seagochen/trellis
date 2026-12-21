@@ -370,6 +370,45 @@ fn the_arrows_stay_with_the_picker() {
     assert!(!harness.get_by_label("Display range").accesskit_node().is_focused(), "Tab moves on");
 }
 
+/// A focused picker keeps its range while a popup is open (the popup takes the keys first)
+/// and under a modal (which holds the keyboard). With neither, the keys move it again.
+#[test]
+fn a_picker_under_a_popup_or_a_modal_answers_no_key() {
+    let histogram = ValueHistogram::new(&values());
+    for modal in [false, true] {
+        let mut harness =
+            Harness::builder().with_size(Vec2::new(420.0, 240.0)).with_step_dt(1.0 / 60.0).build_ui_state(
+                |ui, (range, over): &mut ((f64, f64), bool)| {
+                    let _ = RangePicker::new(&histogram).show(ui, "range", range);
+                    match *over {
+                        true if modal => {
+                            egui::Modal::new(egui::Id::new("over")).show(ui.ctx(), |ui| ui.label("Over"));
+                        }
+                        true => egui::Popup::open_id(ui.ctx(), egui::Id::new("a-popup")),
+                        false => {}
+                    }
+                },
+                ((200.0, 600.0), false),
+            );
+        Theme { look: Look::STANDARD, dark: false }.install(&harness.ctx);
+        harness.run_steps(3);
+        harness.get_by_label("Display range").focus();
+        harness.run_steps(2);
+        harness.state_mut().1 = true;
+        harness.run_steps(2);
+        for key in [egui::Key::ArrowRight, egui::Key::ArrowLeft, egui::Key::Home] {
+            press(&mut harness, key, Modifiers::NONE);
+            assert_eq!(harness.state().0, (200.0, 600.0), "modal={modal}: {key:?}");
+        }
+        harness.state_mut().1 = false;
+        harness.run_steps(2);
+        harness.get_by_label("Display range").focus();
+        harness.run_steps(2);
+        press(&mut harness, egui::Key::ArrowRight, Modifiers::NONE);
+        assert!(close(harness.state().0, (210.0, 610.0), 1e-9), "modal={modal}: {:?}", harness.state().0);
+    }
+}
+
 /// Over values as far apart as the finite numbers go, every key and drag leaves a finite,
 /// ordered range inside the values, and the picker paints no NaN.
 #[test]

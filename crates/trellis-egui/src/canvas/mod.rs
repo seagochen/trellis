@@ -532,9 +532,11 @@ impl Canvas {
         }
     }
 
-    /// Whether Space is held: the left button pans while it is.
+    /// Whether Space is held for the canvas in `ui`: the left button pans while it is. Not
+    /// while a text field has the keyboard (Space held there is typing), nor under a modal or
+    /// while a popup is open ([`crate::input::key_held`]).
     pub fn space_held(ui: &Ui) -> bool {
-        ui.input(|input| input.key_down(egui::Key::Space))
+        crate::input::key_held(ui, egui::Key::Space)
     }
 
     /// The whole area left in `ui`, on the canvas colour, for content `size` across: what was

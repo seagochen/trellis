@@ -480,18 +480,15 @@ fn row_ui(
     }
 }
 
-/// The keys over what editing offers, taken before the field sees them: ↓, ↑ and Tab.
+/// The keys over what editing offers, taken before the field sees them: ↓, ↑ and Tab. Left
+/// alone under a modal or while a popup is open ([`input::take_key`]).
 fn offered_keys(ui: &Ui, offered: usize) -> (bool, bool, bool) {
     if offered == 0 {
         return (false, false, false);
     }
-    ui.input_mut(|input| {
-        (
-            input.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown),
-            input.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp),
-            input.consume_key(egui::Modifiers::NONE, egui::Key::Tab),
-        )
-    })
+    let [down, up, tab] =
+        [egui::Key::ArrowDown, egui::Key::ArrowUp, egui::Key::Tab].map(|key| input::take_key(ui, key));
+    (down, up, tab)
 }
 
 /// Select the edit's whole text in the field `edit_id` while the edit is fresh, until text is

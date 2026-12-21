@@ -12,9 +12,10 @@
 //!   A drag keeps the range inside the values (an edge stops at the end of the values and
 //!   short of the other edge; a moved band stops there with its width kept). Hovering lights
 //!   the part a drag would take and shows its cursor; a double click resets the range.
-//! - **Keyboard** (once focused, by a click or Tab): Left and Right move the range (the
-//!   level), with Shift they narrow and widen it about its middle (the window), each a
-//!   hundredth of the values' span a press, a tenth with Ctrl (Cmd on macOS); Home resets.
+//! - **Keyboard** (once focused, by a click or Tab, while no modal is over it and no popup is
+//!   open: [`keys_reach`]): Left and Right move the range (the level), with Shift they narrow
+//!   and widen it about its middle (the window), each a hundredth of the values' span a
+//!   press, a tenth with Ctrl (Cmd on macOS); Home resets.
 //!   The four arrows stay with the picker while it has focus (Up and Down do nothing, rather
 //!   than move the focus as they would elsewhere); Tab moves on.
 //!
@@ -49,6 +50,7 @@ mod drag;
 mod tests;
 
 use egui::{Align2, Event, FontId, Key, Modifiers, Painter, Pos2, Rect, Response, Sense, Ui, pos2, vec2};
+use trellis_egui::input::keys_reach;
 use trellis_egui::look::chart::{
     CHART_BIN_MIN_WIDTH, CHART_COLOUR_BAR, CHART_GAP, CHART_LINE_WIDTH, CHART_RANGE_BAR_STEPS,
     CHART_RANGE_EDGE_ACTIVE_WIDTH, CHART_RANGE_FADE_OPACITY, CHART_RANGE_GRAB, CHART_RANGE_HANDLE,
@@ -162,7 +164,7 @@ impl<'a> RangePicker<'a> {
         // Normalised where it is read; written back only when the pointer or a key acts.
         let mut picked = finite_within(*range, axis);
         pointer(ui, &response, &geometry, &mut picked, &mut held, reset, &mut done);
-        if response.has_focus() && held.is_none() {
+        if response.has_focus() && keys_reach(ui.ctx(), response.layer_id) && held.is_none() {
             keys(ui, &response, axis, &mut picked, reset, &mut done);
         }
         let given = *range;
@@ -287,9 +289,10 @@ fn pointer(
     }
 }
 
-/// The keys' part, while focused: Left and Right move the range, with Shift narrow and widen
-/// it, with Ctrl (Cmd) in larger steps; Home resets. The keys are taken from the frame's input,
-/// and the four arrows kept from moving the focus.
+/// The keys' part, while focused and keys reach it (no modal over it, no popup open): Left
+/// and Right move the range, with Shift narrow and widen it, with Ctrl (Cmd) in larger steps;
+/// Home resets. The keys are taken from the frame's input, and the four arrows kept from
+/// moving the focus.
 fn keys(ui: &Ui, response: &Response, axis: (f64, f64), range: &mut (f64, f64), reset: (f64, f64), done: &mut Done) {
     let keep = egui::EventFilter { horizontal_arrows: true, vertical_arrows: true, ..Default::default() };
     ui.memory_mut(|memory| memory.set_focus_lock_filter(response.id, keep));
