@@ -5,12 +5,12 @@
 
 use egui::{Color32, FontId, ImageSource, Rect, Response, Sense, Ui, UiBuilder, Vec2};
 
-use super::{hover_fill, line, paint_line};
+use super::{hover_fill, line, name_line, paint_line};
 use crate::icons;
 use crate::look::shell::TITLE_BAR_HEIGHT;
 use crate::look::{
-    BODY_SIZE, FOLD_LEAD, ICON_SIZE, Ink, LABEL_SIZE, NAV_ROW_HEIGHT, Palette, RADIUS, ROW_HEIGHT, SEPARATOR_ROOM,
-    SMALL_SIZE, SPACE_M, SPACE_S, SPACE_XS, SPACE_XXS, TAG_MARGIN, TREE_INDENT, Tone, focus_ring_for,
+    BODY_SIZE, DisabledStyle, FOLD_LEAD, ICON_SIZE, Ink, LABEL_SIZE, NAV_ROW_HEIGHT, Palette, RADIUS, ROW_HEIGHT,
+    SEPARATOR_ROOM, SMALL_SIZE, SPACE_M, SPACE_S, SPACE_XS, SPACE_XXS, TAG_MARGIN, TREE_INDENT, Tone, focus_ring_for,
 };
 use crate::text::{self, Shorten, elided_job};
 
@@ -51,46 +51,58 @@ pub fn row_fill(ui: &Ui, rect: Rect, selected: bool, focused: bool, hovered: boo
 }
 
 /// A row of a side navigation, a tall row's height: `icon` and `label`, the current row
-/// tinted with the accent.
+/// tinted with the accent; disabled where the look has a [`DisabledStyle`], drawn in it with
+/// its label italic.
 pub fn nav_item<'a>(ui: &mut Ui, icon: impl Into<ImageSource<'a>>, label: &str, selected: bool) -> Response {
     let palette = Palette::of(ui);
     let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), NAV_ROW_HEIGHT), Sense::click());
     response.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, selected, label));
     row_background(ui, rect, selected, response.hovered() || response.has_focus());
-    let (ink, icon_ink) =
-        if selected { (palette.accent_ink, palette.accent_ink) } else { (palette.text, palette.text_muted) };
+    let (ink, icon_ink) = match DisabledStyle::of(ui) {
+        Some(style) => (style.text, style.icon),
+        None if selected => (palette.accent_ink, palette.accent_ink),
+        None => (palette.text, palette.text_muted),
+    };
     let centre = rect.left_center() + Vec2::new(SPACE_M + ICON_SIZE / 2.0, 0.0);
     icons::paint_raw(ui.painter(), Rect::from_center_size(centre, Vec2::splat(ICON_SIZE)), icon.into(), icon_ink);
-    let galley = line(ui, label, BODY_SIZE);
+    let galley = name_line(ui, label, BODY_SIZE);
     paint_line(ui, galley, rect.left() + NAV_TEXT_LEFT, rect, ink);
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
 /// The title of a foldable group of a side navigation, as tall as a [`nav_item`]: an arrow
-/// (› folded, ⌄ open), the title, and while folded how many rows it holds.
+/// (› folded, ⌄ open), the title, and while folded how many rows it holds. Disabled where the
+/// look has a [`DisabledStyle`], drawn in it with its title italic.
 pub fn nav_group(ui: &mut Ui, title: &str, rows: usize, folded: bool) -> Response {
     let palette = Palette::of(ui);
+    let disabled = DisabledStyle::of(ui);
     let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), NAV_ROW_HEIGHT), Sense::click());
     response.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::CollapsingHeader, true, !folded, title));
     row_background(ui, rect, false, response.hovered() || response.has_focus());
     // The title lines up with the rows' names; the mark keeps the folding gap before it.
     let left = rect.left() + NAV_TEXT_LEFT - FOLD_LEAD;
-    let text_left = icons::paint_fold_before(ui.painter(), left, rect.center().y, folded, Ink::Muted);
+    let (mark, ink) = match disabled {
+        Some(style) => (Ink::Disabled, style.text),
+        None => (Ink::Muted, palette.text_muted),
+    };
+    let text_left = icons::paint_fold_before(ui.painter(), left, rect.center().y, folded, mark);
     let text = if folded { format!("{title} ({rows})") } else { title.to_string() };
-    let galley = line(ui, &text, BODY_SIZE);
-    paint_line(ui, galley, text_left, rect, palette.text_muted);
+    let galley = name_line(ui, &text, BODY_SIZE);
+    paint_line(ui, galley, text_left, rect, ink);
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
 /// A part's title row (a side bar's, as `EXPLORER`): `title` in small capitals at the left,
-/// shortened to its first letters when it does not fit, `actions` (tool buttons, right to
-/// left) at the right. The response is the whole row's.
-pub fn part_title(ui: &mut Ui, title: &str, actions: impl FnOnce(&mut Ui)) -> Response {
+/// shortened as `shorten` says when it does not fit ([`Shorten::Abbreviate`] to its first
+/// letters, as a part's name; [`Shorten::Elide`] keeping as much as fits, as a project's or a
+/// file's name), `actions` (tool buttons, right to left) at the right. The whole title shows
+/// on hover. The response is the whole row's.
+pub fn part_title(ui: &mut Ui, title: &str, shorten: Shorten, actions: impl FnOnce(&mut Ui)) -> Response {
     let (rect, response) = ui.allocate_exact_size(egui::vec2(ui.available_width(), TITLE_BAR_HEIGHT), Sense::hover());
     let response = response.on_hover_text(title);
     let right = trailing_ui(ui, rect, SPACE_S, actions);
     let text = text_rect(rect, rect.left() + HEADER_TEXT_LEFT, right);
-    text::paint(ui.painter(), text, &title.to_uppercase(), LABEL_SIZE, Ink::Text, Shorten::Abbreviate);
+    text::paint(ui.painter(), text, &title.to_uppercase(), LABEL_SIZE, Ink::Text, shorten);
     response
 }
 
@@ -98,6 +110,12 @@ pub fn part_title(ui: &mut Ui, title: &str, actions: impl FnOnce(&mut Ui)) -> Re
 fn text_rect(row: Rect, left: f32, right: f32) -> Rect {
     let left = left.clamp(row.left(), row.right());
     Rect::from_min_max(egui::pos2(left, row.top()), egui::pos2(right.clamp(left, row.right()), row.bottom()))
+}
+
+/// Whether the pointer is over a row's `rect`, so the row shows more (its actions): never while
+/// `ui` is disabled.
+fn pointer_over(ui: &Ui, rect: Rect) -> bool {
+    ui.is_enabled() && ui.rect_contains_pointer(rect)
 }
 
 /// Draw controls first and return the text's right boundary, keeping both in the row's clip.
@@ -113,7 +131,9 @@ fn trailing_ui(ui: &mut Ui, rect: Rect, padding: f32, actions: impl FnOnce(&mut 
 
 /// A section's header in a side bar (a folder, an outline): an arrow and `title` in small
 /// capitals across the whole row, which fold or unfold it; `hint` on hover (else the title);
-/// `actions` at the right while the pointer is over it, their clicks not folding it.
+/// `actions` at the right while the pointer is over it, their clicks not folding it. Disabled,
+/// it neither folds nor shows its actions, and where the look has a [`DisabledStyle`] it is
+/// drawn in it with its title italic.
 pub fn section_header(
     ui: &mut Ui,
     title: &str,
@@ -124,12 +144,16 @@ pub fn section_header(
     let (rect, response) = ui.allocate_exact_size(egui::vec2(ui.available_width(), ROW_HEIGHT), Sense::click());
     response.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::CollapsingHeader, true, !*folded, title));
     focus_ring_for(ui, &response, rect.shrink(0.5));
+    let disabled = DisabledStyle::of(ui);
     let left = rect.left() + HEADER_TEXT_LEFT - FOLD_LEAD;
-    let text_left = icons::paint_fold_before(ui.painter(), left, rect.center().y, *folded, Ink::Text);
-    let over = ui.rect_contains_pointer(rect);
+    let mark = if disabled.is_some() { Ink::Disabled } else { Ink::Text };
+    let text_left = icons::paint_fold_before(ui.painter(), left, rect.center().y, *folded, mark);
+    let over = pointer_over(ui, rect);
     let right = if over { trailing_ui(ui, rect, SPACE_S, actions) } else { rect.right() - SPACE_S };
     let text = text_rect(rect, text_left, right);
-    text::paint(ui.painter(), text, &title.to_uppercase(), LABEL_SIZE, Ink::Text, Shorten::Abbreviate);
+    let ink = Ink::Text.resolve_ctx(ui.ctx());
+    let capitals = title.to_uppercase();
+    text::paint_name(ui.painter(), text, &capitals, LABEL_SIZE, ink, Shorten::Abbreviate, disabled);
     let response = response.on_hover_text(hint.unwrap_or(title));
     // Actions own their portion of the row and must not fold the section.
     if response.clicked() && ui.input(|input| input.pointer.interact_pos().is_none_or(|at| at.x <= right)) {
@@ -247,7 +271,7 @@ impl<'a> TreeRow<'a> {
         let (rect, response) = ui.allocate_exact_size(egui::vec2(ui.available_width(), ROW_HEIGHT), Sense::click());
         row_fill(ui, rect, self.selected, self.focused, response.hovered());
         focus_ring_for(ui, &response, rect.shrink(0.5));
-        let over = ui.rect_contains_pointer(rect);
+        let over = pointer_over(ui, rect);
         let right = trailing_ui(ui, rect, SPACE_XS, |ui| trailing(ui, over));
         let indent = rect.left() + TREE_INDENT * self.depth as f32;
         paint_tree_lead(ui, rect, indent, &self);
@@ -270,11 +294,12 @@ impl<'a> TreeRow<'a> {
     fn paint_name(&self, ui: &Ui, rect: Rect, indent: f32, right: f32) -> bool {
         // The row chosen in a list with the keyboard reads in the text colour, whatever its tone.
         let toned = self.tone.filter(|_| !(self.selected && self.focused));
-        let ink = toned.map_or(Ink::Text, Ink::Tone);
+        let disabled = DisabledStyle::of(ui);
+        let ink = toned.map_or(Ink::Text, Ink::Tone).resolve_ctx(ui.ctx());
         let name_rect = text_rect(rect, indent + TREE_ROW_LEAD, right);
         // As `text::paint` decides it.
         let shortened = tree_name_width(ui, self.text) > name_rect.width();
-        let name = text::paint(ui.painter(), name_rect, self.text, BODY_SIZE, ink, self.shorten);
+        let name = text::paint_name(ui.painter(), name_rect, self.text, BODY_SIZE, ink, self.shorten, disabled);
         if let Some(detail) = self.detail {
             let detail_rect = text_rect(rect, name_rect.left() + name.width() + SPACE_S, right);
             // A detail is abbreviated as its name is; an elided name's detail shows only whole.
@@ -312,12 +337,9 @@ pub fn tree_loading_row(ui: &mut Ui, depth: usize) -> Response {
 /// The arrow and icon of a tree row in `rect`, its level's indent at `indent`.
 fn paint_tree_lead(ui: &Ui, rect: Rect, indent: f32, row: &TreeRow<'_>) {
     if let Some(open) = row.twistie {
-        icons::paint_fold(
-            ui.painter(),
-            egui::pos2(indent + TREE_TWISTIE_LEFT + ICON_SIZE / 2.0, rect.center().y),
-            !open,
-            Ink::Text,
-        );
+        let ink = if DisabledStyle::of(ui).is_some() { Ink::Disabled } else { Ink::Text };
+        let at = egui::pos2(indent + TREE_TWISTIE_LEFT + ICON_SIZE / 2.0, rect.center().y);
+        icons::paint_fold(ui.painter(), at, !open, ink);
     }
     let centre = egui::pos2(indent + TREE_ICON_LEFT + ICON_SIZE / 2.0, rect.center().y);
     icons::paint(ui.painter(), Rect::from_center_size(centre, Vec2::splat(ICON_SIZE)), row.icon.clone(), row.tint);
@@ -382,6 +404,8 @@ fn select_stem(ui: &Ui, id: egui::Id, text: &str) {
 
 /// A row of quick input's list: an icon in its ink, `text`, `detail` faint after it (a
 /// file's folder) and `keys` faint at the right (a command's), filled when `selected`.
+/// Disabled where the look has a [`DisabledStyle`], its text and keys are drawn in it, the
+/// text italic.
 pub fn quick_row(
     ui: &mut Ui,
     icon: Option<(ImageSource<'_>, Ink)>,
@@ -391,6 +415,7 @@ pub fn quick_row(
     selected: bool,
 ) -> Response {
     let palette = Palette::of(ui);
+    let disabled = DisabledStyle::of(ui);
     let (rect, response) = ui.allocate_exact_size(egui::vec2(ui.available_width(), ROW_HEIGHT), Sense::click());
     row_background(ui, rect, selected, response.hovered());
     let mut x = rect.left() + SPACE_S;
@@ -401,16 +426,21 @@ pub fn quick_row(
     }
     let keys_galley = keys.map(|keys| line(ui, keys, SMALL_SIZE));
     let keys_width = keys_galley.as_ref().map_or(0.0, |galley| galley.size().x + 2.0 * SPACE_S);
+    let font = FontId::proportional(BODY_SIZE);
     let mut job = egui::text::LayoutJob::default();
-    job.append(text, 0.0, egui::TextFormat::simple(FontId::proportional(BODY_SIZE), palette.text));
+    let (name, ink, keys_ink) = match disabled {
+        Some(style) => (style.text_format(font), style.text, style.text),
+        None => (egui::TextFormat::simple(font, palette.text), palette.text, palette.text_muted),
+    };
+    job.append(text, 0.0, name);
     if let Some(detail) = detail {
         job.append(detail, SPACE_S, egui::TextFormat::simple(FontId::proportional(SMALL_SIZE), palette.text_muted));
     }
     let galley = elided_job(ui.painter(), job, (rect.right() - x - keys_width - SPACE_S).max(0.0));
-    paint_line(ui, galley, x, rect, palette.text);
+    paint_line(ui, galley, x, rect, ink);
     if let Some(galley) = keys_galley {
         let x = rect.right() - SPACE_S - galley.size().x;
-        paint_line(ui, galley, x, rect, palette.text_muted);
+        paint_line(ui, galley, x, rect, keys_ink);
     }
     response.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, selected, text));
     response

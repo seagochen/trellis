@@ -93,7 +93,7 @@ pub fn show(ui: &mut Ui, state: &mut State) {
             let caption = format!("Page {} of {PAGES}", state.page);
             let step = pager::pager(ui, caption, state.page > 1, state.page < PAGES, |ui, step, enabled| {
                 let icon = if step == pager::Step::Previous { Icon::ChevronLeft } else { Icon::ChevronRight };
-                ui.add_enabled_ui(enabled, |ui| controls::icon_action(ui, icon, &format!("{step:?}"))).inner.clicked()
+                layout::enabled(ui, enabled, |ui| controls::icon_action(ui, icon, &format!("{step:?}"))).inner.clicked()
             });
             match step {
                 Some(pager::Step::Previous) => state.page -= 1,
@@ -181,7 +181,7 @@ fn cards(ui: &mut Ui, state: &mut State) {
             });
             ui.add_space(tokens::SPACE_S);
             layout::surface::option_card(ui, Icon::Export, "Export", "Write the labels in a dataset format");
-            ui.add_enabled_ui(false, |ui| {
+            layout::enabled(ui, false, |ui| {
                 layout::surface::option_card(ui, Icon::Merge, "Merge", "Not available for this project")
             });
         });

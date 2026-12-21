@@ -4,6 +4,7 @@ use egui::Ui;
 use trellis::egui::controls::{self, ButtonVariant};
 use trellis::egui::history::History;
 use trellis::egui::icons::Icon;
+use trellis::egui::layout;
 use trellis::egui::look::{self as tokens, Ink};
 
 use super::{caption, group};
@@ -46,12 +47,12 @@ pub fn show(ui: &mut Ui, state: &mut State) {
                 state.add();
             }
             let can_undo = state.history.can_undo();
-            let undo = ui.add_enabled_ui(can_undo, |ui| controls::icon_action(ui, Icon::Undo, "Undo")).inner;
+            let undo = layout::enabled(ui, can_undo, |ui| controls::icon_action(ui, Icon::Undo, "Undo")).inner;
             if undo.on_hover_text("Undo").clicked() {
                 state.history.undo(&mut state.shapes);
             }
             let can_redo = state.history.can_redo();
-            let redo = ui.add_enabled_ui(can_redo, |ui| controls::icon_action(ui, Icon::Redo, "Redo")).inner;
+            let redo = layout::enabled(ui, can_redo, |ui| controls::icon_action(ui, Icon::Redo, "Redo")).inner;
             if redo.on_hover_text("Redo").clicked() {
                 state.history.redo(&mut state.shapes);
             }

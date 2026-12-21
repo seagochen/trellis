@@ -107,7 +107,7 @@ pub fn bindings_table(
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let reset = trellis.text("trellis-shortcuts-reset-all");
             let any = !overrides.is_empty();
-            if ui.add_enabled_ui(any, |ui| Button::new(reset).show(ui)).inner.clicked() {
+            if crate::layout::enabled(ui, any, |ui| Button::new(reset).show(ui)).inner.clicked() {
                 overrides.clear();
                 rebinding.refused = None;
                 changed = true;
@@ -136,8 +136,9 @@ pub fn bindings_table(
     changed.then_some(overrides)
 }
 
-/// The key pressed while recording, taken before any shortcut sees it: Esc stops, another
-/// key is bound unless it clashes (then why is kept). Whether the bindings changed.
+/// The key pressed while recording, taken before any shortcut sees it while keys reach the
+/// table ([`crate::input::keys_reach`]): Esc stops, another key is bound unless it clashes
+/// (then why is kept). Whether the bindings changed.
 fn record(
     ui: &Ui,
     groups: &[Group],
@@ -146,6 +147,9 @@ fn record(
     overrides: &mut BTreeMap<String, Chord>,
 ) -> bool {
     let Some(action) = rebinding.recording else { return false };
+    if !crate::input::keys_reach(ui.ctx(), ui.layer_id()) {
+        return false;
+    }
     let pressed = ui.ctx().input_mut(|input| {
         let found = pressed_key(&input.events);
         input.events.retain(|event| !matches!(event, egui::Event::Key { .. } | egui::Event::Text(_)));

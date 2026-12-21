@@ -160,6 +160,47 @@ fn characters_typed_a_frame_apart_into_a_fresh_edit_are_all_kept() {
     }
 }
 
+/// An edit begun by a double click, Enter or F2 places its field in the frame it begins, so
+/// the keyboard never goes to a widget that is not there: with AccessKit on (as a screen
+/// reader turns it on), focus on a missing node is refused. The field holds the keyboard,
+/// and what is typed next is kept.
+#[test]
+fn an_edit_begun_any_way_gives_the_keyboard_only_to_a_field_that_is_there() {
+    type Kept = (Cells, TableState, Pos2);
+    // One event a frame, a fiftieth of a second apart, so two clicks make a double click.
+    let send = |harness: &mut egui_kittest::Harness<'_, Kept>, events: Vec<Event>| {
+        for event in events {
+            harness.input_mut().events.push(event);
+            harness.step();
+        }
+        harness.run_steps(2);
+    };
+    for begin in ["double click", "Enter", "F2"] {
+        let model = Cells::of(&[&["alpha", "1"], &["beta", "2"]]);
+        let mut harness =
+            egui_kittest::Harness::builder().with_size(egui::vec2(400.0, 200.0)).with_step_dt(0.02).build_ui_state(
+                |ui, (model, state, origin): &mut Kept| {
+                    *origin = ui.max_rect().min;
+                    table(ui, "table", model, state, None);
+                },
+                (model, TableState::default(), Pos2::ZERO),
+            );
+        harness.step();
+        let at = cell_at(harness.state().2, 0, 64.0);
+        send(&mut harness, click(at));
+        let events = match begin {
+            "double click" => click(at).into_iter().skip(1).collect(),
+            "Enter" => vec![key(Key::Enter)],
+            _ => vec![key(Key::F2)],
+        };
+        send(&mut harness, events);
+        assert!(harness.state().1.editing(), "{begin}");
+        send(&mut harness, vec![Event::Text("x".into())]);
+        let (model, state, _) = harness.state();
+        assert_eq!(state.pending_edit(model), Some((0, 0, "x")), "{begin}");
+    }
+}
+
 /// Two tables in one `ui`, told apart by their salts, have ids of their own: egui finds no
 /// clash, which it does find when both have the same salt.
 #[test]
@@ -234,6 +275,42 @@ fn a_cell_clicked_is_selected_and_enter_edits_it_until_enter_keeps_it() {
         let (actions, _) = table_frame(&ctx, &model, &mut state, vec![key(Key::Enter)]);
         assert_eq!(actions, [TableAction::Edit { row: 1, column: 0, text: "gamma".into() }], "dark: {dark}");
         assert!(!state.editing());
+    }
+}
+
+/// Disabled, a table reads as ever but a click on a cell or a title selects or sorts nothing
+/// and a double click edits nothing; under high contrast its view is edged in the look's
+/// disabled colour in dashes.
+#[test]
+fn a_disabled_table_selects_sorts_and_edits_nothing() {
+    for theme in crate::look::Theme::ALL {
+        let ctx = crate::testing::in_theme(theme);
+        let model = Cells::of(&[&["alpha", "1"], &["beta", "2"]]);
+        let mut state = TableState::default();
+        let origin = table_origin(&ctx);
+        let frame = |state: &mut TableState, events: Vec<Event>| {
+            frame_ctx(&ctx, events, |ui| {
+                crate::layout::enabled(ui, false, |ui| table(ui, "table", &model, state, None));
+            })
+        };
+        let output = frame(&mut state, Vec::new());
+        let title = origin + egui::vec2(TABLE_NUMBER_WIDTH + 20.0, ROW_HEIGHT / 2.0);
+        for at in [cell_at(origin, 0, 64.0), title] {
+            for event in click(at).into_iter().chain(click(at)) {
+                frame(&mut state, vec![event]);
+            }
+        }
+        assert_eq!((state.selected, state.sort, state.editing()), (None, None, false), "{}", theme.label());
+        assert!(texts(&output.shapes).iter().any(|text| text == "alpha"), "{}: it reads", theme.label());
+        let style = theme.palette().disabled_style();
+        let dashes = crate::testing::shapes(&output.shapes)
+            .into_iter()
+            .filter(|shape| {
+                matches!(shape, egui::Shape::LineSegment { stroke, .. }
+                    if style.is_some_and(|style| stroke.color == style.border))
+            })
+            .count();
+        assert_eq!(dashes > 8, style.is_some(), "{}: {dashes} dashes", theme.label());
     }
 }
 
@@ -342,6 +419,44 @@ fn quick_pick_chooses_with_the_arrows_and_enter_and_closes_with_escape() {
         let mut empty = QuickPick::with_text("zzz");
         assert_eq!(quick_frame(&ctx, &mut empty, &[], vec![key(Key::Enter)]), QuickAnswer::Open, "nothing to take");
     }
+}
+
+/// Under a modal the quick pick answers no key, though its field keeps the focus: ↓ chooses
+/// nothing, Enter takes nothing and Esc is left to the modal. With the modal gone, they work.
+#[test]
+fn quick_pick_under_a_modal_answers_no_key() {
+    let ctx = themed(false);
+    let rows = [Some("one"), Some("two")];
+    let mut pick = QuickPick::with_text("");
+    let frame = |pick: &mut QuickPick, events: Vec<Event>, modal: bool| {
+        let mut answer = QuickAnswer::Open;
+        let mut escape = false;
+        frame_ctx(&ctx, events, |ui| {
+            let popup = QuickPopup { id: egui::Id::new("quick"), area: screen(), hint: "Search" };
+            answer = pick.show(ui, popup, 2, |ui, selected, moved| {
+                pick_rows(ui, &rows, selected, moved, "Nothing", |ui, row, lit| {
+                    row.map(|text| crate::nav::quick_row(ui, None, text, None, None, lit))
+                })
+            });
+            if modal {
+                egui::Modal::new(egui::Id::new("over")).show(ui.ctx(), |ui| ui.label("Over"));
+                escape = ui.input(|input| input.key_pressed(Key::Escape));
+            }
+        });
+        (answer, escape)
+    };
+    frame(&mut pick, Vec::new(), false);
+    frame(&mut pick, Vec::new(), true);
+    frame(&mut pick, Vec::new(), true);
+    for pressed in [Key::ArrowDown, Key::Enter] {
+        assert_eq!(frame(&mut pick, vec![key(pressed)], true).0, QuickAnswer::Open, "{pressed:?}");
+        assert_eq!(pick.selected, 0, "{pressed:?}");
+    }
+    assert_eq!(frame(&mut pick, vec![key(Key::Escape)], true), (QuickAnswer::Open, true), "Esc is the modal's");
+    frame(&mut pick, Vec::new(), false);
+    frame(&mut pick, vec![key(Key::ArrowDown)], false);
+    assert_eq!(pick.selected, 1, "the modal gone, ↓ chooses");
+    assert_eq!(frame(&mut pick, vec![key(Key::Escape)], false).0, QuickAnswer::Closed);
 }
 
 #[test]

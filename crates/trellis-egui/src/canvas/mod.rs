@@ -140,7 +140,9 @@ use std::ops::RangeInclusive;
 
 use egui::{FontId, Pos2, Rect, Response, Sense, Ui, Vec2};
 
-use crate::look::{CANVAS_FIT_MARGIN, CANVAS_TEXT_MAX_SIZE, CANVAS_TEXT_MIN_SIZE, Palette};
+use crate::look::{
+    CANVAS_FIT_MARGIN, CANVAS_TEXT_MAX_SIZE, CANVAS_TEXT_MIN_SIZE, DISABLED_EDGE_WIDTH, DisabledStyle, Palette,
+};
 
 pub use bar::{
     ViewBar, ViewTool, ZOOM_FIT, ZOOM_IN, ZOOM_OUT, ZoomAsk, navigator, view_bar, view_bar_panel, zoom_buttons,
@@ -171,6 +173,19 @@ pub fn wheel_zoom(ui: &Ui, response: &Response) -> Option<f32> {
     }
     let factor = (scroll.y * WHEEL_RATE).exp() * pinch;
     (factor != 1.0).then_some(factor)
+}
+
+/// Where a view over `whole` (a canvas, a live picture) shows its content: all of it, or
+/// while disabled where the look has a [`DisabledStyle`] inside its dashed edge, painted
+/// here, so what is drawn in the view never covers the edge.
+pub(crate) fn view_inside_edge(ui: &Ui, whole: Rect) -> Rect {
+    match DisabledStyle::of(ui) {
+        Some(style) => {
+            style.paint_outline(ui.painter(), whole, 0.0);
+            whole.shrink(DISABLED_EDGE_WIDTH)
+        }
+        None => whole,
+    }
 }
 
 /// The size text of the look's `size` (a look `*_SIZE`) is drawn at on content shown at
@@ -532,17 +547,22 @@ impl Canvas {
         }
     }
 
-    /// Whether Space is held: the left button pans while it is.
+    /// Whether Space is held for the canvas in `ui`: the left button pans while it is. Not
+    /// while a text field has the keyboard (Space held there is typing), nor under a modal or
+    /// while a popup is open ([`crate::input::key_held`]).
     pub fn space_held(ui: &Ui) -> bool {
-        ui.input(|input| input.key_down(egui::Key::Space))
+        crate::input::key_held(ui, egui::Key::Space)
     }
 
     /// The whole area left in `ui`, on the canvas colour, for content `size` across: what was
     /// asked done, then the drags that `pan` says pan (and a double click fit, with
     /// [`Pan::Primary`]) and the wheel or a pinch ([`wheel_zoom`]). What the pointer did and
-    /// the frame's transform.
+    /// the frame's transform. Disabled with the `Ui`, the pointer neither pans nor zooms it (what
+    /// the program asks still does), and where the look has a [`DisabledStyle`] its edge is
+    /// dashed, the view inside it, so what the program draws in the view leaves it whole.
     pub fn show(&mut self, ui: &mut Ui, size: Vec2, pan: Pan) -> CanvasResponse {
-        let (rect, response) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
+        let (whole, response) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
+        let rect = view_inside_edge(ui, whole);
         let size = size.max(Vec2::splat(1.0));
         self.asked(rect.size(), size, pan);
         let left = match pan {

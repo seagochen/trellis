@@ -1,6 +1,7 @@
 //! The table's keys are its own only while it holds the keyboard: of two tables only the one
 //! holding focus follows the arrows, none behind a modal answers any key, and an edit's
-//! Escape is taken by the edit, not the dialog around it.
+//! Escape is taken by the edit, not the dialog around it; the keys over the values an edit
+//! offers stay where they are under a modal or while a popup is open.
 
 use egui::Id;
 
@@ -116,4 +117,81 @@ fn escape_in_an_edit_inside_a_dialog_drops_the_edit_and_keeps_the_dialog() {
     assert!(!cancelled, "and left the dialog open");
     run(Vec::new(), &mut state, &mut origin);
     assert!(run(vec![key(Key::Escape)], &mut state, &mut origin), "the next Escape is the dialog's");
+}
+
+/// What is over a table being edited in [`edit_under`]: nothing, a modal or an open popup.
+#[derive(Clone, Copy, Debug)]
+enum Over {
+    Nothing,
+    Modal,
+    Popup,
+}
+
+/// A frame of a table being edited with `events`, `over` drawn over it: what it gave back,
+/// and which of ↓, ↑ and Tab were still there after it.
+fn edit_under(
+    ctx: &egui::Context,
+    model: &Cells,
+    state: &mut TableState,
+    over: Over,
+    events: Vec<Event>,
+) -> (Vec<TableAction>, [bool; 3]) {
+    let mut actions = Vec::new();
+    let mut left = [false; 3];
+    frame_ctx(ctx, events, |ui| {
+        if let Over::Popup = over {
+            egui::Popup::open_id(ui.ctx(), Id::new("a-popup"));
+        }
+        actions = table(ui, "table", model, state, None);
+        left = [Key::ArrowDown, Key::ArrowUp, Key::Tab].map(|key| ui.input(|input| input.key_pressed(key)));
+        if let Over::Modal = over {
+            egui::Modal::new(Id::new("over")).show(ui.ctx(), |ui| ui.label("Over"));
+        }
+    });
+    (actions, left)
+}
+
+/// A table over `model` whose last cell is being edited, "P" typed into it.
+fn editing_p(ctx: &egui::Context, model: &Cells) -> TableState {
+    let mut state = TableState::default();
+    state.selected = Some((2, 0));
+    table_frame(ctx, model, &mut state, Vec::new());
+    table_frame(ctx, model, &mut state, over_table(Key::F2));
+    table_frame(ctx, model, &mut state, Vec::new());
+    table_frame(ctx, model, &mut state, vec![Event::Text("P".into())]);
+    state
+}
+
+/// An edit offering values takes ↓, ↑ and Tab over them only while keys reach the table:
+/// under a modal or while a popup is open they are left where they are, and Tab chooses
+/// no value.
+#[test]
+fn an_edit_under_a_modal_or_a_popup_leaves_the_offered_keys() {
+    for over in [Over::Modal, Over::Popup] {
+        let ctx = themed(false);
+        let model = Cells::of(&[&["Paris"], &["Pau"], &["x"]]);
+        let mut state = editing_p(&ctx, &model);
+        assert_eq!(state.pending_edit(&model), Some((2, 0, "P")));
+        for _ in 0..2 {
+            edit_under(&ctx, &model, &mut state, over, Vec::new());
+        }
+        for (at, pressed) in [Key::ArrowDown, Key::ArrowUp].into_iter().enumerate() {
+            let (actions, left) = edit_under(&ctx, &model, &mut state, over, vec![key(pressed)]);
+            assert!(left[at], "{over:?}: {pressed:?} left");
+            assert!(actions.is_empty(), "{over:?}: {pressed:?} chose {actions:?}");
+            assert_eq!(state.pending_edit(&model), Some((2, 0, "P")), "{over:?}: {pressed:?}");
+        }
+        // Tab left alone may still move the focus on, which ends the edit as typed.
+        let (actions, left) = edit_under(&ctx, &model, &mut state, over, vec![key(Key::Tab)]);
+        assert!(left[2], "{over:?}: Tab left");
+        let offered = |action: &TableAction| matches!(action, TableAction::Edit { text, .. } if text != "P");
+        assert!(!actions.iter().any(offered), "{over:?}: Tab chose {actions:?}");
+    }
+    // With nothing over it, Tab takes the first value offered.
+    let ctx = themed(false);
+    let model = Cells::of(&[&["Paris"], &["Pau"], &["x"]]);
+    let mut state = editing_p(&ctx, &model);
+    let (actions, left) = edit_under(&ctx, &model, &mut state, Over::Nothing, vec![key(Key::Tab)]);
+    assert!(!left[2], "Tab taken");
+    assert_eq!(actions, [TableAction::Edit { row: 2, column: 0, text: "Paris".into() }]);
 }

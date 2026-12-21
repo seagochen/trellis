@@ -244,6 +244,37 @@ fn disabled_it_does_not_move() {
     assert!(!picked.changed && !picked.committed && !picked.response_changed);
 }
 
+/// Disabled, the picker answers no pointer in any theme: under it nothing lights. Under high
+/// contrast the histogram's edge is dashed and the range's edges are in the look's disabled
+/// colour; elsewhere they are the accent, egui's fade of the disabled `Ui` the only one.
+#[test]
+fn disabled_it_is_drawn_in_the_disabled_style_under_high_contrast() {
+    let histogram = ValueHistogram::new(&values());
+    for theme in Theme::ALL {
+        let mut harness = harness(&histogram, theme.look, theme.dark, false);
+        let palette = theme.palette();
+        harness.hover_at(at(&harness, 400.0));
+        harness.run_steps(2);
+        let shapes = testing::shapes(&harness.output().shapes);
+        let segments = |colour: egui::Color32| {
+            shapes
+                .iter()
+                .filter(|shape| matches!(shape, Shape::LineSegment { stroke, .. } if stroke.color == colour))
+                .count()
+        };
+        let lit = shapes.iter().any(|shape| matches!(shape, Shape::Rect(rect) if rect.fill == palette.accent_soft));
+        assert!(!lit, "{}: nothing lights", theme.label());
+        let faded = palette.accent_ink.gamma_multiply(palette.disabled_alpha());
+        match palette.disabled_style() {
+            Some(style) => {
+                assert!(segments(style.border) > 8, "{}: the dashed edge", theme.label());
+                assert_eq!(segments(palette.accent_ink), 0, "{}: no accent edge", theme.label());
+            }
+            None => assert_eq!(segments(faded), 2, "{}: the accent's edges, faded once", theme.label()),
+        }
+    }
+}
+
 /// The bar past the range's edges takes the picture's under and over colours when the shading
 /// has them, as the picture shows the values there; the map's ends when it has none.
 #[test]
@@ -368,6 +399,45 @@ fn the_arrows_stay_with_the_picker() {
     }
     press(&mut harness, egui::Key::Tab, Modifiers::NONE);
     assert!(!harness.get_by_label("Display range").accesskit_node().is_focused(), "Tab moves on");
+}
+
+/// A focused picker keeps its range while a popup is open (the popup takes the keys first)
+/// and under a modal (which holds the keyboard). With neither, the keys move it again.
+#[test]
+fn a_picker_under_a_popup_or_a_modal_answers_no_key() {
+    let histogram = ValueHistogram::new(&values());
+    for modal in [false, true] {
+        let mut harness =
+            Harness::builder().with_size(Vec2::new(420.0, 240.0)).with_step_dt(1.0 / 60.0).build_ui_state(
+                |ui, (range, over): &mut ((f64, f64), bool)| {
+                    let _ = RangePicker::new(&histogram).show(ui, "range", range);
+                    match *over {
+                        true if modal => {
+                            egui::Modal::new(egui::Id::new("over")).show(ui.ctx(), |ui| ui.label("Over"));
+                        }
+                        true => egui::Popup::open_id(ui.ctx(), egui::Id::new("a-popup")),
+                        false => {}
+                    }
+                },
+                ((200.0, 600.0), false),
+            );
+        Theme { look: Look::STANDARD, dark: false }.install(&harness.ctx);
+        harness.run_steps(3);
+        harness.get_by_label("Display range").focus();
+        harness.run_steps(2);
+        harness.state_mut().1 = true;
+        harness.run_steps(2);
+        for key in [egui::Key::ArrowRight, egui::Key::ArrowLeft, egui::Key::Home] {
+            press(&mut harness, key, Modifiers::NONE);
+            assert_eq!(harness.state().0, (200.0, 600.0), "modal={modal}: {key:?}");
+        }
+        harness.state_mut().1 = false;
+        harness.run_steps(2);
+        harness.get_by_label("Display range").focus();
+        harness.run_steps(2);
+        press(&mut harness, egui::Key::ArrowRight, Modifiers::NONE);
+        assert!(close(harness.state().0, (210.0, 610.0), 1e-9), "modal={modal}: {:?}", harness.state().0);
+    }
 }
 
 /// Over values as far apart as the finite numbers go, every key and drag leaves a finite,

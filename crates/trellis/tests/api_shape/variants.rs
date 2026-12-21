@@ -36,7 +36,7 @@ fn naming_fault(function: &PublicFn, free: bool, in_egui: bool) -> Option<&'stat
         return Some("a twin's ending: take an Option, a setter or a closure");
     }
     if TWIN_PREFIXES.iter().any(|prefix| name.starts_with(prefix)) {
-        return Some("a twin's beginning: disable with `ui.add_enabled_ui`");
+        return Some("a twin's beginning: disable with `layout::enabled`");
     }
     if name.ends_with("_ui") && name != UI_SUFFIX_ALLOWED {
         return Some("`_ui` is only for `show_ui`, a show with a content closure");

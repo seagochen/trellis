@@ -5,11 +5,11 @@
 
 use crate::icons::{self, Icon};
 use crate::look::{
-    ACTION_SIZE, CONTROL_HEIGHT, COUNTED_OVERLAP, COUNTED_PADDING, DISMISS_SIZE, ICON_SIZE, ICON_SMALL,
-    MIX_DISABLED_FILL, MIX_DISABLED_TEXT, MIX_HOVER, MIX_PRESS, MIX_PRESS_STEP, Palette, RADIUS, ROW_HEIGHT,
-    SMALL_SIZE, SPACE_XXS, focus_ring_for, mix, press_from,
+    ACTION_SIZE, CONTROL_HEIGHT, COUNTED_OVERLAP, COUNTED_PADDING, DISMISS_SIZE, DisabledStyle, ICON_SIZE, ICON_SMALL,
+    MIX_HOVER, MIX_PRESS, MIX_PRESS_STEP, Palette, RADIUS, ROW_HEIGHT, SMALL_SIZE, SPACE_XXS, focus_ring_for, mix,
+    press_from,
 };
-use egui::{Color32, ImageSource, IntoAtoms, Rect, Response, RichText, Sense, Stroke, Ui, Vec2};
+use egui::{Color32, ImageSource, IntoAtoms, Rect, Response, RichText, Sense, Ui, Vec2};
 
 /// A button's look.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -74,28 +74,18 @@ impl ButtonVariant {
     }
 }
 
-/// A disabled button's fill and text from its resting `fill` and `text`: faded towards the
-/// muted ground and the surface. Under high contrast it drops its colour for the muted ground
-/// and the text's own ink, and egui's fade of the disabled `Ui` is the only one, which keeps
-/// the text readable ([`Palette::disabled_alpha`]).
-fn disabled_colours(colours: &Palette, fill: Color32, text: Color32) -> (Color32, Color32) {
-    if colours.is_high_contrast() {
-        let ground = if fill == Color32::TRANSPARENT { fill } else { colours.muted };
-        return (ground, colours.text);
-    }
-    let fill = if fill == Color32::TRANSPARENT { fill } else { mix(fill, colours.muted, MIX_DISABLED_FILL) };
-    (fill, mix(text, colours.surface, MIX_DISABLED_TEXT))
-}
-
 /// Run `add` with egui's widget visuals in `variant`'s colours for each state (resting,
 /// hovered, pressed, disabled), leaving the states themselves to egui; the following
-/// controls keep their own look.
-pub(crate) fn scoped<R>(ui: &mut Ui, variant: ButtonVariant, add: impl FnOnce(&mut Ui) -> R) -> R {
+/// controls keep their own look. Disabled, every state is the resting one, which egui's fade
+/// of the disabled `Ui` alone fades ([`Palette::disabled_alpha`]); where the look has a
+/// [`DisabledStyle`] instead, every state is drawn in it with no edge: the caller dashes the
+/// edge ([`outline`]).
+fn scoped<R>(ui: &mut Ui, variant: ButtonVariant, add: impl FnOnce(&mut Ui) -> R) -> R {
     let enabled = ui.is_enabled();
     let colours = Palette::of(ui);
+    let disabled = DisabledStyle::of(ui);
     ui.scope(|ui| {
         let (fill, hover, pressed, text, border) = variant.colours(&colours);
-        let (disabled_fill, disabled_text) = disabled_colours(&colours, fill, text);
         let secondary = variant == ButtonVariant::Secondary;
         let visuals = ui.visuals_mut();
         // egui picks the state for pointer, keyboard focus and activation.
@@ -107,20 +97,21 @@ pub(crate) fn scoped<R>(ui: &mut Ui, variant: ButtonVariant, add: impl FnOnce(&m
                 pressed,
                 colours.press_line(if secondary { colours.accent_ink } else { border }),
             ),
-            (&mut visuals.widgets.noninteractive, disabled_fill, colours.line(colours.border)),
+            (&mut visuals.widgets.noninteractive, fill, colours.line(border)),
         ] {
-            state.weak_bg_fill = if enabled { background } else { disabled_fill };
+            state.weak_bg_fill = if enabled { background } else { fill };
             state.bg_fill = state.weak_bg_fill;
-            state.bg_stroke = if enabled {
-                stroke
-            } else if border == Color32::TRANSPARENT {
-                Stroke::NONE
-            } else {
-                colours.line(colours.border)
-            };
-            state.fg_stroke = colours.line(if enabled { text } else { disabled_text });
+            state.bg_stroke = if enabled { stroke } else { colours.line(border) };
+            state.fg_stroke = colours.line(text);
             state.corner_radius = RADIUS.into();
             state.expansion = 0.0;
+            if let Some(style) = disabled {
+                state.weak_bg_fill = style.background;
+                state.bg_fill = style.background;
+                // As wide as ever, egui sizing the button by it, but unseen: the edge is dashed.
+                state.bg_stroke = colours.line(Color32::TRANSPARENT);
+                state.fg_stroke = colours.line(style.text);
+            }
         }
         visuals.override_text_color = None;
         visuals.interact_cursor = Some(egui::CursorIcon::PointingHand);
@@ -133,8 +124,27 @@ pub(crate) fn scoped<R>(ui: &mut Ui, variant: ButtonVariant, add: impl FnOnce(&m
 /// `variant`'s colours, ringed outside when it has the keyboard focus.
 fn styled(ui: &mut Ui, button: egui::Button<'_>, variant: ButtonVariant) -> Response {
     let response = scoped(ui, variant, |ui| ui.add(button));
+    outline(ui, &response);
     ring_outside(ui, &response);
     response
+}
+
+/// A framed control's dashed edge while disabled where the look has a [`DisabledStyle`]:
+/// told from an enabled one by more than colour.
+pub(crate) fn outline(ui: &Ui, response: &Response) {
+    if let Some(style) = DisabledStyle::of(ui) {
+        style.paint_outline(ui.painter(), response.rect, f32::from(RADIUS));
+    }
+}
+
+/// `text` as a control's words: italic while disabled where the look has a
+/// [`DisabledStyle`].
+pub(crate) fn words(ui: &Ui, text: impl Into<RichText>) -> RichText {
+    let text = text.into();
+    match DisabledStyle::of(ui) {
+        Some(style) => style.words(text),
+        None => text,
+    }
 }
 
 /// A framed button's focus ring, a little outside its frame: inside, it would sink into the
@@ -158,9 +168,10 @@ enum Face<'a> {
 ///
 /// Disabled with the `Ui`. In a row that wraps (`horizontal_wrapped`) a compact one goes to
 /// the next line whole when it does not fit ([`wrap_before`]); disable it there with
-/// `ui.add_enabled(enabled, Button::new(..).compact())`, which keeps it in the row:
-/// `ui.add_enabled_ui` gives it a scope of its own, which starts at the row's cursor and
-/// which the row cannot wrap.
+/// `ui.add_enabled(enabled, Button::new(..).compact())`, which keeps it in the row (the
+/// button takes its disabled look from the look itself): [`layout::enabled`](crate::layout::enabled)
+/// gives it a scope of its own, which starts at the row's cursor and which the row cannot
+/// wrap.
 ///
 /// ```no_run
 /// # fn draw(ui: &mut egui::Ui) {
@@ -248,16 +259,16 @@ impl<'a> Button<'a> {
         let made = |atoms| egui_button(atoms, min_size, compact);
         match face {
             Face::Words { text, icon: None } if compact => {
-                styled(ui, made(RichText::new(text).size(SMALL_SIZE).into_atoms()), variant)
+                styled(ui, made(words(ui, RichText::new(text).size(SMALL_SIZE)).into_atoms()), variant)
             }
-            Face::Words { text, icon: None } => styled(ui, made(text.into_atoms()), variant),
+            Face::Words { text, icon: None } => styled(ui, made(words(ui, text).into_atoms()), variant),
             Face::Words { text, icon: Some(icon) } => {
                 let id = ui.id().with((if compact { "trellis-compact-icon-text" } else { "trellis-icon-text" }, &text));
                 let mark = egui::Atom::custom(id, Vec2::splat(ICON_SIZE));
                 let atoms = if compact {
-                    (mark, RichText::new(text).size(SMALL_SIZE)).into_atoms()
+                    (mark, words(ui, RichText::new(text).size(SMALL_SIZE))).into_atoms()
                 } else {
-                    (mark, text).into_atoms()
+                    (mark, words(ui, text)).into_atoms()
                 };
                 atom_button(ui, made(atoms), id, icon, variant, None)
             }
@@ -320,6 +331,7 @@ fn atom_button(
             let ink = ui.style().interact(&response).fg_stroke.color;
             icons::paint_raw(ui.painter(), rect, icon, ink);
         }
+        outline(ui, &response);
         ring_outside(ui, &response);
         response
     })
@@ -349,9 +361,9 @@ fn compact(ui: &mut Ui, text: &RichText, room: f32, add: impl FnOnce(&mut Ui) ->
 /// wide that egui lays out in a scope of its own (a button, a combo box): the row never wraps
 /// such a scope itself, so one too wide for what is left of the line would run past its right
 /// edge. Nothing at the start of a line, or in a row that does not wrap. Measured in `ui`
-/// itself: inside a scope of the caller's (`ui.add_enabled_ui`, `ui.scope`) it is always at
-/// the start of a line, and the row around it cannot be wrapped from there; disable a
-/// control in such a row with `ui.add_enabled` instead.
+/// itself: inside a scope of the caller's ([`layout::enabled`](crate::layout::enabled),
+/// `ui.scope`) it is always at the start of a line, and the row around it cannot be wrapped
+/// from there; disable a control in such a row with `ui.add_enabled` instead.
 pub fn wrap_before(ui: &mut Ui, width: f32) {
     let started = ui.cursor().min.x > ui.max_rect().min.x + 0.5;
     if ui.layout().main_wrap && started && ui.available_size_before_wrap().x < width {
@@ -361,7 +373,8 @@ pub fn wrap_before(ui: &mut Ui, width: f32) {
 
 /// Describe and paint the frame of a frameless tool button over `rect`: switched on when `on`,
 /// filled under the pointer or with the keyboard focus, which also rings it inside in the
-/// accent. The ink its mark uses.
+/// accent; disabled, edged in dashes where the look has a [`DisabledStyle`]. The ink its mark
+/// uses.
 fn paint_action(ui: &Ui, rect: Rect, response: &Response, label: &str, on: bool) -> Color32 {
     let colours = Palette::of(ui);
     let enabled = ui.is_enabled();
@@ -373,10 +386,12 @@ fn paint_action(ui: &Ui, rect: Rect, response: &Response, label: &str, on: bool)
         ui.painter().rect_filled(rect, RADIUS, colours.muted);
     }
     focus_ring_for(ui, response, rect.shrink(0.5));
-    if !enabled {
-        // Under high contrast egui's fade of the disabled `Ui` is the only one, which keeps
-        // the mark readable (`Palette::disabled_alpha`).
-        colours.disabled_ink()
+    if let Some(style) = DisabledStyle::of(ui) {
+        style.paint_outline(ui.painter(), rect, f32::from(RADIUS));
+        style.icon
+    } else if !enabled {
+        // egui's fade of the disabled `Ui` is its only one: the resting ink, faded once.
+        colours.text_muted
     } else if on || response.hovered() || response.has_focus() {
         colours.text
     } else {
@@ -393,7 +408,7 @@ fn hand(ui: &Ui, response: Response) -> Response {
 /// of a tool bar. Set up, then shown ([`IconAction::show`]): switched on, followed by short
 /// counts, saying its label on hover. The one-word shortcuts are [`icon_action`],
 /// [`close_action`], [`more_action`] and [`dismiss_button`]. Disabled with the `Ui`
-/// (`ui.add_enabled_ui`).
+/// ([`layout::enabled`](crate::layout::enabled)).
 ///
 /// ```no_run
 /// # fn draw(ui: &mut egui::Ui, match_case: bool) {
@@ -431,8 +446,9 @@ impl<'a> IconAction<'a> {
         Self { counts: Some(counts.into()), ..self }
     }
 
-    /// Says its label on hover, also while disabled with the `Ui` (`ui.add_enabled_ui`): why
-    /// it does nothing then is the label's to say.
+    /// Says its label on hover, also while disabled with the `Ui`
+    /// ([`layout::enabled`](crate::layout::enabled)): why it does nothing then is the label's
+    /// to say.
     pub fn tooltip(self) -> Self {
         Self { tooltip: true, ..self }
     }

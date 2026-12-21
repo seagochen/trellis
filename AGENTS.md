@@ -23,7 +23,6 @@
   - It writes its own statistics, ticks and drawing, and brings in no plotting library.
   - Chart colours and the CHART_* sizes are in look. Words are in egui's vocabulary.
   - There is only one y axis.
-  - scale is a pure function of the display range.
   - RangePicker is the control for picking a range on a histogram or a colour bar.
   - Live data goes through Frame's rolling window (push_row, set_max_rows), Chart::revision and follow_x. Timing statistics are rate-limited.
 - **annotate** depends only on egui.
@@ -56,6 +55,31 @@ There is only one look: egui's look. Every UI colour and size comes from it.
 - A schema may override any slot. The whole palette after overriding must pass the contract in all six themes.
 - The chart plot area is its own slot, plot. Overriding surface does not affect charts.
 - The help icon's info_ink is within the contract both at rest (Palette::info_resting) and on hover.
+
+### Disabled controls
+
+Disabled means not operable, never unreadable.
+
+- A part of a page is disabled only through `layout::enabled(ui, enabled, |ui| …)`. clippy.toml refuses egui's `Ui::add_enabled_ui`. A single Trellis control in a row that wraps may use `ui.add_enabled`, because Trellis's controls take their disabled look from look themselves.
+- The standard and glass themes fade a disabled `Ui` once, as egui does (`Palette::disabled_alpha`). A part disabled inside a disabled part is not faded again.
+- High contrast does not fade (`DISABLED_OPACITY_HIGH` is 1.0). look owns the disabled colours: `Palette::disabled_style` gives a `DisabledStyle` (text, icon, border, background) under high contrast only.
+  - The contract holds its text and icon at 7:1 on every ground and its border at 3:1.
+  - `layout::enabled` writes it into egui's control visuals (resting, hovered, pressed, open), so egui's own controls take its colours and a solid edge, and nothing answers the pointer. What is not a control (a label, a note) keeps its ink.
+- Colour is never the only mark. Under high contrast Trellis's controls add marks of their own:
+  - framed controls (buttons, number fields, combo boxes, checkbox boxes, segmented controls, choice cards, the command centre, an overlay's action pill, a board's draggable cards and its columns) have a 1.5px dashed edge, and a disabled primary button drops its accent fill;
+  - a menu entry ends in ⊘;
+  - a tab and an editor tab have a dashed underline;
+  - a frameless button (a tool button, an activity bar or status bar item, a menu bar name, a window button) has a dashed frame;
+  - a view (a canvas, its navigator, a live picture, a table, a chart's plot, a range picker's histogram) is edged in dashes and its content reads as ever; a canvas's or a live picture's view sits inside the edge, so what a program draws in it never covers the edge;
+  - the words of a control (a button's, a menu entry's, a tab's, a row's, a header's, a bar item's, a card's title, a link, a legend entry) are italic. Never struck through.
+- A disabled control answers no pointer. egui gives its responses no hover, press or click; a control that reads the pointer itself (`ui.rect_contains_pointer`, `ui.input`, a drop zone) asks `ui.is_enabled()` first.
+- A control reads `DisabledStyle::of(ui)` and draws what it says. It never branches on the theme itself, and never fades itself: in the standard and glass themes it draws its usual colours and egui fades it once.
+- The marks are `DisabledStyle`'s public methods, the one owner of the rule. Trellis's controls and a program's own drawn controls use the same ones:
+  - `words(text)` and `text_format(font_id)`: a control's words, italic in the disabled colour;
+  - `paint_outline(painter, rect, radius)`: a dashed edge, frame or view border (leave the solid edge out);
+  - `paint_underline(painter, rect)`: a tab's dashed underline;
+  - `paint_unavailable(painter, rect)`: the ⊘ after a menu entry;
+  - the `icon` colour for icons and marks. What is not a control (a note, a value read out, a program's data) keeps its ink.
 
 ### Enforcement
 
@@ -116,7 +140,7 @@ The repository is public. Code, comments and docs must not contain local paths, 
   - whether modal and popup layers are open;
   - that the innermost layer takes Esc/Enter.
 
-  Only the owners of their own layer (dialogs, menus, quick pick) read keys by their own rules.
+  A layer's own owner reads its keys through the same module: a menu, a submenu or a quick pick through `keys_reach_popup` and `take_popup_key`, a modal through `take_modal_key`. Shortcuts do not fire while typing, under a modal or while a popup is open.
 - **Annotate gestures:** annotate's tools share the press rules and minimum-size rules in tools/gesture.rs.
 - **Chart arithmetic:** chart's arithmetic on extreme values (sums, means, variances, steps, interval interpolation) goes through `stats::arithmetic`.
 - **Markdown output:** the text markdown produces, link addresses included, is bounded by the Reader's byte budget (`DOCUMENT_LIMIT`).

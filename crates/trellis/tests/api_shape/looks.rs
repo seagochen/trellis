@@ -112,10 +112,13 @@ fn unpaired(found: &[(String, Readers)], allowed: &[(&str, &str)]) -> Vec<String
 }
 
 /// Types with one reader of the pair only, each with its reason.
-const UNPAIRED_ALLOWED: &[(&str, &str)] = &[(
-    "Seen",
-    "shell::sizing's window as egui saw it this frame: a window-level read made once a frame from the context",
-)];
+const UNPAIRED_ALLOWED: &[(&str, &str)] = &[
+    (
+        "Seen",
+        "shell::sizing's window as egui saw it this frame: a window-level read made once a frame from the context",
+    ),
+    ("DisabledStyle", "whether a part is disabled is its Ui's: a context has no enabled state to read"),
+];
 
 #[test]
 fn what_reads_the_value_in_effect_comes_as_of_and_of_ctx() {

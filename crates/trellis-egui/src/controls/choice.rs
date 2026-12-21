@@ -3,8 +3,8 @@
 //! ([`super::combo`]).
 
 use crate::look::{
-    CONTROL_HEIGHT, Ink, MENU_MIN_WIDTH, MIX_HOVER, Palette, SLIDER_HEIGHT, SPACE_S, SPACE_XS, SUGGESTIONS_HEIGHT,
-    SUGGESTIONS_WIDTH, mix,
+    CONTROL_HEIGHT, DisabledStyle, Ink, MENU_MIN_WIDTH, MIX_HOVER, Palette, RADIUS, SLIDER_HEIGHT, SPACE_S, SPACE_XS,
+    SUGGESTIONS_HEIGHT, SUGGESTIONS_WIDTH, mix,
 };
 use egui::{ImageSource, Rect, Response, RichText, Sense, Ui};
 
@@ -13,9 +13,11 @@ use egui::{ImageSource, Rect, Response, RichText, Sense, Ui};
 /// outlined in the text's line; under the pointer the handle turns to the accent's ink,
 /// lighter (dark) or darker (light), and dragged it is the accent's ink. egui sizes the handle
 /// from the row's height, so the row is made short here; its number field keeps its own
-/// padding.
+/// padding. Disabled where the look has a [`DisabledStyle`], the rail and the handle are in
+/// its colour and nothing is filled.
 pub fn slider(ui: &mut Ui, slider: egui::Slider<'_>) -> Response {
     let palette = Palette::of(ui);
+    let disabled = DisabledStyle::of(ui);
     ui.scope(|ui| {
         ui.spacing_mut().interact_size.y = SLIDER_HEIGHT;
         let visuals = ui.visuals_mut();
@@ -26,18 +28,32 @@ pub fn slider(ui: &mut Ui, slider: egui::Slider<'_>) -> Response {
         visuals.widgets.inactive.bg_fill = palette.border_strong;
         visuals.widgets.hovered.bg_fill = mix(palette.accent_ink, palette.shade(), MIX_HOVER);
         visuals.widgets.active.bg_fill = palette.accent_ink;
+        if let Some(style) = disabled {
+            style.apply(visuals);
+            visuals.widgets.inactive.bg_fill = style.border;
+        }
         ui.add(slider)
     })
     .inner
 }
 
 /// A setting switched on or off, labelled `label`, a control's height. Its response: `changed`
-/// when switched, and the place to hang a hover explanation (`on_hover_text`) on.
+/// when switched, and the place to hang a hover explanation (`on_hover_text`) on. Disabled
+/// where the look has a [`DisabledStyle`], drawn in it, its box's edge dashed and its label
+/// italic.
 #[expect(clippy::disallowed_methods, reason = "a Trellis control: egui's Checkbox made here at the look's height")]
 pub fn toggle(ui: &mut Ui, value: &mut bool, label: &str) -> Response {
+    let disabled = DisabledStyle::of(ui);
     ui.scope(|ui| {
         ui.spacing_mut().interact_size.y = CONTROL_HEIGHT;
-        ui.add(egui::Checkbox::new(value, label))
+        let Some(style) = disabled else {
+            return ui.add(egui::Checkbox::new(value, label));
+        };
+        style.apply_edgeless(ui.visuals_mut());
+        let response = ui.add(egui::Checkbox::new(value, style.words(label)));
+        let (_, mark) = ui.spacing().icon_rectangles(response.rect);
+        style.paint_outline(ui.painter(), mark, f32::from(RADIUS));
+        response
     })
     .inner
 }
@@ -47,7 +63,8 @@ pub fn toggle(ui: &mut Ui, value: &mut bool, label: &str) -> Response {
 /// does nothing by itself: the program opens what it chooses under it with
 /// [`crate::nav::menu_popup`] (a slider, a few fields, a list), as a
 /// [`compact`](super::ComboBox::compact) combo box opens a list of choices. Disabled with the
-/// `Ui` (`ui.add_enabled_ui`), it takes no clicks.
+/// `Ui` ([`layout::enabled`](crate::layout::enabled)), it takes no clicks, and where the look
+/// has a [`DisabledStyle`] it is drawn in it, italic.
 ///
 /// ```no_run
 /// # fn draw(ui: &mut egui::Ui, level: &mut u8) {
@@ -58,9 +75,11 @@ pub fn toggle(ui: &mut Ui, value: &mut bool, label: &str) -> Response {
 /// ```
 pub fn text_menu_button(ui: &mut Ui, current: &str, label: &str) -> Response {
     let said = format!("{label}: {current}");
-    let response = ui
-        .add(egui::Label::new(RichText::new(current).small()).selectable(false).sense(Sense::click()))
-        .on_hover_text(&said);
+    let text = match DisabledStyle::of(ui) {
+        Some(style) => style.words(RichText::new(current).small()),
+        None => RichText::new(current).small(),
+    };
+    let response = ui.add(egui::Label::new(text).selectable(false).sense(Sense::click())).on_hover_text(&said);
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::ComboBox, response.enabled(), &said));
     response
 }
@@ -167,7 +186,8 @@ mod tests {
         frame_ctx(&ctx, Vec::new(), |ui| {
             let before = ui.visuals().clone();
             let mut value = 0.5_f32;
-            let response = ui.add_enabled_ui(false, |ui| slider(ui, egui::Slider::new(&mut value, 0.0..=1.0))).inner;
+            let response =
+                crate::layout::enabled(ui, false, |ui| slider(ui, egui::Slider::new(&mut value, 0.0..=1.0))).inner;
             assert!(!response.enabled());
             assert_eq!(ui.visuals(), &before);
         });
@@ -205,7 +225,7 @@ mod tests {
             let mut rects = [Rect::NOTHING; 2];
             let output = frame_ctx(&ctx, Vec::new(), |ui| {
                 rects[0] = text_menu_button(ui, "Alpha", "Task").rect;
-                rects[1] = ui.add_enabled_ui(false, |ui| text_menu_button(ui, "Beta", "Task")).inner.rect;
+                rects[1] = crate::layout::enabled(ui, false, |ui| text_menu_button(ui, "Beta", "Task")).inner.rect;
             });
             for rect in rects {
                 assert!(rect.height() <= CONTROL_HEIGHT, "{}: {rect:?}", theme.label());
@@ -236,7 +256,7 @@ mod tests {
             |ui, state: &mut (u8, bool)| {
                 let (level, enabled) = state;
                 let label = format!("Level {level}");
-                let trigger = ui.add_enabled_ui(*enabled, |ui| text_menu_button(ui, &label, "Detail")).inner;
+                let trigger = crate::layout::enabled(ui, *enabled, |ui| text_menu_button(ui, &label, "Detail")).inner;
                 crate::nav::menu_popup(&trigger).show(|ui| slider(ui, egui::Slider::new(level, 1..=9)));
             },
             (3_u8, true),

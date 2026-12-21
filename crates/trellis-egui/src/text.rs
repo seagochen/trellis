@@ -4,12 +4,12 @@
 
 use std::sync::Arc;
 
-use egui::text::{LayoutJob, LayoutSection, TextWrapping};
+use egui::text::{LayoutJob, LayoutSection, TextFormat, TextWrapping};
 use egui::{Color32, FontId, Galley, Painter, Rect, RichText, Ui};
 use trellis_i18n::{Arg, Catalog, Fitted};
 use unicode_segmentation::UnicodeSegmentation;
 
-use crate::look::{Ink, Palette};
+use crate::look::{DisabledStyle, Ink, Palette};
 
 /// Full-width punctuation a line must not start with. epaint's line breaker keeps `、` and `。`
 /// off a line start, not these.
@@ -186,15 +186,38 @@ pub enum Shorten {
 /// was painted, so a description after it can use the rest ([`Rect::NOTHING`] when
 /// [`Shorten::WholeOrNothing`] left it out).
 pub fn paint(painter: &Painter, rect: Rect, text: &str, size: f32, ink: Ink, shorten: Shorten) -> Rect {
-    let ink = ink.resolve_ctx(painter.ctx());
+    paint_name(painter, rect, text, size, ink.resolve_ctx(painter.ctx()), shorten, None)
+}
+
+/// [`paint`] in a colour the caller worked out: the name of a part one acts on (a row's, a
+/// header's), drawn in the look's [`DisabledStyle`] instead of `ink` while it has one
+/// (`disabled`, [`DisabledStyle::of`]).
+pub(crate) fn paint_name(
+    painter: &Painter,
+    rect: Rect,
+    text: &str,
+    size: f32,
+    ink: Color32,
+    shorten: Shorten,
+    disabled: Option<DisabledStyle>,
+) -> Rect {
     let font = FontId::proportional(size);
+    let (format, ink) = match disabled {
+        Some(style) => (style.text_format(font), style.text),
+        None => (TextFormat::simple(font, ink), ink),
+    };
+    let lay = |text: String, one_line: bool| {
+        let mut job = LayoutJob::single_section(text, format.clone());
+        job.break_on_newline = !one_line;
+        job
+    };
     let galley = match shorten {
-        Shorten::Elide => elided_galley_raw(painter, text, rect.width(), font, ink),
+        Shorten::Elide => elided_job(painter, lay(text.to_owned(), true), rect.width()),
         Shorten::Abbreviate | Shorten::WholeOrNothing => {
-            let full = painter.layout_no_wrap(text.to_owned(), font.clone(), ink);
+            let full = painter.layout_job(lay(text.to_owned(), false));
             match (full.size().x > rect.width(), shorten) {
                 (false, _) => full,
-                (true, Shorten::Abbreviate) => painter.layout_no_wrap(abbreviated(text), font, ink),
+                (true, Shorten::Abbreviate) => painter.layout_job(lay(abbreviated(text), false)),
                 (true, _) => return Rect::NOTHING,
             }
         }
@@ -452,7 +475,7 @@ mod tests {
             let mut harness = egui_kittest::Harness::builder().with_size(egui::vec2(400.0, 120.0)).build_ui(|ui| {
                 crate::look::Look::STANDARD.install(ui.ctx());
                 ui.ctx().set_theme(if dark { egui::Theme::Dark } else { egui::Theme::Light });
-                ui.add_enabled_ui(enabled, |ui| {
+                crate::layout::enabled(ui, enabled, |ui| {
                     fitted_label(ui, &catalog, "reset", &[]);
                     fitted_label(ui, &catalog, "ok", &[]);
                 });

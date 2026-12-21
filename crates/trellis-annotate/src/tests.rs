@@ -189,11 +189,11 @@ fn every_theme_draws_shapes_in_the_programs_colour_and_marks_from_the_look() {
         let shapes = testing::shapes(&output.shapes);
         let theme = theme.name();
         let widths = path_widths(&shapes, CLASS.colour());
-        assert!(widths.contains(&(marks.line() + ANNOTATE_EMPHASIS_WIDTH)), "{theme}: selected outline {widths:?}");
-        assert!(widths.contains(&marks.line()), "{theme}: plain outline {widths:?}");
+        assert!(widths.contains(&(marks.line_width + ANNOTATE_EMPHASIS_WIDTH)), "{theme}: selected outline {widths:?}");
+        assert!(widths.contains(&marks.line_width), "{theme}: plain outline {widths:?}");
         let casing = path_widths(&shapes, marks.casing);
         assert_eq!(
-            casing.contains(&(marks.line() + 2.0 * marks.casing_width())),
+            casing.contains(&(marks.line_width + 2.0 * marks.casing_width)),
             marks.high_contrast,
             "{theme}: casing {casing:?}"
         );
@@ -244,9 +244,9 @@ fn every_theme_draws_what_the_tools_show_from_the_look() {
         let shapes = testing::shapes(&output.shapes);
         let theme = theme.name();
         let widths = path_widths(&shapes, CLASS.colour());
-        assert!(widths.contains(&marks.line()), "{theme}: the outline being placed {widths:?}");
+        assert!(widths.contains(&marks.line_width), "{theme}: the outline being placed {widths:?}");
         let drawing = shapes.iter().any(|shape| {
-            matches!(shape, Shape::Rect(rect) if rect.stroke.color == CLASS.colour() && rect.stroke.width == marks.line())
+            matches!(shape, Shape::Rect(rect) if rect.stroke.color == CLASS.colour() && rect.stroke.width == marks.line_width)
         });
         assert!(drawing, "{theme}: the box being dragged out");
         let rings = if marks.high_contrast {

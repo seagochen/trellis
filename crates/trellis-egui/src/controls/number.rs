@@ -17,7 +17,7 @@ use std::ops::RangeInclusive;
 use egui::emath::Numeric;
 use egui::{Response, Ui, Vec2, Widget};
 
-use crate::look::{CONTROL_HEIGHT, FIELD_MARGIN, NUMBER_FIELD_WIDTH};
+use crate::look::{CONTROL_HEIGHT, DisabledStyle, FIELD_MARGIN, NUMBER_FIELD_WIDTH};
 
 /// A number field: build it with [`number_field`], add it with `ui.add`.
 #[must_use = "a number field does nothing until added with ui.add"]
@@ -28,7 +28,8 @@ pub struct NumberField<'a> {
 
 /// A field showing `value`: dragged across (right or up for more, Shift for finer steps) or
 /// clicked to type a number, which is kept when the field loses the keyboard or Enter is
-/// pressed. At least [`NUMBER_FIELD_WIDTH`] wide and a control's height.
+/// pressed. At least [`NUMBER_FIELD_WIDTH`] wide and a control's height. Disabled where the
+/// look has a [`DisabledStyle`], drawn in it with a dashed edge.
 #[expect(clippy::disallowed_methods, reason = "a Trellis control: egui's DragValue made here in the look")]
 pub fn number_field<N: Numeric>(value: &mut N) -> NumberField<'_> {
     NumberField { drag: egui::DragValue::new(value), width: NUMBER_FIELD_WIDTH }
@@ -99,7 +100,12 @@ impl Widget for NumberField<'_> {
             let spacing = ui.spacing_mut();
             spacing.interact_size = Vec2::new(self.width, CONTROL_HEIGHT);
             spacing.button_padding = Vec2::new(f32::from(FIELD_MARGIN.left), f32::from(FIELD_MARGIN.top));
-            ui.add(self.drag)
+            if let Some(style) = DisabledStyle::of(ui) {
+                style.apply_edgeless(ui.visuals_mut());
+            }
+            let response = ui.add(self.drag);
+            super::button::outline(ui, &response);
+            response
         })
         .inner
     }

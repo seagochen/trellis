@@ -51,9 +51,9 @@ pub fn section(ui: &mut Ui, text: &str) {
 }
 
 /// A link that starts something: `icon` and `text` as a [`controls::icon_link`]; `hint` on
-/// hover, also while disabled with the `Ui` (`ui.add_enabled_ui`), faint and inert: why it
-/// cannot be followed is the hint's to say.
-pub fn link(ui: &mut Ui, icon: ImageSource<'_>, text: &str, hint: Option<&str>) -> Response {
+/// hover, also while disabled with the `Ui` ([`layout::enabled`](crate::layout::enabled)),
+/// faint and inert: why it cannot be followed is the hint's to say.
+pub fn link<'a>(ui: &mut Ui, icon: impl Into<ImageSource<'a>>, text: &str, hint: Option<&str>) -> Response {
     let response = controls::icon_link(ui, icon, text);
     match hint {
         Some(hint) => response.on_hover_text(hint).on_disabled_hover_text(hint),
@@ -85,7 +85,8 @@ pub struct Start<'a> {
     pub label: String,
     /// What hovering it says (why it cannot be followed, when not `enabled`).
     pub hint: Option<String>,
-    /// Whether it can be followed: the list draws it disabled (`ui.add_enabled_ui`) when not.
+    /// Whether it can be followed: the list draws it disabled
+    /// ([`layout::enabled`](crate::layout::enabled)) when not.
     pub enabled: bool,
 }
 
@@ -93,7 +94,7 @@ pub struct Start<'a> {
 pub fn start_list(ui: &mut Ui, links: &[Start<'_>]) -> Option<usize> {
     let mut chosen = None;
     for (at, start) in links.iter().enumerate() {
-        let followed = ui.add_enabled_ui(start.enabled, |ui| {
+        let followed = crate::layout::enabled(ui, start.enabled, |ui| {
             link(ui, start.icon.clone(), &start.label, start.hint.as_deref()).clicked()
         });
         if followed.inner {

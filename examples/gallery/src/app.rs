@@ -9,6 +9,7 @@ use trellis::egui::layout;
 use trellis::egui::look::{self as tokens, Contrast, Ink, Look, Material, Palette, SystemLook, Theme};
 use trellis::egui::nav::{self, MenuItem, StatusEmphasis};
 use trellis::egui::shell::{self, Part, SideWidth, Slot, StatusTone, TitleBar, Workbench, title_bar};
+use trellis::egui::text::Shorten;
 use trellis::i18n;
 
 use crate::backdrop;
@@ -199,7 +200,7 @@ impl Gallery {
                 let item = MenuItem::new(name).checked(self.look.material == material);
                 // High contrast is always solid: glass waits until it is off.
                 let standard = self.look.contrast == Contrast::Standard;
-                if ui.add_enabled_ui(standard, |ui| item.show(ui)).inner.clicked() {
+                if layout::enabled(ui, standard, |ui| item.show(ui)).inner.clicked() {
                     self.look.material = material;
                 }
             }
@@ -229,7 +230,7 @@ impl Gallery {
 
     /// The side bar: a row for every page.
     fn side(&mut self, ui: &mut Ui) {
-        nav::part_title(ui, "PAGES", |_| {});
+        nav::part_title(ui, "PAGES", Shorten::Abbreviate, |_| {});
         for section in Section::ALL {
             if nav::nav_item(ui, section.icon(), section.name(), self.section == section).clicked() {
                 self.section = section;

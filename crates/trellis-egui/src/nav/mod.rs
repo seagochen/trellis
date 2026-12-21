@@ -20,7 +20,7 @@ use std::sync::Arc;
 
 use egui::{Color32, FontId, Galley, Rect, Ui};
 
-use crate::look::{BADGE_HEIGHT, LABEL_SIZE, MIX_INAPPLICABLE, Palette, SPACE_S, SPACE_XS, VEIL_HOVER};
+use crate::look::{BADGE_HEIGHT, DisabledStyle, LABEL_SIZE, MIX_INAPPLICABLE, Palette, SPACE_S, SPACE_XS, VEIL_HOVER};
 
 pub use bars::{StatusEmphasis, activity_item, activity_text_item, status_item};
 pub use menu::{
@@ -38,6 +38,30 @@ pub use tabs::{EditorTab, TabResponse, editor_tab, segmented, steps, tab, tab_ba
 /// after its response (hovered, open) without laying the text out again.
 pub(crate) fn line(ui: &Ui, text: &str, size: f32) -> Arc<Galley> {
     ui.painter().layout_no_wrap(text.to_owned(), FontId::proportional(size), Color32::PLACEHOLDER)
+}
+
+/// The name of a part one acts on (a menu entry, a tab, a row) laid out as [`line`] does:
+/// in the look's [`DisabledStyle`] while it has one ([`DisabledStyle::text_format`]).
+pub(crate) fn name_line(ui: &Ui, text: &str, size: f32) -> Arc<Galley> {
+    match DisabledStyle::of(ui) {
+        Some(style) => {
+            let format = style.text_format(FontId::proportional(size));
+            ui.painter().layout_job(egui::text::LayoutJob::single_section(text.to_owned(), format))
+        }
+        None => line(ui, text, size),
+    }
+}
+
+/// The width `text` takes as a name ([`name_line`]) in the look, enabled or disabled: the
+/// wider of its upright line and, where the look has a [`DisabledStyle`], its italic one with
+/// the lean of its last letter (which the galley's size leaves out), so a part keeps one width.
+pub(crate) fn name_width(ui: &Ui, text: &str, size: f32) -> f32 {
+    let upright = line(ui, text, size).size().x;
+    Palette::of(ui).disabled_style().map_or(upright, |style| {
+        let format = style.text_format(FontId::proportional(size));
+        let italic = ui.painter().layout_job(egui::text::LayoutJob::single_section(text.to_owned(), format));
+        upright.max(italic.size().x).max(italic.mesh_bounds.max.x)
+    })
 }
 
 /// Paint `galley` (laid out by [`line`]) in `ink`, with its left end at `x`, centred on

@@ -40,6 +40,7 @@ disallowed-methods = [
     { path = "egui::Ui::selectable_label", reason = "use ComboBox::choose, controls::combo_option or nav::MenuItem" },
     { path = "egui::Popup::menu", reason = "use nav::menu_popup, which closes only on a choice or a click outside" },
     { path = "egui::DragValue::new", reason = "use controls::number_field, a number at a control's height" },
+    { path = "egui::Ui::add_enabled_ui", reason = "use layout::enabled, which draws what it disables in the look" },
     { path = "egui::Color32::from_rgb", reason = "take colours from look::Palette, Tone or the colour scheme" },
     { path = "egui::Color32::from_rgb_additive", reason = "take colours from look::Palette, Tone or the colour scheme" },
     { path = "egui::Color32::from_rgba_premultiplied", reason = "take colours from look::Palette, Tone or the colour scheme" },

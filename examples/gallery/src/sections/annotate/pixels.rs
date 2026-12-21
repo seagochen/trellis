@@ -13,6 +13,7 @@
 use egui::{PointerButton, Pos2, Response, StrokeKind, TextureOptions, Ui, Vec2, pos2};
 use trellis::egui::canvas::{Canvas, CanvasResponse, Pan, View};
 use trellis::egui::controls;
+use trellis::egui::layout;
 use trellis::egui::look::data_colour;
 use trellis::egui::look::{NO_TINT, Palette};
 use trellis::egui::texture::{PixelError, Texture, WHOLE, rgba_image};
@@ -239,7 +240,7 @@ pub fn show(ui: &mut Ui, brush: &mut Brush) {
         );
         let label = format!("Undo ({})", brush.undo.len());
         let undoable = !brush.undo.is_empty();
-        if ui.add_enabled_ui(undoable, |ui| controls::Button::new(label).show(ui)).inner.clicked() {
+        if layout::enabled(ui, undoable, |ui| controls::Button::new(label).show(ui)).inner.clicked() {
             brush.undo();
         }
         boxed(ui, 260.0, |ui| canvas(ui, brush));

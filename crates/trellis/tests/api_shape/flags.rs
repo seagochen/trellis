@@ -1,6 +1,6 @@
 //! B3 flags, polarity and named results.
 //!
-//! A control is disabled by its `Ui` (`ui.add_enabled_ui`), never by an `enabled` parameter or
+//! A control is disabled by its `Ui` (`layout::enabled`), never by an `enabled` parameter or
 //! setter; a flag comes before the closures, never after one; a result that says more than a
 //! `Response` is named, never an `Option<bool>` or a tuple holding a `Response`; and an
 //! optional text (a hint, a subtitle, a summary, a detail) is an `Option<&str>`, never `""`.
@@ -9,7 +9,10 @@ use crate::allow_key;
 use crate::common::{self, PublicFn};
 
 /// Functions taking an `enabled: bool`, each with why.
-const ENABLED_ALLOWED: &[(&str, &str)] = &[];
+const ENABLED_ALLOWED: &[(&str, &str)] = &[(
+    "layout/enabled.rs::enabled",
+    "the one entry that disables a part of a page: the flag is what it is about, never a control's",
+)];
 
 /// Functions with a `bool` after a closure, each with why.
 const LATE_FLAGS_ALLOWED: &[(&str, &str)] = &[];
@@ -87,7 +90,7 @@ fn takes_required_text(function: &PublicFn) -> bool {
 #[test]
 fn no_control_takes_an_enabled_flag() {
     let found = breaking(&common::public_functions_under(crate::CRATES), ENABLED_ALLOWED, takes_enabled);
-    assert!(found.is_empty(), "disable with ui.add_enabled_ui (or allow with a reason):\n{}", found.join("\n"));
+    assert!(found.is_empty(), "disable with layout::enabled (or allow with a reason):\n{}", found.join("\n"));
 }
 
 #[test]

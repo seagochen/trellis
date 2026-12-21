@@ -550,3 +550,35 @@ mod gpu {
         delta.clear();
     }
 }
+
+/// Disabled, a scene takes no drag and hands on no hover; under high contrast its edge is
+/// dashed in the look's disabled colour, its picture inside the edge.
+#[test]
+fn a_disabled_scene_takes_no_pointer_and_is_dashed_under_high_contrast() {
+    for theme in Theme::ALL {
+        let ctx = crate::testing::in_theme(theme);
+        let mut live = Live::new("scene").mode(Mode::Scene);
+        let slot = FrameSlot::new();
+        let mut input = None;
+        let mut run = |events: Vec<Event>| {
+            frame_ctx(&ctx, events, |ui| {
+                input = crate::layout::enabled(ui, false, |ui| live.show_frames(ui, &slot)).inner.input;
+            })
+        };
+        let at = Pos2::new(300.0, 200.0);
+        run(Vec::new());
+        run(vec![Event::PointerMoved(at), button(at, PointerButton::Primary, true)]);
+        let output = run(vec![Event::PointerMoved(at + Vec2::new(30.0, 0.0))]);
+        let read = input.take().expect("a scene hands on input");
+        assert!(read.primary_drag == Vec2::ZERO && read.hover.is_none(), "{}", theme.label());
+        let style = theme.palette().disabled_style();
+        let dashes = crate::testing::shapes(&output.shapes)
+            .into_iter()
+            .filter(|shape| {
+                matches!(shape, egui::Shape::LineSegment { stroke, .. }
+                    if style.is_some_and(|style| stroke.color == style.border))
+            })
+            .count();
+        assert_eq!(dashes > 16, style.is_some(), "{}: {dashes} dashes", theme.label());
+    }
+}

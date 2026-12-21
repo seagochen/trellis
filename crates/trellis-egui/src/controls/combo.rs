@@ -6,10 +6,11 @@
 
 use egui::{Color32, InnerResponse, Rect, Response, RichText, Stroke, Ui, Vec2, WidgetText};
 
-use super::button::wrap_before;
+use super::button::{outline, wrap_before};
 use crate::icons::{self, Icon};
 use crate::look::{
-    BODY_SIZE, CHOICE_ROOM, ICON_SMALL, MENU_MAX_HEIGHT, MENU_MAX_WIDTH, MENU_MIN_WIDTH, Palette, SPACE_XS, SPACE_XXS,
+    BODY_SIZE, CHOICE_ROOM, DisabledStyle, ICON_SMALL, MENU_MAX_HEIGHT, MENU_MAX_WIDTH, MENU_MIN_WIDTH, Palette,
+    SPACE_XS, SPACE_XXS,
 };
 use crate::nav::MenuItem;
 
@@ -49,7 +50,7 @@ impl ComboBox {
     /// Show it with `choices`, each a value and what it is called: the button names the one
     /// equal to `current` (or shows the placeholder), the list ticks it, and the one picked
     /// becomes `current`. With no choices it is disabled. Takes no clicks while the `Ui` is
-    /// disabled (`ui.add_enabled_ui`). The button's response, changed when the pick differs
+    /// disabled ([`layout::enabled`](crate::layout::enabled)). The button's response, changed when the pick differs
     /// from what `current` was.
     pub fn choose<T: PartialEq, S: AsRef<str>>(
         self,
@@ -94,9 +95,10 @@ impl ComboBox {
         self.show(ui, selected, true, content)
     }
 
-    /// Show it saying `text`, in its look, kept whole on one line; disabled unless `enabled`.
-    /// The wrapping row is measured here, in `ui` itself: a scope of its own starts a line of
-    /// its own.
+    /// Show it saying `text`, in its look, kept whole on one line; disabled unless `enabled`,
+    /// drawn then in the look's [`DisabledStyle`] with a dashed edge where it has one. The
+    /// wrapping row is measured here, in `ui` itself: a scope of its own starts a line of its
+    /// own.
     fn show<R>(
         self,
         ui: &mut Ui,
@@ -114,7 +116,12 @@ impl ComboBox {
             if compact {
                 compact_look(ui);
             }
-            inner.selected_text(text).show_ui(ui, content)
+            if let Some(style) = DisabledStyle::of(ui) {
+                style.apply_edgeless(ui.visuals_mut());
+            }
+            let shown = inner.selected_text(text).show_ui(ui, content);
+            outline(ui, &shown.response);
+            shown
         })
         .inner
     }

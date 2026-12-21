@@ -170,7 +170,9 @@ pub fn view_bar_panel(
 
 /// The navigator, as in an image editor's: the content's `texture` small, the
 /// part of it the canvas showed last framed; a click or drag there centres the view on that
-/// point at the same zoom. Nothing before the canvas was first shown.
+/// point at the same zoom. Nothing before the canvas was first shown. Disabled with the `Ui`,
+/// it moves nothing, its edge dashed where the look has a
+/// [`DisabledStyle`](crate::look::DisabledStyle).
 pub fn navigator(ui: &mut Ui, canvas: &mut Canvas, texture: TextureId) {
     let Some(view) = canvas.last() else { return };
     let palette = Palette::of(ui);
@@ -181,6 +183,7 @@ pub fn navigator(ui: &mut Ui, canvas: &mut Canvas, texture: TextureId) {
         Vec2::new(width, (width * size.y / size.x).min(NAVIGATOR_MAX_HEIGHT)),
         Sense::click_and_drag(),
     );
+    let area = super::view_inside_edge(ui, area);
     let map = View::fitted(area, size);
     let painter = ui.painter_at(area);
     // Square like the picture laid on it, which reaches the corners when its shape is the map's.

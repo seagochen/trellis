@@ -509,3 +509,89 @@ fn text_on_the_content_is_the_look_s_size_times_the_zoom_within_bounds() {
     let view = viewport.view(Rect::from_min_size(Pos2::ZERO, Vec2::splat(100.0)), Vec2::splat(50.0));
     assert_eq!(view.font(SMALL_SIZE), egui::FontId::proportional(1.5 * SMALL_SIZE));
 }
+
+/// Space held is the canvas's pan only while keys reach it: not while a text field has the
+/// keyboard (it is typing), nor under a modal or while a popup is open.
+#[test]
+fn space_held_pans_only_while_keys_reach_the_canvas() {
+    #[derive(Clone, Copy, Debug)]
+    enum Over {
+        Nothing,
+        Field,
+        Modal,
+        Popup,
+    }
+    let space = egui::Event::Key {
+        key: egui::Key::Space,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    };
+    for over in [Over::Nothing, Over::Field, Over::Modal, Over::Popup] {
+        let ctx = themed(false);
+        let mut text = String::new();
+        let mut held = false;
+        for events in [Vec::new(), Vec::new(), vec![space.clone()], Vec::new()] {
+            frame_ctx(&ctx, events, |ui| {
+                match over {
+                    Over::Field => ui.text_edit_singleline(&mut text).request_focus(),
+                    Over::Popup => egui::Popup::open_id(ui.ctx(), egui::Id::new("a-popup")),
+                    Over::Nothing | Over::Modal => {}
+                }
+                held = Canvas::space_held(ui);
+                if let Over::Modal = over {
+                    egui::Modal::new(egui::Id::new("over")).show(ui.ctx(), |ui| ui.label("Over"));
+                }
+            });
+        }
+        assert!(ctx.input(|input| input.key_down(egui::Key::Space)), "{over:?}: Space is down");
+        assert_eq!(held, matches!(over, Over::Nothing), "{over:?}");
+    }
+}
+
+/// One frame of `canvas` over the whole screen, enabled `on`, with `events`: what it painted,
+/// its area and its view.
+fn canvas_frame(
+    ctx: &egui::Context,
+    on: bool,
+    canvas: &mut Canvas,
+    events: Vec<egui::Event>,
+) -> (egui::FullOutput, Rect, View) {
+    let mut view = None;
+    let output = frame_ctx(ctx, events, |ui| {
+        let shown = crate::layout::enabled(ui, on, |ui| canvas.show(ui, Vec2::new(400.0, 300.0), Pan::Primary));
+        view = Some((shown.inner.response.rect, shown.inner.view));
+    });
+    let (whole, view) = view.expect("shown");
+    (output, whole, view)
+}
+
+/// Disabled, a canvas takes no drag: the view stays where it was. Under high contrast its edge
+/// is dashed in the look's disabled colour and its view sits inside the edge, so what is drawn
+/// in the view leaves the edge whole; elsewhere the view is the whole area, as enabled.
+#[test]
+fn a_disabled_canvas_takes_no_drag_and_keeps_its_edge_clear() {
+    for theme in crate::look::Theme::ALL {
+        for on in [true, false] {
+            let ctx = crate::testing::in_theme(theme);
+            let mut canvas = Canvas::default();
+            let (_, _, before) = canvas_frame(&ctx, on, &mut canvas, Vec::new());
+            let at = before.rect.center();
+            let to = at + Vec2::new(40.0, 20.0);
+            canvas_frame(&ctx, on, &mut canvas, vec![egui::Event::PointerMoved(at), crate::testing::pointer(at, true)]);
+            canvas_frame(&ctx, on, &mut canvas, vec![egui::Event::PointerMoved(to)]);
+            let (output, whole, after) = canvas_frame(&ctx, on, &mut canvas, vec![crate::testing::pointer(to, false)]);
+            let moved = (after.origin - before.origin).length() > 1.0;
+            assert_eq!(moved, on, "{} enabled {on}: panned", theme.label());
+            let style = theme.palette().disabled_style().filter(|_| !on);
+            let inside = style.map_or(whole, |_| whole.shrink(crate::look::DISABLED_EDGE_WIDTH));
+            assert_eq!(after.rect, inside, "{} enabled {on}", theme.label());
+            let dashed = crate::testing::shapes(&output.shapes).into_iter().any(|shape| {
+                matches!(shape, egui::Shape::LineSegment { stroke, .. }
+                    if style.is_some_and(|style| stroke.color == style.border))
+            });
+            assert_eq!(dashed, style.is_some(), "{} enabled {on}: the dashed edge", theme.label());
+        }
+    }
+}

@@ -6,12 +6,15 @@
 
 use std::sync::Arc;
 
-use egui::{Color32, FontId, Galley, Id, ImageSource, Painter, Pos2, Rect, Response, Sense, StrokeKind, Ui, Vec2};
+use egui::text::LayoutJob;
+use egui::{
+    Color32, FontId, Galley, Id, ImageSource, Painter, Pos2, Rect, Response, Sense, Stroke, StrokeKind, Ui, Vec2,
+};
 
 use crate::look::{
-    OVERLAY_BACKDROP, OVERLAY_BADGE_BORDER_ALPHA, OVERLAY_BADGE_ICON_GAP, OVERLAY_BADGE_INSET, OVERLAY_BADGE_PAD,
-    OVERLAY_BAR_HEIGHT, OVERLAY_BAR_PAD_X, OVERLAY_CAPTION_SHARE, OVERLAY_PILL_GAP, OVERLAY_PILL_INSET,
-    OVERLAY_PILL_PAD, OVERLAY_RADIUS, OVERLAY_SIZE, OVERLAY_TEXT, Palette, Tone,
+    DisabledStyle, OVERLAY_BACKDROP, OVERLAY_BADGE_BORDER_ALPHA, OVERLAY_BADGE_ICON_GAP, OVERLAY_BADGE_INSET,
+    OVERLAY_BADGE_PAD, OVERLAY_BAR_HEIGHT, OVERLAY_BAR_PAD_X, OVERLAY_CAPTION_SHARE, OVERLAY_PILL_GAP,
+    OVERLAY_PILL_INSET, OVERLAY_PILL_PAD, OVERLAY_RADIUS, OVERLAY_SIZE, OVERLAY_TEXT, Palette, Tone,
 };
 
 /// A tone's subtle inside outline, tinted by its own ink so dark fills stay distinct on dark
@@ -108,7 +111,9 @@ pub fn paint_overlay_bar(painter: &Painter, rect: Rect, text: &str) -> Rect {
 
 /// Draw a single-line bottom overlay bar inside `rect` with left-aligned `text`
 /// and an optional right-aligned interactive pill. Returns the pill's response
-/// when `action` is set.
+/// when `action` is set. A clickable pill disabled with the `Ui` takes no click, drawn where
+/// the look has a [`DisabledStyle`] in it on its background with a dashed edge, its words
+/// italic.
 pub fn overlay_action_bar(
     ui: &mut Ui,
     rect: Rect,
@@ -132,10 +137,12 @@ pub fn overlay_action_bar(
     };
     let palette = Palette::of(ui);
     let tone = if action.clickable { Tone::Info } else { Tone::Muted };
-    let (rest_fill, ink) = tone.solid(&palette);
+    // A pill that would answer a click is a control: drawn disabled where the look says so.
+    let disabled = DisabledStyle::of(ui).filter(|_| action.clickable);
+    let (rest_fill, ink) = disabled.map_or_else(|| tone.solid(&palette), |style| (style.background, style.text));
     let max_pill_outer = (band.width() * 0.62).max(40.0).min((band.width() - 2.0 * OVERLAY_PILL_INSET).max(1.0));
     let max_pill_text = (max_pill_outer - 2.0 * OVERLAY_PILL_PAD.x).max(1.0);
-    let pill_galley = single_line_galley(&painter, action.text, max_pill_text, ink);
+    let pill_galley = pill_words(&painter, action.text, max_pill_text, ink, disabled);
     let pill_size = Vec2::new(
         (pill_galley.size().x + 2.0 * OVERLAY_PILL_PAD.x).min(max_pill_outer),
         (pill_galley.size().y + 2.0 * OVERLAY_PILL_PAD.y).min((band.height() - 2.0 * OVERLAY_PILL_INSET).max(1.0)),
@@ -156,7 +163,7 @@ pub fn overlay_action_bar(
     let sense = if action.clickable { Sense::click() } else { Sense::hover() };
     let mut response = ui.interact(pill, action.id, sense);
     let fill = if action.clickable && response.hovered() { palette.accent_hover } else { rest_fill };
-    painter.rect(pill, OVERLAY_RADIUS, fill, palette.line(border(tone, &palette)), StrokeKind::Inside);
+    paint_pill(&painter, pill, fill, palette.line(border(tone, &palette)), disabled);
     let text_pos = Pos2::new(pill.min.x + OVERLAY_PILL_PAD.x, pill.center().y - pill_galley.size().y / 2.0);
     painter.with_clip_rect(pill.intersect(painter.clip_rect())).galley(text_pos, pill_galley, ink);
     if action.clickable {
@@ -166,6 +173,29 @@ pub fn overlay_action_bar(
         response = response.on_hover_text(hint);
     }
     Some(response)
+}
+
+/// An action pill's words on one line, cut short to `width`: in `ink`, or in the look's
+/// disabled style (`disabled`).
+fn pill_words(painter: &Painter, text: &str, width: f32, ink: Color32, disabled: Option<DisabledStyle>) -> Arc<Galley> {
+    let Some(style) = disabled else { return single_line_galley(painter, text, width, ink) };
+    let mut job = LayoutJob::single_section(text.to_owned(), style.text_format(overlay_font()));
+    job.break_on_newline = false;
+    crate::text::elided_job(painter, job, width.max(1.0))
+}
+
+/// An action pill's ground at `pill`: `fill` edged in `edge`, or, disabled, a dashed edge in
+/// the look's disabled style.
+fn paint_pill(painter: &Painter, pill: Rect, fill: Color32, edge: Stroke, disabled: Option<DisabledStyle>) {
+    match disabled {
+        Some(style) => {
+            painter.rect_filled(pill, OVERLAY_RADIUS, fill);
+            style.paint_outline(painter, pill, f32::from(OVERLAY_RADIUS));
+        }
+        None => {
+            painter.rect(pill, OVERLAY_RADIUS, fill, edge, StrokeKind::Inside);
+        }
+    }
 }
 
 /// Draw a wrapped caption bar over the foot of `shown`, using
@@ -194,10 +224,15 @@ pub fn paint_overlay_caption(painter: &Painter, shown: Rect, caption: &str, size
     band
 }
 
+/// The overlays' font: [`OVERLAY_SIZE`].
+fn overlay_font() -> FontId {
+    FontId::proportional(OVERLAY_SIZE)
+}
+
 /// Single-line text at [`OVERLAY_SIZE`], cut short with an ellipsis at `max_width` by
 /// [`crate::text::elided_galley`].
 fn single_line_galley(painter: &Painter, text: &str, max_width: f32, ink: Color32) -> Arc<Galley> {
-    crate::text::elided_galley_raw(painter, text, max_width.max(1.0), FontId::proportional(OVERLAY_SIZE), ink)
+    crate::text::elided_galley_raw(painter, text, max_width.max(1.0), overlay_font(), ink)
 }
 
 /// Maximum rows of `size`-point caption text over a picture `height` tall: at least one.

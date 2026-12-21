@@ -27,7 +27,7 @@ A theme has three dimensions:
 
 - **Light or dark**: egui's own theme, following the system unless the program chooses;
 - **Material**: solid, or glass (`Material::Glass`): translucent page, surface and muted grounds over the system's window material. Canvases, code, chart plots, logs, inputs, menus and dialogs stay opaque;
-- **Contrast**: standard (body text at least 7:1, quieter text and every ink drawn as text, such as a tone's, the accent's or a chip's, at least 4.5:1 on the ground it actually sits on, glass over any desktop; control edges at least 3:1), or high (`Contrast::High`): all text at least 7:1 on its ground, borders at least 3:1, thicker borders and focus rings, states marked by more than colour (a tone's icon and edge on banners, callouts and toasts, a chosen row's bar, a chart's markers and dashes in the plot and its legend). Disabled text (a control that cannot be used, an entry or a step that does not apply) is exempt from these floors in both, as WCAG exempts inactive components, so that it stands back from what can be used; under high contrast it still keeps 4.5:1 on its ground as shown. High contrast ignores glass.
+- **Contrast**: standard (body text at least 7:1, quieter text and every ink drawn as text, such as a tone's, the accent's or a chip's, at least 4.5:1 on the ground it actually sits on, glass over any desktop; control edges at least 3:1), or high (`Contrast::High`): all text at least 7:1 on its ground, borders at least 3:1, thicker borders and focus rings, states marked by more than colour (a tone's icon and edge on banners, callouts and toasts, a chosen row's bar, a chart's markers and dashes in the plot and its legend). Disabled means not operable, never unreadable. In the standard and glass themes a disabled control fades once, as WCAG exempts inactive components from these floors; under high contrast nothing fades: a disabled control takes a colour of its own, at least 7:1 on its ground, and marks beyond colour (a dashed edge or underline, italic words, a trailing ⊘ on a menu entry), while text that is not a control keeps its ink. High contrast ignores glass.
 
 A program installs one with `Look { material, contrast }.install(ctx)`; `Look::STANDARD.install(ctx)` is the solid, standard look. `Look::with_system` merges what the system asks for (read with `trellis::winframe::system_look`) and falls back to solid when the window got no material. `Scheme::install` adds a program's colour scheme to every theme: its declared colours, and the palette slots it changes, checked in all six; the gallery's look page shows one and switches a brand's palette on and off.
 
@@ -37,13 +37,13 @@ A program installs one with `Look { material, contrast }.install(ctx)`; `Look::S
 | macOS | Vibrancy | Read ("increase contrast") | Read |
 | Linux | None: glass falls back to solid | Not read | Not read |
 
-The macOS paths are compiled but not yet verified on a Mac.
+The macOS paths are verified in a macOS virtual machine, not yet on Mac hardware.
 
 ## Using it
 
 ```toml
 [dependencies]
-trellis = { git = "https://github.com/seagochen/trellis", rev = "<commit>", features = ["egui", "i18n"] }
+trellis = { git = "https://github.com/seagochen/trellis", tag = "v0.0.1", features = ["egui", "i18n"] }
 ```
 
 A program's own colours, declared in `colours.toml` beside its code and drawn by name:

@@ -9,13 +9,18 @@
 //!
 //! For AccessKit the plot is an image named by the chart's title (or kind) and described by
 //! its kind, its number of series and its axes' ranges; legend entries are check boxes.
+//!
+//! Disabled with its `Ui` ([`layout::enabled`](trellis_egui::layout::enabled)), the chart reads
+//! as ever but answers no pointer (no values on hover, no zoom or pan, no legend toggles);
+//! where the look has a [`DisabledStyle`] its plot (or table view) is edged in dashes and its
+//! legend's words are italic in the disabled colour.
 
 use egui::{Align, Layout, Rect, Response, Sense, Ui, UiBuilder, Vec2, WidgetInfo, WidgetType};
 use trellis_egui::canvas::wheel_zoom;
 use trellis_egui::controls::{Button, IconAction};
 use trellis_egui::icons::Icon;
 use trellis_egui::look::chart::CHART_HEIGHT;
-use trellis_egui::look::{Palette, RADIUS, SPACE_S, SPACE_XS, Tone};
+use trellis_egui::look::{DisabledStyle, Palette, RADIUS, SPACE_S, SPACE_XS, Tone};
 
 use crate::axes::Axes;
 use crate::hover::{find, paint_found, tip, tip_ui};
@@ -102,6 +107,7 @@ fn body(ui: &mut Ui, id: egui::Id, scene: &Scene, ink: &Inks, height: f32, name:
         let mut inside = ui.new_child(UiBuilder::new().max_rect(rect).layout(Layout::top_down(Align::Min)));
         inside.set_clip_rect(rect.intersect(ui.clip_rect()));
         table::show(&mut inside, id.with("table"), scene, &shown);
+        paint_disabled_edge(ui, rect);
         return;
     }
     // Laid out twice on purpose: the plot's rectangle is needed to read this frame's zoom and
@@ -126,12 +132,21 @@ fn body(ui: &mut Ui, id: egui::Id, scene: &Scene, ink: &Inks, height: f32, name:
         paint_found(&plot_painter, scene, &transform, ink, found);
     }
     axes.paint_frame(ui, &painter, scene, ink);
+    paint_disabled_edge(ui, rect);
     if scene.follow.is_some() && state.window.is_some() {
         resume(ui, id, transform.plot, ink, state);
     }
     if let Some(found) = found {
         let tip = tip(scene, &found, &shown);
         egui::containers::Tooltip::for_widget(&response).at_pointer().show(|ui| tip_ui(ui, scene, ink, &tip));
+    }
+}
+
+/// The dashed edge round the body at `rect` while the chart is disabled, where the look has a
+/// [`DisabledStyle`]: over all else, the plot's values read as ever inside it.
+fn paint_disabled_edge(ui: &Ui, rect: Rect) {
+    if let Some(style) = DisabledStyle::of(ui) {
+        style.paint_outline(ui.painter(), rect, f32::from(RADIUS));
     }
 }
 

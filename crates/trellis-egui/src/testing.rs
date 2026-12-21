@@ -341,12 +341,119 @@ mod tests {
         assert!(wrong.is_empty(), "the look moved the keyboard: {wrong:#?}");
     }
 
+    /// A part drawn for the marks test.
+    type Marked = fn(&mut egui::Ui);
+
+    /// The parts Trellis draws itself that carry a dashed edge, frame or underline while
+    /// disabled under high contrast, by name, with the fewest dashes each draws then.
+    const DASHED: &[(&str, usize, Marked)] = &[
+        ("status_item", 8, |ui| {
+            nav::status_item(ui, Some(icon()), "main", nav::StatusEmphasis::Accent);
+        }),
+        ("activity_item", 8, |ui| {
+            nav::activity_item(ui, icon(), "Explorer", Some(2), true);
+        }),
+        ("menu_bar_item", 8, |ui| {
+            shell::menu_bar_item(ui, "File");
+        }),
+        ("command_centre", 8, |ui| {
+            shell::command_centre(ui, icon(), "project", 300.0);
+        }),
+        ("editor_tab", 4, |ui| {
+            let tab = nav::EditorTab {
+                name: "main.rs",
+                icon: icon(),
+                tint: crate::look::Ink::Accent,
+                selected: true,
+                pane_chosen: true,
+                dirty: true,
+                conflict: false,
+            };
+            nav::editor_tab(ui, &tab);
+        }),
+        ("overlay pill", 4, |ui| {
+            let picture = Rect::from_min_size(Pos2::ZERO, egui::vec2(300.0, 120.0));
+            let action =
+                layout::OverlayBarAction { id: egui::Id::new("pill"), text: "Use", clickable: true, hover_text: None };
+            layout::overlay_action_bar(ui, picture, "Candidate", Some(action));
+        }),
+        ("kanban", 16, |ui| {
+            let column = |title: &str, card: &str| layout::Column {
+                title: title.to_string(),
+                items: vec![card.to_string()],
+                empty: String::new(),
+            };
+            layout::kanban(ui, "board", &[column("To do", "Label"), column("Done", "Train")], |ui, item| {
+                layout::kanban_card(ui, item, true, |ui| {
+                    ui.label(item.as_str());
+                });
+            });
+        }),
+        ("canvas", 16, |ui| {
+            crate::canvas::Canvas::default().show(ui, egui::vec2(40.0, 30.0), crate::canvas::Pan::Primary);
+        }),
+    ];
+
+    /// The segments `output` painted `DISABLED_EDGE_WIDTH` wide, in `colour` when given.
+    fn edge_segments(output: &egui::FullOutput, colour: Option<egui::Color32>) -> usize {
+        shapes(&output.shapes)
+            .into_iter()
+            .filter(|shape| {
+                matches!(shape, egui::Shape::LineSegment { stroke, .. }
+                    if stroke.width == crate::look::DISABLED_EDGE_WIDTH && colour.is_none_or(|c| stroke.color == c))
+            })
+            .count()
+    }
+
+    /// Disabled with the `Ui`, each of [`DASHED`] (the bars' items, the title bar's parts, an
+    /// editor tab, an action pill, a board, a canvas) is edged in the look's disabled colour in
+    /// dashes under high contrast, and not while enabled; where the theme fades a disabled
+    /// `Ui` it adds no line of its own, egui's fade being the only mark.
+    #[test]
+    fn disabled_drawn_parts_are_dashed_under_high_contrast_alone() {
+        let mut wrong = Vec::new();
+        for theme in Theme::ALL {
+            let style = theme.palette().disabled_style();
+            for (name, least, part) in DASHED {
+                let ctx = in_theme(theme);
+                with_icons(&ctx);
+                let draw = |on: bool| {
+                    frame_ctx(&ctx, Vec::new(), |ui| {
+                        crate::layout::enabled(ui, on, *part);
+                    })
+                };
+                let (enabled, disabled) = (draw(true), draw(false));
+                let (shown, plain) = match style {
+                    Some(style) => {
+                        let ink = Some(style.border);
+                        (edge_segments(&disabled, ink), edge_segments(&enabled, ink) == 0)
+                    }
+                    None => (
+                        edge_segments(&disabled, None),
+                        edge_segments(&enabled, None) == edge_segments(&disabled, None),
+                    ),
+                };
+                let dashed = style.is_none() || shown >= *least;
+                if !dashed || !plain {
+                    wrong.push(format!("{name} in {}: {shown} dashes, enabled plain {plain}", theme.name()));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "disabled marks wrong: {wrong:#?}");
+    }
+
     /// A part drawn for the fade test, whose words are what it says.
     type Faded = fn(&mut egui::Ui);
 
-    /// The parts that once took a faint ink of their own while disabled, by name, with the
+    /// The parts Trellis draws itself whose words say they are disabled, by name, with the
     /// words each paints.
     const FADED: &[(&str, &str, Faded)] = &[
+        ("Button", "Save", |ui| {
+            controls::Button::new("Save").show(ui);
+        }),
+        ("primary Button", "Run", |ui| {
+            controls::Button::new("Run").variant(ButtonVariant::Primary).show(ui);
+        }),
         ("MenuItem", "Open", |ui| {
             nav::MenuItem::new("Open").show(ui);
         }),
@@ -362,13 +469,65 @@ mod tests {
         ("text_menu_button", "Level 3", |ui| {
             controls::text_menu_button(ui, "Level 3", "Detail");
         }),
+        ("text_link", "Details", |ui| {
+            controls::text_link(ui, "Details");
+        }),
+        ("nav_item", "Images", |ui| {
+            nav::nav_item(ui, icon(), "Images", false);
+        }),
+        ("nav_group", "Project (3)", |ui| {
+            nav::nav_group(ui, "Project", 3, true);
+        }),
+        ("section_header", "OUTLINE", |ui| {
+            nav::section_header(ui, "Outline", None, &mut false, |_| {});
+        }),
+        ("TreeRow", "src", |ui| {
+            nav::TreeRow::new(icon(), crate::look::Ink::Text, "src").twistie(true).show(ui, |_, _| {});
+        }),
+        ("quick_row", "Go to line", |ui| {
+            nav::quick_row(ui, None, "Go to line", None, Some("Ctrl+G"), false);
+        }),
+        ("editor_tab", "main.rs", |ui| {
+            let tab = nav::EditorTab {
+                name: "main.rs",
+                icon: icon(),
+                tint: crate::look::Ink::Accent,
+                selected: false,
+                pane_chosen: true,
+                dirty: false,
+                conflict: false,
+            };
+            nav::editor_tab(ui, &tab);
+        }),
+        ("status_item", "main", |ui| {
+            nav::status_item(ui, None, "main", nav::StatusEmphasis::Plain);
+        }),
+        ("activity_text_item", "Ab", |ui| {
+            nav::activity_text_item(ui, "Ab", "Words", false);
+        }),
+        ("menu_bar_item", "File", |ui| {
+            shell::menu_bar_item(ui, "File");
+        }),
+        ("command_centre", "project", |ui| {
+            shell::command_centre(ui, icon(), "project", 300.0);
+        }),
+        ("collapsible_card", "Advanced", |ui| {
+            layout::collapsible_card(ui, "card", "Advanced", None, |_| {});
+        }),
+        ("overlay pill", "Use", |ui| {
+            let picture = Rect::from_min_size(Pos2::ZERO, egui::vec2(300.0, 120.0));
+            let action =
+                layout::OverlayBarAction { id: egui::Id::new("pill"), text: "Use", clickable: true, hover_text: None };
+            layout::overlay_action_bar(ui, picture, "", Some(action));
+        }),
     ];
 
     /// The colour the text saying `words` that `part` paints in `ctx` is drawn in, enabled or
-    /// not: its glyphs' own, or the shape's colour for glyphs coloured by it.
-    fn text_ink(ctx: &egui::Context, words: &str, enabled: bool, part: Faded) -> egui::Color32 {
+    /// not (its glyphs' own, or the shape's colour for glyphs coloured by it), and whether it
+    /// is italic.
+    fn text_ink(ctx: &egui::Context, words: &str, enabled: bool, part: Faded) -> (egui::Color32, bool) {
         let output = frame_ctx(ctx, Vec::new(), |ui| {
-            ui.add_enabled_ui(enabled, part);
+            crate::layout::enabled(ui, enabled, part);
         });
         shapes(&output.shapes)
             .into_iter()
@@ -376,30 +535,35 @@ mod tests {
                 egui::Shape::Text(text) if text.galley.text() == words => {
                     let glyph = text.galley.rows.iter().flat_map(|row| &row.visuals.mesh.vertices).next()?.color;
                     let shape = text.override_text_color.unwrap_or(text.fallback_color);
-                    Some(if glyph == egui::Color32::PLACEHOLDER { shape } else { glyph })
+                    let italic = text.galley.job.sections.iter().all(|section| section.format.italics);
+                    Some((if glyph == egui::Color32::PLACEHOLDER { shape } else { glyph }, italic))
                 }
                 _ => None,
             })
             .unwrap_or_else(|| panic!("{words} is painted"))
     }
 
-    /// Disabled with the `Ui`, a menu entry, a submenu entry, an option card and a text menu
-    /// button keep their ink and are faded by egui's opacity of the disabled `Ui` alone, as a
-    /// button is, in every theme (high contrast included): never twice.
+    /// Disabled with the `Ui`, each of [`FADED`] (buttons, menu entries, cards, a link, the
+    /// navigation's rows, an editor tab, the bars' items, the title bar's parts, an action pill)
+    /// keeps its ink and is faded by egui's opacity of the disabled `Ui` alone where the theme fades a
+    /// disabled `Ui`: never twice. Under high contrast nothing fades: their words are in the
+    /// look's disabled colour, whole, and italic.
     #[test]
-    fn a_disabled_part_is_faded_once() {
+    fn a_disabled_part_fades_once_or_takes_the_disabled_style() {
         let mut wrong = Vec::new();
         for theme in Theme::ALL {
             let ctx = in_theme(theme);
-            let alpha = theme.palette().disabled_alpha();
+            let palette = theme.palette();
+            let style = palette.disabled_style();
             for (name, words, part) in FADED {
-                let ink = text_ink(&ctx, words, true, *part);
-                let faded = text_ink(&ctx, words, false, *part);
-                if faded != ink.gamma_multiply(alpha) {
-                    wrong.push(format!("{name} in {}: {faded:?}, enabled {ink:?}", theme.name()));
+                let (ink, upright) = text_ink(&ctx, words, true, *part);
+                let (shown, italic) = text_ink(&ctx, words, false, *part);
+                let expected = style.map_or(ink.gamma_multiply(palette.disabled_alpha()), |style| style.text);
+                if shown != expected || italic != style.is_some() || upright {
+                    wrong.push(format!("{name} in {}: {shown:?} (italic {italic}), enabled {ink:?}", theme.name()));
                 }
             }
         }
-        assert!(wrong.is_empty(), "faded twice: {wrong:#?}");
+        assert!(wrong.is_empty(), "drawn disabled wrong: {wrong:#?}");
     }
 }

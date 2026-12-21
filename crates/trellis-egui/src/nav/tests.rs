@@ -8,8 +8,8 @@ use egui_kittest::kittest::Queryable;
 use super::menu::MENU_TRAILING_INSET;
 use super::*;
 use crate::look::{
-    ACTIVITY_SIZE, CONTROL_HEIGHT, DARK, Ink, LIGHT, MENU_TEXT_INSET, NAV_ROW_HEIGHT, ROW_HEIGHT, TAB_HEIGHT,
-    TAB_MIN_WIDTH, Tone,
+    ACTIVITY_SIZE, CONTROL_HEIGHT, DARK, DISABLED_EDGE_WIDTH, Ink, LIGHT, MENU_TEXT_INSET, NAV_ROW_HEIGHT, ROW_HEIGHT,
+    SPACE_XS, TAB_HEIGHT, TAB_MIN_WIDTH, Tone,
 };
 use crate::testing::{click, frame_ctx, key, themed, with_icons};
 use crate::testing::{fills, icon};
@@ -33,6 +33,20 @@ fn painted_text(output: &egui::FullOutput) -> Vec<(String, Rect)> {
 /// A plain file row `depth` deep saying `text`.
 fn file_row<'a>(text: &'a str, depth: usize, detail: Option<&'a str>, hint: Option<&'a str>) -> TreeRow<'a> {
     TreeRow::new(icon(), Ink::Text, text).depth(depth).detail(detail).hint(hint)
+}
+
+/// A built-in icon goes to a tree row (and a welcome page's link) as it is, beside a name
+/// borrowed for the frame only: it borrows nothing, so it takes the row's lifetime.
+#[test]
+fn a_tree_row_takes_a_built_in_icon_beside_a_borrowed_name() {
+    let ctx = egui::Context::default();
+    let output = frame_ctx(&ctx, Vec::new(), |ui| {
+        let name = format!("notes-{}.md", 2);
+        TreeRow::new(crate::icons::Icon::NewFile, Ink::Text, &name).show(ui, |_, _| {});
+        crate::shell::welcome::link(ui, crate::icons::Icon::NewFile, &name, None);
+    });
+    let texts: Vec<_> = painted_text(&output).into_iter().map(|(text, _)| text).collect();
+    assert_eq!(texts.iter().filter(|text| *text == "notes-2.md").count(), 2, "{texts:?}");
 }
 
 #[test]
@@ -99,13 +113,50 @@ fn titles_reserve_the_actual_action_width() {
     let mut action = Rect::NOTHING;
     let output = frame_ctx(&ctx, Vec::new(), |ui| {
         ui.set_width(170.0);
-        part_title(ui, "A very long project name", |ui| {
+        part_title(ui, "A very long project name", Shorten::Abbreviate, |ui| {
             action = crate::controls::icon_action(ui, icon(), "more").rect;
         });
     });
     assert!(!painted_text(&output).is_empty());
     for (_, rect) in painted_text(&output) {
         assert!(rect.right() <= action.left(), "{rect:?} {action:?}");
+    }
+}
+
+/// A part's title that does not fit is shortened as asked: abbreviated to its first letters,
+/// or elided, keeping as much of its start as fits and ending in `…`. One that fits is whole
+/// either way.
+#[test]
+fn a_part_title_is_abbreviated_or_elided_as_asked() {
+    // The title's galley, painted in `width`: its text, whether it was cut short and how many
+    // glyphs its row kept.
+    let title = |width: f32, title: &str, shorten: Shorten| {
+        let ctx = egui::Context::default();
+        let output = frame_ctx(&ctx, Vec::new(), |ui| {
+            ui.set_width(width);
+            part_title(ui, title, shorten, |ui| {
+                crate::controls::icon_action(ui, icon(), "more");
+            });
+        });
+        output.shapes.iter().find_map(|clipped| match &clipped.shape {
+            Shape::Text(text) if text.galley.job.text.chars().any(char::is_alphanumeric) => Some((
+                text.galley.job.text.clone(),
+                text.galley.elided,
+                text.galley.rows.first().map_or(0, |row| row.glyphs.len()),
+            )),
+            _ => None,
+        })
+    };
+    let long = "A very long project name";
+    let abbreviated = title(170.0, long, Shorten::Abbreviate);
+    assert_eq!(abbreviated.map(|(text, ..)| text), Some("A V...".to_string()));
+    let elided = title(170.0, long, Shorten::Elide);
+    let (text, cut, glyphs) = elided.unwrap_or_default();
+    assert_eq!((text.as_str(), cut), ("A VERY LONG PROJECT NAME", true));
+    assert!(glyphs > "A V...".chars().count(), "as much as fits: {glyphs} glyphs");
+    for shorten in [Shorten::Abbreviate, Shorten::Elide] {
+        let whole = title(520.0, long, shorten);
+        assert_eq!(whole, Some(("A VERY LONG PROJECT NAME".to_string(), false, long.len())), "{shorten:?}");
     }
 }
 
@@ -297,12 +348,15 @@ fn a_quick_row_is_filled_when_chosen() {
     assert!(keys.right() <= 300.0);
 }
 
-/// What the menu in [`menu_harness`] records: which items were chosen.
+/// What the menu in [`menu_harness`] records: which items were chosen; and a dialog over it
+/// while `dialog`, whether that was dismissed.
 #[derive(Default)]
 struct MenuChoices {
     preferences: bool,
     recent: Option<&'static str>,
     removed: bool,
+    dialog: bool,
+    dismissed: bool,
 }
 
 /// A "File" button whose menu holds an item with keys, a danger item and a submenu item,
@@ -329,10 +383,10 @@ fn menu_layout(enabled: bool, bar: bool, layout: Layout) -> egui_kittest::Harnes
                     choices.removed |= danger_menu_item(ui, "Remove").clicked();
                     menu_heading(ui, "Recent");
                 }
-                ui.add_enabled_ui(enabled, |ui| {
+                crate::layout::enabled(ui, enabled, |ui| {
                     submenu_item(ui, "Open recent", |ui| {
                         if matches!(layout, Layout::DisabledFirst) {
-                            ui.add_enabled_ui(false, |ui| MenuItem::new("Unavailable").show(ui));
+                            crate::layout::enabled(ui, false, |ui| MenuItem::new("Unavailable").show(ui));
                         }
                         for folder in ["folder-a", "folder-b"] {
                             if menu_item(ui, folder).clicked() {
@@ -347,6 +401,14 @@ fn menu_layout(enabled: bool, bar: bool, layout: Layout) -> egui_kittest::Harnes
             } else {
                 let file = crate::controls::secondary_button(ui, "File");
                 menu_popup(&file).show(items);
+            }
+            if choices.dialog {
+                let over = crate::dialog::Dialog::new(egui::Id::new("over"), "Over").show(ui.ctx(), |dialog| {
+                    dialog.body(|ui| {
+                        ui.label("Over the menu");
+                    });
+                });
+                choices.dismissed |= over.cancelled;
             }
         },
         MenuChoices::default(),
@@ -478,7 +540,7 @@ fn entries(ui: &mut Ui, drawn: &mut Entries) {
     drawn.heading = row(ui, &mut |ui| {
         menu_heading(ui, "Clipboard");
     });
-    ui.add_enabled_ui(false, |ui| MenuItem::new("Paste").show(ui));
+    crate::layout::enabled(ui, false, |ui| MenuItem::new("Paste").show(ui));
     drawn.separator = row(ui, &mut |ui| {
         menu_separator(ui);
     });
@@ -608,6 +670,52 @@ fn a_submenu_opened_by_hover_is_entered_by_keys() {
     }
 }
 
+/// With a submenu open, the keys are the top menu's: Esc closes the submenu the pointer
+/// opened, and the menu under it stays open.
+#[test]
+fn escape_closes_only_the_top_menu() {
+    for bar in [false, true] {
+        let mut harness = menu_layout(true, bar, Layout::Minimal);
+        open_file_menu(&mut harness);
+        harness.get_by_label("Open recent").hover();
+        harness.run();
+        harness.get_by_label("folder-a").hover();
+        harness.run();
+        harness.ctx.memory_mut(|memory| memory.stop_text_input());
+        harness.run();
+        press(&mut harness, Key::Escape);
+        assert!(harness.query_by_label("folder-a").is_none(), "bar={bar}: Esc closes the submenu");
+        assert!(harness.query_by_label("Preferences").is_some(), "bar={bar}: the menu stays open");
+    }
+}
+
+/// A dialog over an open menu holds the keyboard though an entry of the menu keeps its focus:
+/// → opens no submenu, and the submenu does not take Esc.
+#[test]
+fn a_menu_under_a_dialog_answers_no_key() {
+    for bar in [false, true] {
+        let mut harness = menu_layout(true, bar, Layout::Minimal);
+        open_file_menu(&mut harness);
+        harness.remove_cursor();
+        harness.get_by_label("Open recent").focus();
+        harness.run();
+        harness.state_mut().dialog = true;
+        harness.run();
+        press(&mut harness, Key::ArrowRight);
+        assert!(harness.query_by_label("folder-a").is_none(), "bar={bar}: → under the dialog opens nothing");
+        harness.state_mut().dialog = false;
+        harness.run();
+        harness.get_by_label("Open recent").focus();
+        harness.run();
+        press(&mut harness, Key::ArrowRight);
+        assert_eq!(focused(&harness, &["folder-a"]), ["folder-a"], "bar={bar}: → enters the submenu again");
+        harness.state_mut().dialog = true;
+        harness.run();
+        press(&mut harness, Key::Escape);
+        assert!(harness.state().dismissed, "bar={bar}: Esc reached the dialog, the submenu left it");
+    }
+}
+
 /// A menu is as wide as its items need (and its own minimum), not as wide as egui's default
 /// area.
 #[test]
@@ -630,7 +738,7 @@ fn a_disabled_item_is_never_chosen_and_a_checked_one_is_ticked() {
         with_icons(&ctx);
         let mut rects = (Rect::NOTHING, Rect::NOTHING);
         let output = frame_ctx(&ctx, Vec::new(), |ui| {
-            rects.0 = ui.add_enabled_ui(false, |ui| MenuItem::new("Paste").show(ui)).inner.rect;
+            rects.0 = crate::layout::enabled(ui, false, |ui| MenuItem::new("Paste").show(ui)).inner.rect;
             rects.1 = MenuItem::new("Wrap").checked(true).show(ui).rect;
         });
         let paste_ink = output.shapes.iter().find_map(|shape| match &shape.shape {
@@ -645,7 +753,7 @@ fn a_disabled_item_is_never_chosen_and_a_checked_one_is_ticked() {
         let mut chosen = false;
         for event in click(rects.0.center()) {
             frame_ctx(&ctx, vec![event], |ui| {
-                chosen |= ui.add_enabled_ui(false, |ui| MenuItem::new("Paste").show(ui)).inner.clicked();
+                chosen |= crate::layout::enabled(ui, false, |ui| MenuItem::new("Paste").show(ui)).inner.clicked();
             });
         }
         assert!(!chosen, "{dark}: a disabled item is not chosen");
@@ -715,7 +823,7 @@ fn segments_and_tabs_take_the_keyboard_and_respect_a_disabled_ui() {
     let mut harness = egui_kittest::Harness::builder().build_ui_state(
         move |ui, state: &mut (u8, u8, bool, u32)| {
             let (segment, tab, enabled, changes) = state;
-            ui.add_enabled_ui(*enabled, |ui| {
+            crate::layout::enabled(ui, *enabled, |ui| {
                 *changes += u32::from(segmented(ui, segment, options).changed());
                 *changes += u32::from(tab_bar(ui, tab, options).changed());
             });
@@ -883,6 +991,43 @@ fn bar_items_take_their_colours_and_sizes_from_the_look() {
     }
 }
 
+/// A status item is as wide disabled as enabled in every theme, and under high contrast its
+/// italic words, lean and all, keep a gap of [`SPACE_XS`] inside its dashed edge.
+#[test]
+fn a_disabled_status_item_keeps_its_width_and_its_words_inside_its_edge() {
+    for theme in crate::look::Theme::ALL {
+        let ctx = crate::testing::in_theme(theme);
+        for (with_icon, text, emphasis) in
+            [(true, "main", StatusEmphasis::Plain), (false, "ssh: host", StatusEmphasis::Accent)]
+        {
+            let item = |ui: &mut Ui| status_item(ui, with_icon.then(icon), text, emphasis).rect;
+            let mut rects = Vec::new();
+            let mut words = Vec::new();
+            for enabled in [true, false] {
+                let output = frame_ctx(&ctx, Vec::new(), |ui| {
+                    rects.push(crate::layout::enabled(ui, enabled, item).inner);
+                });
+                words.extend(output.shapes.iter().filter_map(|shape| match &shape.shape {
+                    Shape::Text(shown) if shown.galley.job.text == text => {
+                        Some(shown.galley.mesh_bounds.translate(shown.pos.to_vec2()))
+                    }
+                    _ => None,
+                }));
+            }
+            assert_eq!(rects[0].width(), rects[1].width(), "{text} in {}: one width", theme.name());
+            if theme.palette().disabled_style().is_some() {
+                let clear = rects[1].shrink(DISABLED_EDGE_WIDTH + SPACE_XS);
+                assert!(
+                    words[1].left() > clear.left() && words[1].right() < clear.right(),
+                    "{text} in {}: {:?} inside {clear:?}",
+                    theme.name(),
+                    words[1]
+                );
+            }
+        }
+    }
+}
+
 /// The row background of a pick list: the soft accent for the current row, a veil under the
 /// pointer, nothing otherwise.
 #[test]
@@ -939,5 +1084,76 @@ fn a_count_pill_on_the_chrome_is_the_accent() {
             .into_iter()
             .any(|(rect, fill)| fill == palette.accent && (rect.height() - crate::look::BADGE_HEIGHT).abs() < 0.5);
         assert!(pill, "{}: the pill in the accent", theme.name());
+    }
+}
+
+/// The meshes `output` painted: the icons, with the icon loader of the tests.
+fn meshes(output: &egui::FullOutput) -> usize {
+    crate::testing::shapes(&output.shapes).into_iter().filter(|shape| matches!(shape, Shape::Mesh(_))).count()
+}
+
+/// Disabled, an editor tab answers no pointer: under it, it shows no close button, and a
+/// click where the button is closes nothing; enabled, it shows the button and closes.
+#[test]
+fn a_disabled_editor_tab_neither_shows_its_close_button_nor_closes() {
+    for theme in crate::look::Theme::ALL {
+        let ctx = crate::testing::in_theme(theme);
+        with_icons(&ctx);
+        let tab = EditorTab {
+            name: "lib.rs",
+            icon: icon(),
+            tint: Ink::Accent,
+            selected: false,
+            pane_chosen: true,
+            dirty: false,
+            conflict: false,
+        };
+        for on in [true, false] {
+            let mut rect = Rect::NOTHING;
+            let draw = |events: Vec<Event>, rect: &mut Rect, closed: &mut bool| {
+                frame_ctx(&ctx, events, |ui| {
+                    let shown = crate::layout::enabled(ui, on, |ui| editor_tab(ui, &tab)).inner;
+                    *rect = shown.response.rect;
+                    *closed |= shown.close;
+                })
+            };
+            let mut closed = false;
+            draw(Vec::new(), &mut rect, &mut closed);
+            let close = egui::pos2(rect.right() - CONTROL_HEIGHT / 2.0, rect.center().y);
+            draw(vec![Event::PointerMoved(close)], &mut rect, &mut closed);
+            let hovered = draw(Vec::new(), &mut rect, &mut closed);
+            assert_eq!(meshes(&hovered), if on { 2 } else { 1 }, "{} enabled {on}: the close button", theme.label());
+            for event in click(close) {
+                draw(vec![event], &mut rect, &mut closed);
+            }
+            assert_eq!(closed, on, "{} enabled {on}", theme.label());
+        }
+    }
+}
+
+/// Disabled, a section's header shows no actions under the pointer and does not fold.
+#[test]
+fn a_disabled_section_header_shows_no_actions_and_does_not_fold() {
+    use std::cell::Cell;
+    for on in [true, false] {
+        let ctx = themed(false);
+        let (folded, rect, acted) = (Cell::new(false), Cell::new(Rect::NOTHING), Cell::new(false));
+        let draw = |events: Vec<Event>| {
+            frame_ctx(&ctx, events, |ui| {
+                crate::layout::enabled(ui, on, |ui| {
+                    let mut now = folded.get();
+                    rect.set(section_header(ui, "Outline", None, &mut now, |_| acted.set(true)).rect);
+                    folded.set(now);
+                });
+            });
+        };
+        draw(Vec::new());
+        let at = egui::pos2(rect.get().left() + 40.0, rect.get().center().y);
+        draw(vec![Event::PointerMoved(at)]);
+        draw(Vec::new());
+        for event in click(at) {
+            draw(vec![event]);
+        }
+        assert_eq!((acted.get(), folded.get()), (on, on), "enabled {on}");
     }
 }

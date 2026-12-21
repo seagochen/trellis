@@ -699,3 +699,53 @@ fn any_height_draws() {
         assert_finite_shapes(&harness, &format!("height {height}"));
     }
 }
+
+/// Disabled, a chart answers no pointer: a click on a legend entry hides nothing. Under high
+/// contrast its plot is edged in the look's disabled colour in dashes and its legend's words
+/// are italic in that colour; elsewhere the legend keeps its ink, faded once by egui.
+#[test]
+fn a_disabled_chart_answers_no_pointer_and_is_marked_under_high_contrast() {
+    let frame = frame();
+    for theme in Theme::ALL {
+        let mut harness =
+            Harness::builder().with_size(Vec2::new(640.0, 420.0)).with_step_dt(1.0 / 60.0).build_ui_state(
+                |ui, id: &mut Option<egui::Id>| {
+                    trellis_egui::layout::enabled(ui, false, |ui| {
+                        *id = Some(ui.make_persistent_id("chart"));
+                        spec::scatter(&frame).x("x").y("y").hue("g").show(ui, "chart");
+                    });
+                },
+                None,
+            );
+        theme.install(&harness.ctx);
+        harness.run_steps(3);
+        harness.get_by_label("a").click();
+        harness.run_steps(3);
+        assert!(!state(&harness).is_hidden(Semantic::Hue, "a"), "{}", theme.label());
+        let palette = theme.palette();
+        let shown = shapes(&harness);
+        let entry = shown.iter().find_map(|shape| match shape {
+            Shape::Text(text) if text.galley.text() == "a" => {
+                let glyph = text.galley.rows.iter().flat_map(|row| &row.visuals.mesh.vertices).next()?.color;
+                Some((glyph, text.galley.job.sections.iter().all(|section| section.format.italics)))
+            }
+            _ => None,
+        });
+        let dashes = |colour: Color32| {
+            shown
+                .iter()
+                .filter(|shape| matches!(shape, Shape::LineSegment { stroke, .. } if stroke.color == colour))
+                .count()
+        };
+        match palette.disabled_style() {
+            Some(style) => {
+                assert_eq!(entry, Some((style.text, true)), "{}", theme.label());
+                assert!(dashes(style.border) > 16, "{}: the plot's dashed edge", theme.label());
+            }
+            None => {
+                let faded = palette.text.gamma_multiply(palette.disabled_alpha());
+                assert_eq!(entry, Some((faded, false)), "{}", theme.label());
+            }
+        }
+    }
+}

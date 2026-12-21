@@ -16,8 +16,8 @@ use super::chart::ChartColours;
 use super::scheme::Usage;
 
 use super::{
-    DIVIDER_CONTRAST, EDGE_CONTRAST, INK_CONTRAST, MIX_DISABLED_TEXT, MIX_FAINT, MIX_HOVER, MIX_INAPPLICABLE,
-    MIX_PRESS, Palette, TEXT_CONTRAST, Tone, contrast_ratio, ink_on, least_contrast, mix, over, press_from,
+    DIVIDER_CONTRAST, EDGE_CONTRAST, INK_CONTRAST, MIX_FAINT, MIX_HOVER, MIX_INAPPLICABLE, MIX_PRESS, Palette,
+    TEXT_CONTRAST, Tone, contrast_ratio, ink_on, least_contrast, mix, over, press_from,
 };
 
 /// Which rule of the contract a [`Breach`] falls short of.
@@ -37,7 +37,8 @@ pub enum Rule {
     /// [`Palette::ink_floor`]; a log's text on its paper: [`TEXT_CONTRAST`].
     Solid,
     /// High contrast's own: the accent and the focus ring against every ground, the ring's
-    /// inner line on a primary button, the accent and text on a chosen row.
+    /// inner line on a primary button, the accent and text on a chosen row, a disabled
+    /// control's colours on every ground.
     HighContrast,
     /// High contrast: text that cannot be used now, faded, still at [`INK_CONTRAST`].
     Faint,
@@ -258,17 +259,28 @@ pub(crate) fn solid_breaches(palette: &Palette) -> Vec<Breach> {
     breaches
 }
 
-/// Under high contrast (none elsewhere): the accent and the focus ring at [`EDGE_CONTRAST`]
-/// against every ground (a focus ring, a chosen tab's bar), the ring's inner line (the page)
-/// on a primary button, the accent and text on a chosen row at [`TEXT_CONTRAST`].
+/// Under high contrast (none elsewhere): the accent, the focus ring and a disabled control's
+/// edge at [`EDGE_CONTRAST`] against every ground (a focus ring, a chosen tab's bar), the
+/// ring's inner line (the page) on a primary button; the accent and text on a chosen row, and
+/// a disabled control's words and icon on every ground and on its own background, at
+/// [`TEXT_CONTRAST`] ([`Palette::disabled_style`]).
 pub(crate) fn high_contrast_breaches(palette: &Palette) -> Vec<Breach> {
     if !palette.is_high_contrast() {
         return Vec::new();
     }
     let ring = ("text (focus ring)", palette.focus_ring().color);
+    let disabled = palette.disabled_style();
     let mut marks: Vec<(Named, Named)> = Vec::new();
+    let mut words: Vec<(Named, Named)> = Vec::new();
     for ground in grounds(palette) {
         marks.extend([(("accent", palette.accent), ground), (ring, ground)]);
+        if let Some(style) = disabled {
+            marks.push((("disabled border", style.border), ground));
+            words.extend([(("disabled text", style.text), ground), (("disabled icon", style.icon), ground)]);
+        }
+    }
+    if let Some(style) = disabled {
+        words.push((("disabled text", style.text), ("disabled background", style.background)));
     }
     marks.push((("page", palette.page), ("accent", palette.accent)));
     let mut breaches = short(Rule::HighContrast, marks, EDGE_CONTRAST, contrast_ratio);
@@ -277,6 +289,7 @@ pub(crate) fn high_contrast_breaches(palette: &Palette) -> Vec<Breach> {
         (("text", palette.text), ("muted", palette.muted)),
     ];
     breaches.extend(short(Rule::HighContrast, chosen, TEXT_CONTRAST, contrast_ratio));
+    breaches.extend(short(Rule::HighContrast, words, TEXT_CONTRAST, least_contrast));
     breaches
 }
 
@@ -292,7 +305,7 @@ pub(crate) fn faint_breaches(palette: &Palette) -> Vec<Breach> {
     pairs.extend(grounds(palette).map(|ground| (("text", palette.text), ground)));
     let mut faded = Vec::new();
     for ((ink, colour), ground) in pairs {
-        for amount in [MIX_FAINT, MIX_INAPPLICABLE, MIX_DISABLED_TEXT] {
+        for amount in [MIX_FAINT, MIX_INAPPLICABLE] {
             faded.push(((ink, palette.faint(colour, ground.1, amount)), ground));
         }
         faded.push(((ink, over(colour.gamma_multiply(palette.disabled_alpha()), ground.1)), ground));

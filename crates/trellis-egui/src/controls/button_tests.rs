@@ -1,7 +1,7 @@
 use super::*;
 use crate::look::{LINE_WIDTH_HIGH, PRESS_WIDTH_HIGH};
 use crate::testing::{click, frame_ctx, icon, key, pointer, themed, with_icons};
-use egui::{Event, Key, Pos2, Shape};
+use egui::{Event, Key, Pos2, Shape, Stroke};
 
 struct Painted {
     response: Response,
@@ -26,7 +26,8 @@ fn frame(ctx: &egui::Context, variant: ButtonVariant, enabled: bool, events: Vec
     let mut response = None;
     let output = frame_ctx(ctx, events, |ui| {
         let before = ui.visuals().widgets.inactive.weak_bg_fill;
-        response = Some(ui.add_enabled_ui(enabled, |ui| Button::new("Action").variant(variant).show(ui)).inner);
+        response =
+            Some(crate::layout::enabled(ui, enabled, |ui| Button::new("Action").variant(variant).show(ui)).inner);
         assert_eq!(ui.visuals().widgets.inactive.weak_bg_fill, before, "a component must not restyle the next");
     });
     let response = response.expect("the button is drawn in the frame");
@@ -59,12 +60,21 @@ fn every_variant_answers_hover_press_and_disabled_in_both_themes() {
             frame(&ctx, variant, false, Vec::new());
             let disabled = frame(&ctx, variant, false, Vec::new());
             assert!(!disabled.response.enabled());
-            if variant == ButtonVariant::DangerGhost && !theme.palette().is_high_contrast() {
-                assert_eq!(disabled.stroke, Stroke::NONE, "a disabled ghost stays frameless");
-            } else if variant == ButtonVariant::DangerGhost {
-                assert!(disabled.stroke.width >= LINE_WIDTH_HIGH, "under high contrast every control has its edge");
+            if let Some(style) = theme.palette().disabled_style() {
+                // Under high contrast the disabled style's ground, the edge dashed over an
+                // unseen one as wide as ever (a ghost too: every control shows its edge).
+                assert_eq!(disabled.fill, style.background, "{variant:?}: the accent and tones dropped");
+                assert_eq!(disabled.stroke.color, Color32::TRANSPARENT, "{variant:?}: the edge is dashed");
+                assert!(disabled.stroke.width >= LINE_WIDTH_HIGH, "{variant:?}: as wide as ever");
             } else {
-                assert_ne!(disabled.fill, resting.fill);
+                // Resting, faded once by egui's opacity of the disabled `Ui`: never mixed first.
+                let alpha = theme.palette().disabled_alpha();
+                assert_eq!(disabled.fill, resting.fill.gamma_multiply(alpha), "{variant:?}: the fill faded once");
+                assert_eq!(
+                    disabled.stroke,
+                    Stroke::new(resting.stroke.width, resting.stroke.color.gamma_multiply(alpha)),
+                    "{variant:?}: the edge faded once"
+                );
             }
             assert!(!frame(&ctx, variant, false, click(pos)).response.clicked());
         }
@@ -156,7 +166,7 @@ fn icon_actions_have_the_look_s_size_a_name_and_answer_clicks_only_when_enabled(
             let run = |events: Vec<Event>| {
                 let mut clicked = (false, false, false);
                 frame_ctx(&ctx, events, |ui| {
-                    ui.add_enabled_ui(enabled, |ui| {
+                    crate::layout::enabled(ui, enabled, |ui| {
                         ui.horizontal(|ui| {
                             let action = icon_action(ui, icon(), "Stage");
                             let close = close_action(ui, "Close");
@@ -189,10 +199,10 @@ fn a_disabled_tool_button_still_says_its_hint() {
     use egui_kittest::kittest::Queryable;
     let mut harness = egui_kittest::Harness::builder().with_size(egui::vec2(200.0, 80.0)).build_ui_state(
         |ui, clicked: &mut bool| {
-            *clicked |= ui
-                .add_enabled_ui(false, |ui| IconAction::new(icon(), "Nothing to clear").tooltip().show(ui))
-                .inner
-                .clicked();
+            *clicked |=
+                crate::layout::enabled(ui, false, |ui| IconAction::new(icon(), "Nothing to clear").tooltip().show(ui))
+                    .inner
+                    .clicked();
         },
         false,
     );
@@ -241,7 +251,7 @@ fn a_more_action_is_an_action_s_size_and_answers_clicks_only_when_enabled() {
             let run = |events: Vec<Event>| {
                 let mut clicked = false;
                 let output = frame_ctx(&ctx, events, |ui| {
-                    let response = ui.add_enabled_ui(enabled, |ui| more_action(ui, "More")).inner;
+                    let response = crate::layout::enabled(ui, enabled, |ui| more_action(ui, "More")).inner;
                     shown.set(response.rect);
                     clicked = response.clicked();
                 });

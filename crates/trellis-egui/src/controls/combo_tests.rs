@@ -50,7 +50,8 @@ fn a_combo_box_shows_the_chevron_not_egui_s_triangle() {
             with_icons(&ctx);
             let mut shown = Rect::NOTHING;
             let draw = |ui: &mut Ui| {
-                ui.add_enabled_ui(enabled, |ui| combo_box("kind").show_ui(ui, "Medium", |_| {}).response.rect).inner
+                crate::layout::enabled(ui, enabled, |ui| combo_box("kind").show_ui(ui, "Medium", |_| {}).response.rect)
+                    .inner
             };
             frame_ctx(&ctx, Vec::new(), |ui| shown = draw(ui));
             let output = frame_ctx(&ctx, Vec::new(), |ui| shown = draw(ui));
@@ -139,7 +140,7 @@ fn choose_picks_by_click_and_by_keyboard_and_a_disabled_one_opens_nothing() {
             |ui, state: &mut (String, bool, bool)| {
                 let (chosen, enabled, changed) = state;
                 let choices = SIZES.map(|size| (size.to_string(), size));
-                let response = ui.add_enabled_ui(*enabled, |ui| combo_box("size").choose(ui, chosen, choices));
+                let response = crate::layout::enabled(ui, *enabled, |ui| combo_box("size").choose(ui, chosen, choices));
                 *changed |= response.inner.changed();
             },
             (String::from("Medium"), true, false),

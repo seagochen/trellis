@@ -21,8 +21,8 @@ use egui::{Align2, FontId, ImageSource, Rect, Sense, Ui, Vec2};
 use crate::icons;
 use crate::input;
 use crate::look::{
-    BODY_SIZE, ICON_SIZE, Ink, LABEL_SIZE, MENU_MIN_WIDTH, POPUP_MARGIN, Palette, ROW_HEIGHT, SPACE_S, SPACE_XS,
-    SPACE_XXS, TABLE_COLUMN_MAX_WIDTH, TABLE_COLUMN_MIN_WIDTH, TABLE_NUMBER_WIDTH, Tone, VEIL_STRIPE,
+    BODY_SIZE, DisabledStyle, ICON_SIZE, Ink, LABEL_SIZE, MENU_MIN_WIDTH, POPUP_MARGIN, Palette, ROW_HEIGHT, SPACE_S,
+    SPACE_XS, SPACE_XXS, TABLE_COLUMN_MAX_WIDTH, TABLE_COLUMN_MIN_WIDTH, TABLE_NUMBER_WIDTH, Tone, VEIL_STRIPE,
 };
 
 /// Where a table's cells come from.
@@ -317,7 +317,10 @@ pub fn one_line(text: &str) -> String {
 /// double-click, Enter or F2 edits it, its text selected so typing replaces it (Enter keeps
 /// the edit, Escape drops it); click a column's title to sort by it, again to sort the other
 /// way, a third time to stop. A key column's title shows `key_icon` (the program's). `id_salt`
-/// tells the table from others in the same `ui` (its scrolling, cells and edit).
+/// tells the table from others in the same `ui` (its scrolling, cells and edit). Disabled
+/// with the `Ui` ([`layout::enabled`](crate::layout::enabled)), it reads as ever but neither
+/// selects, sorts nor edits; where the look has a [`DisabledStyle`] its view is
+/// edged in dashes.
 pub fn table(
     ui: &mut Ui,
     id_salt: impl egui::AsIdSalt,
@@ -333,43 +336,40 @@ pub fn table(
     let rows = model.rows();
     let mut actions = Vec::new();
     let mut sort_clicked = None;
-    let mut holder = None;
     let was_editing = state.editing();
     let palette = Palette::of(ui);
     let id = ui.make_persistent_id(("trellis-table", id_salt));
-    egui::ScrollArea::both().id_salt(id).auto_shrink([false, false]).show_viewport(ui, |ui, viewport| {
-        ui.set_min_size(Vec2::new(total_width, ROW_HEIGHT * (rows + 1) as f32));
-        let grid = Grid {
-            id,
-            origin: ui.min_rect().min,
-            viewport,
-            widths: &widths,
-            total_width,
-            font: &font,
-            painter: ui.painter().clone(),
-            palette: &palette,
-            key_icon: key_icon.clone(),
-        };
-        let first = ((viewport.min.y / ROW_HEIGHT).floor() as usize).saturating_sub(1);
-        let last = ((viewport.max.y / ROW_HEIGHT).ceil() as usize).min(rows);
-        // The rows in view (the header takes the first row's place).
-        for shown in first..last {
-            row_ui(ui, &grid, model, state, shown, &mut actions);
-        }
-        sort_clicked = header_ui(ui, &grid, model, state);
-        holder = Some(holder_ui(ui, id, was_editing, state.editing()));
-    });
+    let scrolled =
+        egui::ScrollArea::both().id_salt(id).auto_shrink([false, false]).show_viewport(ui, |ui, viewport| {
+            ui.set_min_size(Vec2::new(total_width, ROW_HEIGHT * (rows + 1) as f32));
+            let grid = Grid {
+                id,
+                origin: ui.min_rect().min,
+                viewport,
+                widths: &widths,
+                total_width,
+                font: &font,
+                painter: ui.painter().clone(),
+                palette: &palette,
+                key_icon: key_icon.clone(),
+            };
+            let holder = ui.interact(ui.clip_rect(), id.with("keys"), Sense::focusable_noninteractive());
+            // Before the rows, so an edit the keys begin has its field placed this frame.
+            keys(ui, model, state, &holder);
+            let first = ((viewport.min.y / ROW_HEIGHT).floor() as usize).saturating_sub(1);
+            let last = ((viewport.max.y / ROW_HEIGHT).ceil() as usize).min(rows);
+            // The rows in view (the header takes the first row's place).
+            for shown in first..last {
+                row_ui(ui, &grid, model, state, shown, &mut actions);
+            }
+            sort_clicked = header_ui(ui, &grid, model, state);
+            hold_keys(ui, &holder, was_editing, state.editing());
+        });
+    if let Some(style) = DisabledStyle::of(ui) {
+        style.paint_outline(ui.painter(), scrolled.inner_rect, 0.0);
+    }
     if let Some(column) = sort_clicked {
         state.sort = next_sort(state.sort, column);
-    }
-    if let Some(holder) = holder {
-        keys(ui, model, state, &holder);
-    }
-    if !was_editing && let Some((row, column, _)) = state.editing.as_ref() {
-        // An edit begun this frame has its field placed in the next: the field takes the
-        // keyboard now, so what is typed before then reaches it.
-        let field = edit_id(cell_id(id, *row, *column));
-        ui.memory_mut(|memory| memory.request_focus(field));
     }
     actions
 }
@@ -384,15 +384,14 @@ fn edit_id(cell: egui::Id) -> egui::Id {
     cell.with("edit")
 }
 
-/// The table's (`table`) hold on the keyboard, over its view in `ui`: a click on it while no cell is
-/// being edited (`editing`) gives it focus, as does an edit that just ended (`was_editing`)
-/// while no other widget took the keyboard; holding focus, the arrows stay with it rather
-/// than moving focus on. Reached with Tab too.
-fn holder_ui(ui: &Ui, table: egui::Id, was_editing: bool, editing: bool) -> egui::Response {
-    let view = ui.clip_rect();
-    let holder = ui.interact(view, table.with("keys"), Sense::focusable_noninteractive());
+/// The table's hold on the keyboard (`holder`, over its view in `ui`): a click on it while no
+/// cell is being edited (`editing`) gives it focus, as does an edit that just ended
+/// (`was_editing`) while no other widget took the keyboard; holding focus, the arrows stay with
+/// it rather than moving focus on. Reached with Tab too.
+fn hold_keys(ui: &Ui, holder: &egui::Response, was_editing: bool, editing: bool) {
+    let view = holder.rect;
     // The click, not the press: the release of a press elsewhere takes focus from it.
-    let clicked = !editing && input::clicked_in(ui, view).is_some();
+    let clicked = ui.is_enabled() && !editing && input::clicked_in(ui, view).is_some();
     let ended = was_editing && !editing && input::nobody_focused(ui.ctx());
     if clicked || ended {
         holder.request_focus();
@@ -401,7 +400,6 @@ fn holder_ui(ui: &Ui, table: egui::Id, was_editing: bool, editing: bool) -> egui
         let keep = egui::EventFilter { horizontal_arrows: true, vertical_arrows: true, ..Default::default() };
         ui.memory_mut(|memory| memory.set_focus_lock_filter(holder.id, keep));
     }
-    holder
 }
 
 /// Where the table is laid out in its view, and how it is drawn.
@@ -472,26 +470,28 @@ fn row_ui(
             continue;
         }
         let id = cell_id(grid.id, row, column);
-        if state.editing.as_ref().is_some_and(|(r, c, _)| (*r, *c) == (row, column)) {
+        let editing = |state: &TableState| state.editing.as_ref().is_some_and(|(r, c, _)| (*r, *c) == (row, column));
+        if !editing(state) {
+            cell_input(ui, model, state, (rect, id), (row, column));
+        }
+        // An edit begun by a double click has its field placed at once, where the cell was.
+        if editing(state) {
             edit_ui(ui, grid, model, state, (rect, id), actions);
         } else {
-            cell_ui(ui, grid, model, state, (rect, id), (row, column));
+            paint_cell(grid, model, state, rect, (row, column));
         }
     }
 }
 
-/// The keys over what editing offers, taken before the field sees them: ↓, ↑ and Tab.
+/// The keys over what editing offers, taken before the field sees them: ↓, ↑ and Tab. Left
+/// alone under a modal or while a popup is open ([`input::take_key`]).
 fn offered_keys(ui: &Ui, offered: usize) -> (bool, bool, bool) {
     if offered == 0 {
         return (false, false, false);
     }
-    ui.input_mut(|input| {
-        (
-            input.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown),
-            input.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp),
-            input.consume_key(egui::Modifiers::NONE, egui::Key::Tab),
-        )
-    })
+    let [down, up, tab] =
+        [egui::Key::ArrowDown, egui::Key::ArrowUp, egui::Key::Tab].map(|key| input::take_key(ui, key));
+    (down, up, tab)
 }
 
 /// Select the edit's whole text in the field `edit_id` while the edit is fresh, until text is
@@ -617,18 +617,27 @@ fn suggestions_ui(ui: &Ui, (rect, id): (Rect, egui::Id), offered: &[String], cho
     taken
 }
 
-/// A cell not being edited: its text on one line (NULL faint), lit when selected, tinted
-/// when changed; a click selects it, a double click edits it.
-fn cell_ui(
-    ui: &mut Ui,
-    grid: &Grid<'_>,
+/// A cell not being edited (`id`, over `rect`): a click selects it, a double click edits it.
+fn cell_input(
+    ui: &Ui,
     model: &dyn TableModel,
     state: &mut TableState,
     (rect, id): (Rect, egui::Id),
     (row, column): (usize, usize),
 ) {
-    let (painter, palette) = (&grid.painter, grid.palette);
     let response = ui.interact(rect, id, Sense::click());
+    if response.clicked() {
+        state.selected = Some((row, column));
+    }
+    if response.double_clicked() {
+        state.edit(model, row, column);
+    }
+}
+
+/// A cell not being edited: its text on one line (NULL faint), lit when selected, tinted
+/// when changed.
+fn paint_cell(grid: &Grid<'_>, model: &dyn TableModel, state: &TableState, rect: Rect, (row, column): (usize, usize)) {
+    let (painter, palette) = (&grid.painter, grid.palette);
     let mark = model.row_mark(row);
     if mark == RowMark::Same && model.changed(row, column) {
         painter.rect_filled(rect, 0.0, palette.warning_soft);
@@ -659,12 +668,6 @@ fn cell_ui(
         clip.hline(line, y, palette.line(palette.danger));
     }
     painter.vline(rect.right(), rect.y_range(), palette.line(palette.border));
-    if response.clicked() {
-        state.selected = Some((row, column));
-    }
-    if response.double_clicked() {
-        state.edit(model, row, column);
-    }
 }
 
 /// How a cell with no value at all is shown.
