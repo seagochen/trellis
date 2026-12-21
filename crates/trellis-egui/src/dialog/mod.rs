@@ -172,6 +172,31 @@ pub struct DialogResponse<R> {
     pub any_popup_open: bool,
 }
 
+impl<R> DialogResponse<R> {
+    /// Take `key`, pressed this frame without modifiers, for this dialog: whether it was
+    /// pressed. The rule of [`crate::input::take_modal_key`]: only when, as it was shown, it
+    /// was the top dialog and no popup of it was open, so a popup the key closed while the
+    /// contents were drawn keeps it. Never when it was closed this frame: a dialog cancelled
+    /// does not also go ahead. `ctx` is the one it was shown in.
+    ///
+    /// A dialog that keeps its own keyboard rules ([`Dialog::custom`]) reads its keys so:
+    ///
+    /// ```
+    /// # fn wizard(ctx: &egui::Context) {
+    /// use trellis_egui::dialog::Dialog;
+    /// let shown = Dialog::custom("wizard").show_custom(ctx, |ui| ui.label("step one"));
+    /// if shown.cancelled || shown.take_key(ctx, egui::Key::Escape) {
+    ///     // close it
+    /// } else if shown.take_key(ctx, egui::Key::Enter) {
+    ///     // go to the next step
+    /// }
+    /// # }
+    /// ```
+    pub fn take_key(&self, ctx: &Context, key: Key) -> bool {
+        !self.cancelled && crate::input::take_shown_modal_key(ctx, self.is_top_modal, self.any_popup_open, key)
+    }
+}
+
 /// A dialog's contents being laid out: fixed parts, then a body that scrolls in the height
 /// left, then the footer.
 pub struct DialogUi<'a> {

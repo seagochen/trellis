@@ -149,6 +149,8 @@ pub const ACTION_SIZE: f32 = ROW_HEIGHT;
 pub const DISMISS_SIZE: f32 = 22.0;
 /// The height of a slider's row: egui sizes the handle from it (a fifth each side of the centre).
 pub const SLIDER_HEIGHT: f32 = 18.0;
+/// The length of a stepped slider's tick under its rail, one at each stop.
+pub const SLIDER_TICK: f32 = SPACE_XS;
 
 /// The type scale: a page's title.
 pub const TITLE_SIZE: f32 = 20.0;

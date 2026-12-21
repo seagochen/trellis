@@ -69,6 +69,12 @@ pub fn show(ui: &mut Ui, state: &mut State) {
             shortcuts::use_overrides(&changed);
             state.rebinding.saved(Ok(()));
         }
+        // A button showing the keys of its shortcut as bound now: rebound above, it follows.
+        let save = shortcuts::keys_text(&SAVE, shortcut_words);
+        controls::Button::new(shortcut_words(SAVE.action))
+            .keys(save)
+            .variant(controls::ButtonVariant::Primary)
+            .show(ui);
     });
     group(ui, "Shortcut sheet", |ui| {
         if controls::secondary_button(ui, "Show the shortcut sheet").clicked() {

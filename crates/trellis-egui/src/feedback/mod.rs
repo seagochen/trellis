@@ -1,8 +1,9 @@
 //! What a program says about what happened: the [`Notice`] a step leaves, floating notices
 //! (toasts) stacked at the window's bottom centre, strips across a page (banners), boxes in a
-//! tone (callouts), a spinner and inline error, warning and busy text (a sunken box of text to
-//! copy is [`crate::layout::well`]). [`notices`] keeps the window's one notice; [`notifications`] the list of all
-//! said, under a bell.
+//! tone (callouts), a spinner ([`Spinner`], in its own room or over a thumbnail) and inline
+//! error, warning and busy text (a sunken box of text to copy is [`crate::layout::well`]).
+//! [`notices`] keeps the window's one notice; [`notifications`] the list of all said, under
+//! a bell.
 //!
 //! Under high contrast a banner, a callout and a toast say their tone by more than colour:
 //! the tone's icon ([`tone_icon`]) in its ink, and an edge in `border_strong`.
@@ -12,12 +13,12 @@ pub mod notifications;
 
 use std::time::Instant;
 
-use egui::{Frame, RichText, Ui};
+use egui::{Frame, Rect, RichText, Ui, Vec2};
 
 use crate::icons::{Icon, IconImage};
 use crate::look::{
-    BANNER_MARGIN, CARD_RADIUS, FLOOR_BASE, FLOOR_GAP, ICON_SIZE, Ink, Palette, RADIUS, TOAST_DOT, TOAST_MAX_WIDTH,
-    Tone,
+    BANNER_MARGIN, CARD_RADIUS, DisabledStyle, FLOOR_BASE, FLOOR_GAP, ICON_LARGE, ICON_SIZE, ICON_SMALL, Ink, Palette,
+    RADIUS, TOAST_DOT, TOAST_MAX_WIDTH, Tone,
 };
 
 /// A message for the window to show: what was done, or what failed.
@@ -145,9 +146,87 @@ pub fn warning_text(ui: &mut Ui, text: impl Into<RichText>) -> egui::Response {
     ui.add(egui::Label::new(text.into().color(palette.warning)).wrap())
 }
 
-/// The spinner of work in progress, an icon's size.
+/// The spinner of work in progress, an icon's size ([`Spinner`] at its normal size).
 pub fn spinner(ui: &mut Ui) -> egui::Response {
-    ui.add(egui::Spinner::new().size(ICON_SIZE))
+    Spinner::new().show(ui)
+}
+
+/// How big a [`Spinner`] is: the look's icon sizes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SpinnerSize {
+    /// A small icon's ([`ICON_SMALL`]): in a dense row, beside small text.
+    Small,
+    /// An icon's ([`ICON_SIZE`]): beside a line of text, as [`spinner`] and [`busy`] draw it.
+    #[default]
+    Normal,
+    /// A large icon's ([`ICON_LARGE`]): over a picture or an empty pane while it loads.
+    Large,
+}
+
+impl SpinnerSize {
+    /// Its side, from the look.
+    pub fn side(self) -> f32 {
+        match self {
+            Self::Small => ICON_SMALL,
+            Self::Normal => ICON_SIZE,
+            Self::Large => ICON_LARGE,
+        }
+    }
+}
+
+/// The spinner of work in progress, set up and then shown in its own room ([`Spinner::show`])
+/// or painted over room something else owns, such as a thumbnail ([`Spinner::paint_at`]). Its
+/// ink is the theme's strong text; in a disabled part under high contrast, the disabled icon
+/// colour ([`DisabledStyle`]), elsewhere faded as egui fades the part.
+///
+/// ```no_run
+/// # fn draw(ui: &mut egui::Ui, thumbnail: egui::Rect) {
+/// use trellis_egui::feedback::{Spinner, SpinnerSize};
+/// Spinner::new().size(SpinnerSize::Small).show(ui);
+/// Spinner::new().size(SpinnerSize::Large).paint_at(ui, thumbnail);
+/// # }
+/// ```
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[must_use = "a spinner shows nothing until `show` or `paint_at`"]
+pub struct Spinner {
+    size: SpinnerSize,
+}
+
+impl Spinner {
+    /// A spinner at its normal size.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// At `size`.
+    pub fn size(self, size: SpinnerSize) -> Self {
+        Self { size }
+    }
+
+    /// In room of its own, its side square, at the cursor; the response is that room's.
+    pub fn show(self, ui: &mut Ui) -> egui::Response {
+        ui.add(self.widget(ui).size(self.size.side()))
+    }
+
+    /// Painted at the middle of `rect`, smaller where `rect` is: it takes no room, moves no
+    /// cursor and answers no pointer. Where it painted; an empty `rect` paints nothing
+    /// (`Rect::NOTHING`).
+    pub fn paint_at(self, ui: &Ui, rect: Rect) -> Rect {
+        let side = self.size.side().min(rect.width()).min(rect.height());
+        let centre = rect.center();
+        if side.is_nan() || side <= 0.0 || !centre.is_finite() {
+            return Rect::NOTHING;
+        }
+        let painted = Rect::from_center_size(centre, Vec2::splat(side));
+        self.widget(ui).paint_at(ui, painted);
+        painted
+    }
+
+    /// egui's spinner in this one's ink.
+    fn widget(self, ui: &Ui) -> egui::Spinner {
+        let ink = DisabledStyle::of(ui).map_or_else(|| ui.visuals().strong_text_color(), |style| style.icon);
+        egui::Spinner::new().color(ink)
+    }
 }
 
 /// Work in progress: a [`spinner`] and what it is doing, in muted text; the response is the

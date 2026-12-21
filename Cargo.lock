@@ -3230,7 +3230,7 @@ dependencies = [
 
 [[package]]
 name = "trellis"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "serde_json",
  "trellis-annotate",
@@ -3246,7 +3246,7 @@ dependencies = [
 
 [[package]]
 name = "trellis-annotate"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "egui",
  "egui_kittest",
@@ -3255,7 +3255,7 @@ dependencies = [
 
 [[package]]
 name = "trellis-chart"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "egui",
  "egui_kittest",
@@ -3265,11 +3265,11 @@ dependencies = [
 
 [[package]]
 name = "trellis-colormap"
-version = "0.0.1"
+version = "0.0.2"
 
 [[package]]
 name = "trellis-egui"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "egui",
  "egui-wgpu",
@@ -3282,7 +3282,7 @@ dependencies = [
 
 [[package]]
 name = "trellis-files"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "egui",
  "rfd",
@@ -3290,7 +3290,7 @@ dependencies = [
 
 [[package]]
 name = "trellis-fonts"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "epaint_default_fonts",
  "skrifa",
@@ -3299,7 +3299,7 @@ dependencies = [
 
 [[package]]
 name = "trellis-gallery"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "eframe",
  "egui",
@@ -3311,7 +3311,7 @@ dependencies = [
 
 [[package]]
 name = "trellis-i18n"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "fluent-bundle",
  "sys-locale",
@@ -3319,7 +3319,7 @@ dependencies = [
 
 [[package]]
 name = "trellis-markdown"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "egui",
  "pulldown-cmark",
@@ -3328,7 +3328,7 @@ dependencies = [
 
 [[package]]
 name = "trellis-winframe"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "objc2-app-kit 0.3.2",
  "raw-window-handle",

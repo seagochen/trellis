@@ -23,6 +23,7 @@ fn modifier_caps(mods: Mods) -> Vec<&'static str> {
         Mods::CommandShift => vec![command, "Shift"],
         Mods::CommandAlt => vec![command, "Alt"],
         Mods::Alt => vec!["Alt"],
+        Mods::AltShift => vec!["Alt", "Shift"],
     }
 }
 
@@ -105,7 +106,8 @@ pub fn hint(shortcuts: &[&Shortcut], words: Words) -> String {
         .join("\n")
 }
 
-/// Read `Ctrl+Shift+Z`, `Alt+ArrowRight`, `Shift+F5`, `B` (what [`chord_name`] writes).
+/// Read `Ctrl+Shift+Z`, `Alt+ArrowRight`, `Alt+Shift+K`, `Shift+F5`, `B` (what
+/// [`chord_name`] writes).
 pub fn parse_chord(text: &str) -> Option<Chord> {
     let parts: Vec<&str> = text.split('+').map(str::trim).collect();
     let (key, mods) = parts.split_last()?;
@@ -117,6 +119,7 @@ pub fn parse_chord(text: &str) -> Option<Chord> {
         ["Ctrl", "Shift"] => Mods::CommandShift,
         ["Ctrl", "Alt"] => Mods::CommandAlt,
         ["Alt"] => Mods::Alt,
+        ["Alt", "Shift"] => Mods::AltShift,
         _ => return None,
     };
     Some(Chord { key, mods })
@@ -133,6 +136,7 @@ pub fn chord_name(chord: &Chord) -> String {
         Mods::CommandShift => format!("Ctrl+Shift+{key}"),
         Mods::CommandAlt => format!("Ctrl+Alt+{key}"),
         Mods::Alt => format!("Alt+{key}"),
+        Mods::AltShift => format!("Alt+Shift+{key}"),
     }
 }
 
@@ -144,7 +148,16 @@ mod tests {
     /// text are its modifiers and its key.
     #[test]
     fn a_chord_s_text_splits_back_into_its_caps() {
-        let all = [Mods::Plain, Mods::Shift, Mods::Command, Mods::CommandShift, Mods::CommandAlt, Mods::Alt, Mods::Any];
+        let all = [
+            Mods::Plain,
+            Mods::Shift,
+            Mods::Command,
+            Mods::CommandShift,
+            Mods::CommandAlt,
+            Mods::Alt,
+            Mods::AltShift,
+            Mods::Any,
+        ];
         for mods in all {
             for key in [Key::Z, Key::Plus, Key::Minus, Key::Equals, Key::F5, Key::ArrowUp, Key::Comma] {
                 let chord = Chord { key, mods };

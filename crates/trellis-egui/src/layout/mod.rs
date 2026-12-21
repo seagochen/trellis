@@ -37,6 +37,6 @@ pub use page::{Body, Page};
 pub(crate) use popup::popup_scroll;
 pub use splitter::{Side, Splitter, drag_edge};
 pub use surface::{
-    card, card_frame, choice_card, collapsible_card, collapsing, copy_block, framed, inset, more_below, narrow,
-    option_card, outlined_frame, stat_tile, well,
+    ChoiceCard, card, card_frame, choice_card, collapsible_card, collapsing, copy_block, framed, inset, more_below,
+    narrow, option_card, outlined_frame, stat_tile, well,
 };

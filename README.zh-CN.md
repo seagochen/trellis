@@ -43,7 +43,7 @@ macOS 的实现已在 macOS 虚拟机上验证，尚未在真机上验证。
 
 ```toml
 [dependencies]
-trellis = { git = "https://github.com/seagochen/trellis", tag = "v0.0.1", features = ["egui", "i18n"] }
+trellis = { git = "https://github.com/seagochen/trellis", tag = "v0.0.2", features = ["egui", "i18n"] }
 ```
 
 程序自己的颜色写在代码旁的 `colours.toml` 里，绘制时按名字引用：

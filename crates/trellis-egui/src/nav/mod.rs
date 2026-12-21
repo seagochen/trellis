@@ -31,7 +31,7 @@ pub use rows::{
     row_background, row_fill, section_header, tool_separator, tree_loading_row, tree_name_width, tree_row_editing,
     tree_row_trailing_room,
 };
-pub use tabs::{EditorTab, TabResponse, editor_tab, segmented, steps, tab, tab_bar};
+pub use tabs::{EditorTab, Segment, TabResponse, editor_tab, segmented, steps, tab, tab_bar};
 
 /// `text` laid out on one line in `size`-point text, uncoloured: its colour is the one it is
 /// painted in ([`paint_line`], or the ink given to `Painter::galley`), so a row may choose it

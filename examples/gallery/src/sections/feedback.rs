@@ -5,13 +5,16 @@ use egui::Ui;
 use trellis::egui::controls;
 use trellis::egui::feedback::notices::NoticeSlot;
 use trellis::egui::feedback::notifications::{NotificationIcons, Notifications};
-use trellis::egui::feedback::{self, Floor, Notice};
+use trellis::egui::feedback::{self, Floor, Notice, Spinner, SpinnerSize};
 use trellis::egui::icons::Icon;
 use trellis::egui::layout;
-use trellis::egui::look::{self as tokens, Tone};
+use trellis::egui::look::{self as tokens, Palette, Tone};
 use trellis::egui::words;
 
 use super::{caption, group};
+
+/// The thumbnail a spinner is painted over while its picture loads.
+const THUMBNAIL: egui::Vec2 = egui::Vec2::new(96.0, 64.0);
 
 /// What the page keeps: the notifications said, whether the dismissable banner is shown, and
 /// the bottom messages asked for.
@@ -89,6 +92,20 @@ pub fn show(ui: &mut Ui, state: &mut State) {
             feedback::warning_text(ui, "A warning said inline.");
             feedback::spinner(ui);
             feedback::busy(ui, "Loading the model…");
+        });
+    });
+    group(ui, "Spinners", |ui| {
+        caption(ui, "Spinner in the look's sizes, in room of its own or painted over a thumbnail that owns its room.");
+        ui.horizontal(|ui| {
+            for size in [SpinnerSize::Small, SpinnerSize::Normal, SpinnerSize::Large] {
+                Spinner::new().size(size).show(ui);
+                ui.add_space(tokens::SPACE_M);
+            }
+            let (thumbnail, _) = ui.allocate_exact_size(THUMBNAIL, egui::Sense::hover());
+            ui.painter().rect_filled(thumbnail, tokens::RADIUS, Palette::of(ui).muted);
+            Spinner::new().size(SpinnerSize::Large).paint_at(ui, thumbnail);
+            ui.add_space(tokens::SPACE_M);
+            layout::enabled(ui, false, |ui| feedback::busy(ui, "Disabled"));
         });
     });
     group(ui, "Notification centre", |ui| notifications(ui, state));

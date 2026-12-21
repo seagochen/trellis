@@ -7,7 +7,8 @@
 //!   [`table()`]: sorting, editing with the column's values offered, rows marked added or
 //!   removed;
 //! - [`quick`]: quick pick, VS Code's box over the editor: a field, rows matched by
-//!   [`quick::fuzzy_score`], ↑ ↓ to choose, Enter to take, Esc or a click elsewhere to close.
+//!   [`quick::fuzzy_score`], ↑ ↓ to choose, Enter to take, Esc or a click elsewhere to close;
+//!   or a box by a target, ending in a row that creates what is typed.
 
 pub mod quick;
 pub mod rows;
@@ -15,6 +16,6 @@ pub mod table;
 #[cfg(test)]
 mod tests;
 
-pub use quick::{QuickAnswer, QuickPick, QuickPopup, fuzzy_score, moved, pick_rows};
+pub use quick::{QuickAnswer, QuickPick, QuickPickOptions, QuickPicked, QuickPopup, fuzzy_score, moved, pick_rows};
 pub use rows::{list_row, text_row_height, virtual_rows};
 pub use table::{RowMark, Sort, TableAction, TableModel, TableState, suggestions, table};

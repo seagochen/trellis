@@ -106,6 +106,16 @@ fn tabs(ui: &mut Ui, state: &mut State) {
             state.step = (state.step + 1) % steps.len();
         }
     });
+    ui.add_space(tokens::SPACE_S);
+    ui.horizontal(|ui| {
+        let options = [
+            nav::Segment::new(0, "List"),
+            nav::Segment::new(1, "Grid"),
+            nav::Segment::new(2, "Board").disabled("A board needs classes first"),
+        ];
+        nav::segmented(ui, &mut state.segment, options);
+        caption(ui, "One segment disabled alone, saying why on hover.");
+    });
 }
 
 /// A side navigation's group and items, a part's titles (a part's name abbreviated, a

@@ -216,6 +216,7 @@ pub const LOOK_NAMES: &[&str] = &[
     "SIDE_BAR_MIN_WIDTH",
     "SIDE_BAR_WIDTH",
     "SLIDER_HEIGHT",
+    "SLIDER_TICK",
     "SMALL_SIZE",
     "SPACE_L",
     "SPACE_M",

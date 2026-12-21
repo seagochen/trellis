@@ -11,43 +11,111 @@ use crate::look::{
     SEGMENT_MIN_WIDTH, SPACE_M, SPACE_S, SPACE_XS, SPACE_XXS, STEP_MIN_WIDTH, TAB_HEIGHT, TAB_MIN_WIDTH, VEIL_CLOSE,
 };
 
-/// A segmented control: a pill of `options`, each a value and what it is called, the one
-/// equal to `current` raised; the one clicked becomes `current`. Takes no clicks while the
-/// `Ui` is disabled ([`layout::enabled`](crate::layout::enabled)), its edge dashed and its
-/// words italic where the look has a [`DisabledStyle`]. The segments' response, changed when a
-/// click changed `current`.
-#[expect(clippy::disallowed_methods, reason = "a Trellis control: egui's Button made here and styled from the look")]
-pub fn segmented<T: PartialEq, S: AsRef<str>>(
+/// One segment of a [`segmented`] control: a value, what it is called and, when it cannot be
+/// picked now, why. A `(value, label)` pair converts into one.
+pub struct Segment<T> {
+    value: T,
+    label: String,
+    disabled: Option<String>,
+}
+
+impl<T> Segment<T> {
+    /// A segment picking `value`, called `label`.
+    pub fn new(value: T, label: impl Into<String>) -> Self {
+        Self { value, label: label.into(), disabled: None }
+    }
+
+    /// Not to be picked now, `reason` saying why: on hover and to assistive technology.
+    pub fn disabled(self, reason: impl Into<String>) -> Self {
+        Self { disabled: Some(reason.into()), ..self }
+    }
+}
+
+impl<T, S: Into<String>> From<(T, S)> for Segment<T> {
+    fn from((value, label): (T, S)) -> Self {
+        Self::new(value, label)
+    }
+}
+
+/// A segmented control: a pill of `options` (each a [`Segment`], or a value and what it is
+/// called), the one equal to `current` raised; the one clicked becomes `current`. Takes no
+/// clicks while the `Ui` is disabled ([`layout::enabled`](crate::layout::enabled)), its edge
+/// dashed and its words italic where the look has a [`DisabledStyle`]. A disabled segment
+/// ([`Segment::disabled`]) alone is disabled the same way: it takes no click and no keyboard
+/// focus, says its reason on hover and to assistive technology, and stays raised while it is
+/// `current`, until another is picked. The segments' response, changed when a click changed
+/// `current`.
+///
+/// ```no_run
+/// # fn draw(ui: &mut egui::Ui, view: &mut u8, has_runs: bool) {
+/// use trellis_egui::nav::{self, Segment};
+/// let board = Segment::new(2, "Board");
+/// let board = if has_runs { board } else { board.disabled("No runs to show yet") };
+/// nav::segmented(ui, view, [Segment::new(0, "List"), Segment::new(1, "Grid"), board]);
+/// nav::segmented(ui, view, [(0, "List"), (1, "Grid")]);
+/// # }
+/// ```
+pub fn segmented<T: PartialEq>(
     ui: &mut Ui,
     current: &mut T,
-    options: impl IntoIterator<Item = (T, S)>,
+    options: impl IntoIterator<Item = impl Into<Segment<T>>>,
 ) -> Response {
     let palette = Palette::of(ui);
-    let disabled = DisabledStyle::of(ui);
     let mut segments: Option<Response> = None;
     let mut picked = None;
     let pill = track(ui, &palette, |ui| {
-        for (option, label) in options {
-            let selected = option == *current;
-            let (fill, stroke) = raised(&palette, selected);
-            let text = segment_text(&palette, label.as_ref(), selected, false);
-            let text = match disabled {
-                Some(style) => style.words(text),
-                None => text,
+        for option in options {
+            let Segment { value, label, disabled } = option.into();
+            let selected = value == *current;
+            // A segment disabled while the group is not is dashed alone: the track dashes a
+            // group disabled whole.
+            let alone = ui.is_enabled();
+            let response = match disabled {
+                Some(reason) => {
+                    crate::layout::enabled(ui, false, |ui| {
+                        let response = segment(ui, &palette, &label, selected, alone);
+                        ui.ctx().accesskit_node_builder(response.id, |node| node.set_description(reason.as_str()));
+                        response.on_disabled_hover_text(reason)
+                    })
+                    .inner
+                }
+                None => segment(ui, &palette, &label, selected, false),
             };
-            let button = egui::Button::new(text)
-                .fill(fill)
-                .stroke(stroke)
-                .corner_radius(RADIUS)
-                .min_size(Vec2::new(SEGMENT_MIN_WIDTH, CONTROL_HEIGHT - SPACE_XS));
-            let response = ui.add(button).on_hover_cursor(egui::CursorIcon::PointingHand);
             if response.clicked() && !selected {
-                picked = Some(option);
+                picked = Some(value);
             }
             segments = Some(union(segments.take(), response));
         }
     });
     picked_response(segments.unwrap_or(pill), current, picked)
+}
+
+/// One segment saying `label`, raised when `selected`; in the look's [`DisabledStyle`] while
+/// disabled where it has one, edged in dashes as well when it is disabled `alone` (the track
+/// dashes the edge of a group disabled whole).
+#[expect(clippy::disallowed_methods, reason = "a Trellis control: egui's Button made here and styled from the look")]
+fn segment(ui: &mut Ui, palette: &Palette, label: &str, selected: bool, alone: bool) -> Response {
+    let disabled = DisabledStyle::of(ui);
+    let (fill, mut stroke) = raised(palette, selected);
+    let text = segment_text(palette, label, selected, false);
+    let text = match disabled {
+        Some(style) => style.words(text),
+        None => text,
+    };
+    let dashed = disabled.filter(|_| alone);
+    if dashed.is_some() {
+        stroke = Stroke::NONE;
+    }
+    let button = egui::Button::new(text)
+        .fill(fill)
+        .stroke(stroke)
+        .corner_radius(RADIUS)
+        .min_size(Vec2::new(SEGMENT_MIN_WIDTH, CONTROL_HEIGHT - SPACE_XS));
+    let response = ui.add(button);
+    if let Some(style) = dashed {
+        style.paint_outline(ui.painter(), response.rect, f32::from(RADIUS));
+    }
+    if ui.is_enabled() { response.on_hover_cursor(egui::CursorIcon::PointingHand) } else { response }
 }
 
 /// `response` joined to `all` so far: hovered, clicked or changed when any is.

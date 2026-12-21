@@ -62,6 +62,30 @@ impl ClassColour {
         self.0
     }
 
+    /// The opaque colour written `#rrggbb`: `#` and six ASCII hexadecimal digits, either case.
+    /// Anything else (no `#`, a sign, spaces, `#rgb`, `#rrggbbaa`) is `None`.
+    ///
+    /// ```
+    /// use trellis_egui::look::ClassColour;
+    /// assert_eq!(ClassColour::from_hex_rgb("#22AAff"), Some(ClassColour::rgb(0x22, 0xaa, 0xff)));
+    /// assert_eq!(ClassColour::from_hex_rgb("22aaff"), None);
+    /// ```
+    pub fn from_hex_rgb(text: &str) -> Option<Self> {
+        let digits = text
+            .strip_prefix('#')
+            .filter(|digits| digits.len() == 6 && digits.bytes().all(|b| b.is_ascii_hexdigit()))?;
+        let channel = |at: usize| digits.get(at..at + 2).and_then(|pair| u8::from_str_radix(pair, 16).ok());
+        Some(ClassColour::rgb(channel(0)?, channel(2)?, channel(4)?))
+    }
+
+    /// Its red, green and blue written `#rrggbb`, lowercase. The alpha is left out, so a
+    /// translucent colour comes back opaque from [`ClassColour::from_hex_rgb`]; keep the alpha
+    /// with [`ClassColour::to_array`].
+    pub fn to_hex_rgb(self) -> String {
+        let [r, g, b, _] = self.0;
+        format!("#{r:02x}{g:02x}{b:02x}")
+    }
+
     /// The colour egui paints with: the look's one door from data's numbers into the painter.
     pub fn colour(self) -> Color32 {
         data_colour(self.0)

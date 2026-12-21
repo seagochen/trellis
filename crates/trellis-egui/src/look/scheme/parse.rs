@@ -8,7 +8,7 @@
 
 use egui::Color32;
 
-use super::super::Theme;
+use super::super::{ClassColour, Theme};
 use super::{SchemeError, Usage};
 
 /// The longest name a colour may have.
@@ -241,8 +241,5 @@ fn string(value: &str) -> Result<&str, &'static str> {
 
 /// The colour written `#RRGGBB`: opaque, six hexadecimal digits.
 fn hex(text: &str) -> Option<Color32> {
-    let digits =
-        text.strip_prefix('#').filter(|digits| digits.len() == 6 && digits.chars().all(|c| c.is_ascii_hexdigit()))?;
-    let channel = |at: usize| digits.get(at..at + 2).and_then(|pair| u8::from_str_radix(pair, 16).ok());
-    Some(Color32::from_rgb(channel(0)?, channel(2)?, channel(4)?))
+    ClassColour::from_hex_rgb(text).map(ClassColour::colour)
 }

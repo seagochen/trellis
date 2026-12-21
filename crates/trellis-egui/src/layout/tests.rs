@@ -732,3 +732,140 @@ fn every_folding_title_keeps_one_gap_after_its_mark() {
         }
     }
 }
+
+/// What a frame of a [`ChoiceCard`] holding a button shows: the card's response and the
+/// button's.
+fn card_with_button(ui: &mut egui::Ui, selectable: bool) -> (egui::Response, egui::Response) {
+    let mut button = None;
+    let card = ChoiceCard::new(false).selectable(selectable).show(ui, |ui| {
+        ui.label("Remote runner");
+        button = Some(crate::controls::Button::new("Connect").show(ui));
+    });
+    let button = button.expect("the card's contents are drawn");
+    (card, button)
+}
+
+/// A card that is not selectable is never chosen, by a click or the keyboard, and takes no
+/// focus; the button in it works, once a click; the pointer over it is no hand and its border
+/// does not strengthen. A selectable one takes the focus first and is chosen with Enter, and
+/// a click on its button is the button's alone.
+#[test]
+fn a_card_not_selectable_is_never_chosen_but_what_it_holds_works() {
+    for theme in crate::look::Theme::ALL {
+        let palette = theme.palette();
+        for selectable in [false, true] {
+            let ctx = crate::testing::in_theme(theme);
+            let mut got = (0, 0, None, None);
+            let run = |events: Vec<Event>, got: &mut (u32, u32, Option<Id>, Option<Id>)| {
+                frame_ctx(&ctx, events, |ui| {
+                    let (card, button) = card_with_button(ui, selectable);
+                    got.0 += u32::from(card.clicked());
+                    got.1 += u32::from(button.clicked());
+                    got.2 = Some(card.id);
+                    got.3 = Some(button.id);
+                })
+            };
+            let mut rects = (Rect::NOTHING, Rect::NOTHING);
+            frame_ctx(&ctx, Vec::new(), |ui| {
+                let (card, button) = card_with_button(ui, selectable);
+                rects = (card.rect, button.rect);
+            });
+            let name = format!("{} selectable {selectable}", theme.label());
+            // The card's own room, apart from its button.
+            let on_card = pos2(rects.0.right() - 10.0, rects.0.top() + 10.0);
+            run(vec![Event::PointerMoved(on_card)], &mut got);
+            let hovered = run(Vec::new(), &mut got);
+            let hand = hovered.platform_output.cursor_icon == egui::CursorIcon::PointingHand;
+            assert_eq!(hand, selectable, "{name}: the hand over the card");
+            // The card's frame, taller than its button, in the strong border.
+            let strong = crate::testing::shapes(&hovered.shapes).into_iter().any(|shape| {
+                matches!(shape, Shape::Rect(rect)
+                    if rect.rect.height() > 1.5 * crate::look::CONTROL_HEIGHT
+                        && rect.stroke == palette.line(palette.border_strong))
+            });
+            assert_eq!(strong, selectable, "{name}: the border under the pointer");
+            for event in click(on_card) {
+                run(vec![event], &mut got);
+            }
+            assert_eq!((got.0, got.1), (u32::from(selectable), 0), "{name}: a click on the card");
+            for event in click(rects.1.center()) {
+                run(vec![event], &mut got);
+            }
+            assert_eq!((got.0, got.1), (u32::from(selectable), 1), "{name}: a click on its button, once");
+            run(vec![crate::testing::key(egui::Key::Tab)], &mut got);
+            run(Vec::new(), &mut got);
+            let focused = ctx.memory(|memory| memory.focused());
+            let first = if selectable { got.2 } else { got.3 };
+            assert_eq!(focused, first, "{name}: the first to take the focus");
+            run(vec![crate::testing::key(egui::Key::Enter)], &mut got);
+            run(Vec::new(), &mut got);
+            let expected = if selectable { (2, 1) } else { (0, 2) };
+            assert_eq!((got.0, got.1), expected, "{name}: Enter on what has the focus");
+        }
+    }
+}
+
+/// A disabled `Ui` disables a card and what it holds together, selectable or not.
+#[test]
+fn a_disabled_ui_disables_a_card_and_its_contents() {
+    let ctx = themed(false);
+    for selectable in [false, true] {
+        let mut rects = (Rect::NOTHING, Rect::NOTHING);
+        let mut clicks = 0;
+        let run = |events: Vec<Event>, clicks: &mut u32, rects: &mut (Rect, Rect)| {
+            frame_ctx(&ctx, events, |ui| {
+                let (card, button) = super::enabled(ui, false, |ui| card_with_button(ui, selectable)).inner;
+                assert!(!card.enabled() && !button.enabled(), "selectable {selectable}");
+                *clicks += u32::from(card.clicked()) + u32::from(button.clicked());
+                *rects = (card.rect, button.rect);
+            });
+        };
+        run(Vec::new(), &mut clicks, &mut rects);
+        let (card, button) = rects;
+        for at in [pos2(card.right() - 10.0, card.top() + 10.0), button.center()] {
+            for event in click(at) {
+                run(vec![event], &mut clicks, &mut rects);
+            }
+        }
+        assert_eq!(clicks, 0, "selectable {selectable}");
+    }
+}
+
+/// Under high contrast a card that is not selectable is edged in dashes, a mark that is not
+/// colour, its solid edge left out; in the standard and glass themes it is drawn at rest as a
+/// selectable one is, nothing faded.
+#[test]
+fn a_card_not_selectable_is_dashed_under_high_contrast_and_never_faded() {
+    for theme in crate::look::Theme::ALL {
+        let palette = theme.palette();
+        let painted = |selectable: bool| {
+            let ctx = crate::testing::in_theme(theme);
+            let output = frame_ctx(&ctx, Vec::new(), |ui| {
+                card_with_button(ui, selectable);
+            });
+            crate::testing::shapes(&output.shapes).into_iter().cloned().collect::<Vec<Shape>>()
+        };
+        let (fixed, choosable) = (painted(false), painted(true));
+        match palette.disabled_style() {
+            Some(style) => {
+                let dashes = fixed
+                    .iter()
+                    .filter(|shape| {
+                        matches!(shape, Shape::LineSegment { stroke, .. }
+                            if stroke.color == style.border && stroke.width == crate::look::DISABLED_EDGE_WIDTH)
+                    })
+                    .count();
+                assert!(dashes > 8, "{}: {dashes} dashes", theme.label());
+                // The card's frame, taller than its button.
+                let solid = fixed.iter().any(|shape| {
+                    matches!(shape, Shape::Rect(rect)
+                        if rect.rect.height() > 1.5 * crate::look::CONTROL_HEIGHT
+                            && rect.stroke.color != Color32::TRANSPARENT
+                            && rect.stroke.width > 0.0)
+                });
+                assert!(!solid, "{}: no solid edge under the dashes", theme.label());
+            }
+            None => assert_eq!(format!("{fixed:?}"), format!("{choosable:?}"), "{}", theme.label()),
+        }
+    }
+}

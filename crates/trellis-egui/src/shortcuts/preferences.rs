@@ -67,7 +67,8 @@ pub fn recorded(key: Key, modifiers: &Modifiers) -> Chord {
         (true, _, true) => Mods::CommandAlt,
         (true, true, false) => Mods::CommandShift,
         (true, false, false) => Mods::Command,
-        (false, _, true) => Mods::Alt,
+        (false, true, true) => Mods::AltShift,
+        (false, false, true) => Mods::Alt,
         (false, true, false) => Mods::Shift,
         (false, false, false) => Mods::Plain,
     };

@@ -14,6 +14,10 @@ const ALLOWED: &[(&str, &str)] = &[
         "trellis-egui/src/icons/mod.rs::paint_fold_before",
         "gives back the x where the title after the mark starts: its callers lay the title out from it",
     ),
+    (
+        "trellis-egui/src/feedback/mod.rs::paint_at",
+        "Spinner's: it takes the Ui for the theme's ink, the disabled style and the frame's time, and asks for the next frame",
+    ),
     ("trellis-chart/src/axes.rs::paint_ground", "a method of the crate's own Axes (pub(crate)), not public API"),
     ("trellis-chart/src/axes.rs::paint_frame", "a method of the crate's own Axes (pub(crate)), not public API"),
 ];

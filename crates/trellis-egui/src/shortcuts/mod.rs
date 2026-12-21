@@ -29,7 +29,9 @@ pub use text::{chord_name, chord_text, hint, keys_text, parse_chord};
 /// What says a message id in the program's words: a shortcut's action, a gesture's keys.
 pub type Words = fn(&str) -> String;
 
-/// Which modifiers a chord needs. Ctrl is ⌘ on macOS.
+/// Which modifiers a chord needs. Ctrl is ⌘ on macOS. Each but [`Mods::Plain`] and
+/// [`Mods::Any`] is exact: Alt+K and Alt+Shift+K are two chords, and one press fires only one
+/// of them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mods {
     /// No Ctrl / ⌘ and no Shift (Alt is ignored).
@@ -42,8 +44,10 @@ pub enum Mods {
     CommandShift,
     /// Ctrl with Alt, without Shift.
     CommandAlt,
-    /// Alt without Ctrl (Shift is ignored).
+    /// Alt without Ctrl / ⌘ or Shift.
     Alt,
+    /// Alt with Shift, without Ctrl / ⌘.
+    AltShift,
     /// Whatever is held.
     Any,
 }
@@ -58,7 +62,8 @@ impl Mods {
             Mods::Command => command && !shift && !alt,
             Mods::CommandShift => command && shift && !alt,
             Mods::CommandAlt => command && alt && !shift,
-            Mods::Alt => alt && !command,
+            Mods::Alt => alt && !command && !shift,
+            Mods::AltShift => alt && shift && !command,
             Mods::Any => true,
         }
     }
@@ -72,6 +77,7 @@ impl Mods {
             Mods::CommandShift => Modifiers::COMMAND | Modifiers::SHIFT,
             Mods::CommandAlt => Modifiers::COMMAND | Modifiers::ALT,
             Mods::Alt => Modifiers::ALT,
+            Mods::AltShift => Modifiers::ALT | Modifiers::SHIFT,
         }
     }
 }

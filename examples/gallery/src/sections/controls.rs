@@ -2,16 +2,18 @@
 //! fields, chips (laid out, and painted where no widget is), toggles, sliders, choice lists,
 //! a caption opening its own menu, and the same controls enabled and disabled side by side.
 
-use egui::{Align2, Id, Pos2, Rect, Sense, Slider, Ui, Vec2};
+use egui::{Align2, Id, Key, Pos2, Rect, Sense, Slider, Ui, Vec2};
 use trellis::chart::RangePicker;
 use trellis::colormap::ValueHistogram;
 use trellis::egui::controls::{self, ButtonVariant, Suggestion};
 use trellis::egui::icons::Icon;
 use trellis::egui::layout;
 use trellis::egui::look::{self as tokens, Ink, Palette, Tone};
+use trellis::egui::shortcuts::{self, Mods, Shortcut};
 use trellis::egui::{canvas, nav, shell, words};
 
 use super::{caption, group};
+use crate::words::shortcut_words;
 
 /// What the page's controls hold.
 pub struct State {
@@ -29,6 +31,8 @@ pub struct State {
     port: u16,
     limit: f64,
     scale: f32,
+    quality: usize,
+    strength: usize,
 }
 
 impl Default for State {
@@ -48,6 +52,8 @@ impl Default for State {
             port: 8080,
             limit: 12.5,
             scale: 1.0,
+            quality: 2,
+            strength: 10,
         }
     }
 }
@@ -62,6 +68,17 @@ impl State {
 /// The suggestions offered under the search field, as (icon, label).
 const SUGGESTIONS: [(Icon, &str); 4] =
     [(Icon::Refresh, "refresh"), (Icon::Redo, "redo"), (Icon::Remote, "remote"), (Icon::Replace, "replace")];
+
+/// The shortcuts whose keys the buttons show.
+const SAVE: Shortcut = shortcuts::typed("gallery-save", &[shortcuts::chord(Key::S, Mods::Command)]);
+/// See [`SAVE`].
+const NEW_INSTANCE: Shortcut = shortcuts::keys("gallery-new-instance", &[shortcuts::plain(Key::N)]);
+/// See [`SAVE`].
+const FIND: Shortcut = shortcuts::typed("gallery-find", &[shortcuts::chord(Key::F, Mods::CommandShift)]);
+/// See [`SAVE`].
+const UNDO: Shortcut = shortcuts::keys("gallery-undo", &[shortcuts::chord(Key::Z, Mods::Command)]);
+/// See [`SAVE`].
+const REDO: Shortcut = shortcuts::keys("gallery-redo", &[shortcuts::chord(Key::Z, Mods::CommandShift)]);
 
 /// The choices of the combo boxes, as (value, label).
 fn choices() -> [(String, &'static str); 3] {
@@ -81,7 +98,8 @@ pub fn show(ui: &mut Ui, state: &mut State) {
     group(ui, "Enabled and disabled", disabled);
 }
 
-/// Every variant, at rest and disabled, and the buttons with icons.
+/// Every variant, at rest and disabled, the buttons with icons, and buttons with the keys of
+/// their shortcut (normal, after an icon, compact, disabled).
 fn buttons(ui: &mut Ui) {
     let trellis = words();
     ui.horizontal_wrapped(|ui| {
@@ -105,6 +123,16 @@ fn buttons(ui: &mut Ui) {
         let refresh = trellis.text("trellis-refresh");
         controls::Button::icon_only(Icon::Refresh, &refresh).show(ui).on_hover_text(&refresh);
         controls::text_link(ui, "A text link");
+    });
+    // The keys of each button's shortcut after its words, written by `shortcuts::keys_text`.
+    let keys = |shortcut: &Shortcut| shortcuts::keys_text(shortcut, shortcut_words);
+    ui.horizontal_wrapped(|ui| {
+        controls::Button::new("Save").keys(keys(&SAVE)).variant(ButtonVariant::Primary).show(ui);
+        controls::Button::new("New instance").icon(Icon::Add).keys(keys(&NEW_INSTANCE)).show(ui);
+        controls::Button::new("Find").keys(keys(&FIND)).compact().show(ui);
+        controls::Button::new("Undo").icon(Icon::Undo).keys(keys(&UNDO)).compact().show(ui);
+        ui.add_enabled(false, controls::Button::new("Redo").icon(Icon::Redo).keys(keys(&REDO)).compact());
+        caption(ui, "with the keys of their shortcut");
     });
 }
 
@@ -255,7 +283,11 @@ fn painted_chips(ui: &mut Ui) {
     });
 }
 
-/// The toggle, sliders, combo boxes (plain, compact, empty) and a caption opening a slider.
+/// The stops of the short stepped slider.
+const QUALITIES: [&str; 4] = ["Draft", "Normal", "Fine", "Best"];
+
+/// The toggle, sliders (continuous, and stepped over a short and a dense scale at a narrow and
+/// a wide width), combo boxes (plain, compact, empty) and a caption opening a slider.
 fn choosing(ui: &mut Ui, state: &mut State) {
     ui.horizontal_wrapped(|ui| {
         controls::toggle(ui, &mut state.on, "Show hidden files");
@@ -263,6 +295,23 @@ fn choosing(ui: &mut Ui, state: &mut State) {
         controls::slider(ui, Slider::new(&mut state.amount, 0.0..=100.0).text("Opacity"));
         let mut fixed = 60.0_f32;
         layout::enabled(ui, false, |ui| controls::slider(ui, Slider::new(&mut fixed, 0.0..=100.0).text("disabled")));
+    });
+    ui.add_space(tokens::SPACE_S);
+    let percents: Vec<String> = (0..=20).map(|stop| format!("{}%", stop * 5)).collect();
+    for (width, name) in [(tokens::FORM_LABEL_WIDTH, "narrow"), (tokens::DIALOG_NARROW_WIDTH, "wide")] {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().slider_width = width;
+            controls::stepped_slider(ui, &mut state.quality, &QUALITIES);
+            ui.add_space(tokens::SPACE_L);
+            controls::stepped_slider(ui, &mut state.strength, &percents);
+            caption(ui, name);
+        });
+        ui.add_space(tokens::SPACE_XS);
+    }
+    ui.horizontal(|ui| {
+        let mut fixed = 1;
+        layout::enabled(ui, false, |ui| controls::stepped_slider(ui, &mut fixed, &QUALITIES));
+        caption(ui, "disabled");
     });
     ui.add_space(tokens::SPACE_S);
     ui.horizontal_wrapped(|ui| {

@@ -70,11 +70,13 @@ fn keys_are_written_the_way_people_read_them_and_kept_the_same_everywhere() {
         chord(Key::Comma, Mods::Command),
         chord(Key::F5, Mods::Shift),
         chord(Key::S, Mods::CommandAlt),
+        chord(Key::K, Mods::AltShift),
     ] {
         assert_eq!(parse_chord(&chord_name(&kept)), Some(kept), "{}", chord_name(&kept));
     }
     assert_eq!(chord_name(&chord(Key::Z, Mods::CommandShift)), "Ctrl+Shift+Z");
-    assert_eq!(parse_chord("Alt+Shift+Q"), None, "no chord of ours");
+    assert_eq!(parse_chord("Ctrl+Alt+Shift+Q"), None, "no chord of ours");
+    assert_eq!(parse_chord("Shift+Alt+Q"), None, "written Alt first");
     assert_eq!(parse_chord("Ctrl+Nope"), None);
     assert_eq!(parse_chord("Ctrl+ControlLeft"), None, "a modifier is never the key");
 }
@@ -87,9 +89,12 @@ fn modifiers_match_as_each_chord_needs() {
     assert!(!Mods::Command.matches(&(Modifiers::COMMAND | Modifiers::ALT)), "Ctrl+Alt+S is not Ctrl+S");
     assert!(Mods::CommandAlt.matches(&(Modifiers::COMMAND | Modifiers::ALT)));
     assert!(Mods::Shift.matches(&Modifiers::SHIFT) && !Mods::Shift.matches(&(Modifiers::SHIFT | Modifiers::ALT)));
-    assert!(Mods::Alt.matches(&(Modifiers::ALT | Modifiers::SHIFT)));
+    assert!(!Mods::Alt.matches(&(Modifiers::ALT | Modifiers::SHIFT)), "Alt+Shift+K is not Alt+K");
+    assert!(Mods::AltShift.matches(&(Modifiers::ALT | Modifiers::SHIFT)));
     assert!(Mods::Any.matches(&(Modifiers::COMMAND | Modifiers::SHIFT)));
-    for mods in [Mods::Plain, Mods::Shift, Mods::Command, Mods::CommandShift, Mods::CommandAlt, Mods::Alt] {
+    for mods in
+        [Mods::Plain, Mods::Shift, Mods::Command, Mods::CommandShift, Mods::CommandAlt, Mods::Alt, Mods::AltShift]
+    {
         assert!(mods.matches(&mods.modifiers()), "{mods:?} is pressed with its own modifiers");
     }
     assert_eq!(chord(Key::S, Mods::CommandAlt).shortcut().modifiers, Modifiers::COMMAND | Modifiers::ALT);
@@ -268,6 +273,7 @@ fn a_binding_replaces_the_defaults_and_a_clash_is_refused() {
         "V ignores Alt"
     );
     assert_eq!(conflict_in(GROUPS, &none, RECT.action, &chord(Key::V, Mods::Shift)), None, "but not Shift");
+    assert_eq!(conflict_in(GROUPS, &none, RECT.action, &chord(Key::V, Mods::AltShift)), None, "nor Alt with Shift");
     let mut moved = BTreeMap::new();
     moved.insert(SELECT.action.to_string(), plain(Key::G));
     assert_eq!(conflict_in(GROUPS, &moved, RECT.action, &plain(Key::V)), None, "a moved binding frees its key");
@@ -282,7 +288,10 @@ fn a_key_pressed_on_its_own_is_not_the_key_and_the_modifiers_held_make_the_chord
     assert_eq!(recorded(key, &modifiers), chord(Key::N, Mods::Command));
     assert_eq!(recorded(Key::F5, &Modifiers::SHIFT), chord(Key::F5, Mods::Shift));
     assert_eq!(recorded(Key::S, &(Modifiers::COMMAND | Modifiers::ALT)), chord(Key::S, Mods::CommandAlt));
-    assert_eq!(recorded(Key::V, &(Modifiers::ALT | Modifiers::SHIFT)), chord(Key::V, Mods::Alt));
+    assert_eq!(recorded(Key::V, &Modifiers::ALT), chord(Key::V, Mods::Alt));
+    assert_eq!(recorded(Key::V, &(Modifiers::ALT | Modifiers::SHIFT)), chord(Key::V, Mods::AltShift));
+    let all = Modifiers::COMMAND | Modifiers::ALT | Modifiers::SHIFT;
+    assert_eq!(recorded(Key::V, &all), chord(Key::V, Mods::CommandAlt), "no third modifier");
 }
 
 /// The table in a harness, its bindings as changed.
@@ -532,4 +541,135 @@ fn key_caps_are_as_tall_as_a_key_and_stay_inside_a_row_either_way() {
             assert!(row.contains_rect(drawn), "{name}: caps {drawn:?} outside the row {row:?}");
         }
     }
+}
+
+const ALT_K: Shortcut = keys("alt-k", &[chord(Key::K, Mods::Alt)]);
+const ALT_SHIFT_K: Shortcut = keys("alt-shift-k", &[chord(Key::K, Mods::AltShift)]);
+const NOTE: Shortcut = keys("note", &[plain(Key::N)]);
+const ALTS: &[Group] = &[Group { title: "alts", editor: None, page: false, shortcuts: &[&ALT_K, &ALT_SHIFT_K, &NOTE] }];
+
+/// Acceptance: Alt+Shift+K is recorded, kept, read back, written and shown in caps as itself.
+#[test]
+fn alt_shift_round_trips_through_recording_name_text_and_caps() {
+    let chord = recorded(Key::K, &(Modifiers::ALT | Modifiers::SHIFT));
+    assert_eq!(chord, super::chord(Key::K, Mods::AltShift));
+    let name = chord_name(&chord);
+    assert_eq!(name, "Alt+Shift+K");
+    assert_eq!(parse_chord(&name), Some(chord));
+    let text = chord_text(&chord);
+    assert_eq!(text, "Alt+Shift+K");
+    let ctx = themed(false);
+    let output = frame_ctx(&ctx, Vec::new(), |ui| {
+        keycaps(ui, &text);
+    });
+    assert_eq!(crate::testing::texts(&output.shapes), ["Alt", "+", "Shift", "+", "K"]);
+    assert_eq!(parse_chord("Alt+K"), Some(super::chord(Key::K, Mods::Alt)), "a binding kept before still loads");
+}
+
+/// Acceptance: every chord's modifiers against what may be held; only Plain and Any are not
+/// exact (Plain takes Alt, Any takes anything).
+#[test]
+fn each_chord_matches_exactly_the_modifiers_it_needs() {
+    let held = [
+        ("none", Modifiers::NONE),
+        ("Alt", Modifiers::ALT),
+        ("Shift", Modifiers::SHIFT),
+        ("Alt+Shift", Modifiers::ALT | Modifiers::SHIFT),
+        ("Ctrl+Alt", Modifiers::COMMAND | Modifiers::ALT),
+        ("Ctrl+Shift", Modifiers::COMMAND | Modifiers::SHIFT),
+    ];
+    let table = [
+        (Mods::Plain, [true, true, false, false, false, false]),
+        (Mods::Shift, [false, false, true, false, false, false]),
+        (Mods::Command, [false; 6]),
+        (Mods::CommandShift, [false, false, false, false, false, true]),
+        (Mods::CommandAlt, [false, false, false, false, true, false]),
+        (Mods::Alt, [false, true, false, false, false, false]),
+        (Mods::AltShift, [false, false, false, true, false, false]),
+        (Mods::Any, [true; 6]),
+    ];
+    for (mods, expected) in table {
+        for ((name, modifiers), expected) in held.iter().zip(expected) {
+            assert_eq!(mods.matches(modifiers), expected, "{mods:?} with {name} held");
+        }
+    }
+}
+
+/// Acceptance: a group that binds both Alt+K and Alt+Shift+K fires one of them for each
+/// press, never both.
+#[test]
+fn alt_k_and_alt_shift_k_each_fire_alone() {
+    let _turn = TURN.lock().expect("no test panics while holding the turn");
+    use_overrides(&BTreeMap::new());
+    let ctx = themed(false);
+    let both = |modifiers| {
+        let mut fired = (false, false);
+        frame_ctx(&ctx, vec![press(Key::K, modifiers, false)], |ui| fired = (hit(ui, &ALT_K), hit(ui, &ALT_SHIFT_K)));
+        fired
+    };
+    assert_eq!(both(Modifiers::ALT), (true, false));
+    assert_eq!(both(Modifiers::ALT | Modifiers::SHIFT), (false, true));
+    assert_eq!(both(Modifiers::NONE), (false, false));
+    assert_eq!(both(Modifiers::COMMAND | Modifiers::ALT), (false, false));
+    let none = BTreeMap::new();
+    assert_eq!(conflict_in(ALTS, &none, NOTE.action, &chord(Key::K, Mods::AltShift)), Some(ALT_SHIFT_K.action));
+    assert_eq!(conflict_in(ALTS, &none, NOTE.action, &chord(Key::K, Mods::Alt)), Some(ALT_K.action));
+    let mut moved = BTreeMap::new();
+    moved.insert(ALT_SHIFT_K.action.to_string(), chord(Key::J, Mods::AltShift));
+    assert_eq!(conflict_in(ALTS, &moved, NOTE.action, &chord(Key::K, Mods::AltShift)), None, "Alt+K is another chord");
+    assert_eq!(conflict_in(ALTS, &moved, NOTE.action, &chord(Key::J, Mods::Alt)), None, "Alt+Shift+J is another chord");
+}
+
+/// Acceptance: the table binds Alt+Shift and refuses one already taken; the binding, in use,
+/// fires on Alt+Shift alone.
+#[test]
+fn the_table_binds_alt_shift_and_the_binding_fires_on_it_alone() {
+    let _turn = TURN.lock().expect("no test panics while holding the turn");
+    use_overrides(&BTreeMap::new());
+    let mut harness = egui_kittest::Harness::builder().build_ui_state(
+        |ui, (rebinding, saved): &mut (Rebinding, Option<BTreeMap<String, Chord>>)| {
+            if let Some(changed) = bindings_table(ui, ALTS, said, rebinding) {
+                *saved = Some(changed);
+            }
+        },
+        (Rebinding::default(), None),
+    );
+    harness.run();
+    let alt_shift = Modifiers::ALT | Modifiers::SHIFT;
+    harness.get_by_label(&chord_text(&plain(Key::N))).click();
+    harness.run();
+    harness.key_press_modifiers(alt_shift, Key::K);
+    harness.run();
+    assert!(harness.state().1.is_none(), "Alt+Shift+K is taken");
+    harness.get_by_label(&chord_text(&plain(Key::N))).click();
+    harness.run();
+    harness.key_press_modifiers(Modifiers::ALT, Key::J);
+    harness.run();
+    let saved = harness.state().1.clone().expect("Alt+J is free");
+    assert_eq!(saved.get(NOTE.action), Some(&chord(Key::J, Mods::Alt)));
+    // The program puts the bindings saved in use.
+    use_overrides(&saved);
+    harness.state_mut().1 = None;
+    harness.run();
+    harness.get_by_label(&chord_text(&chord(Key::K, Mods::Alt))).click();
+    harness.run();
+    harness.key_press_modifiers(alt_shift, Key::J);
+    harness.run();
+    let saved = harness.state().1.clone().expect("Alt+Shift+J is not Alt+J");
+    assert_eq!(saved.get(ALT_K.action), Some(&chord(Key::J, Mods::AltShift)));
+    assert_eq!(saved.get(NOTE.action), Some(&chord(Key::J, Mods::Alt)));
+    use_overrides(&saved);
+    let ctx = themed(false);
+    let fired = |modifiers, key| {
+        let mut fired = Vec::new();
+        frame_ctx(&ctx, vec![press(key, modifiers, false)], |ui| {
+            fired = [&ALT_K, &ALT_SHIFT_K, &NOTE].into_iter().filter(|it| hit(ui, it)).map(|it| it.action).collect();
+        });
+        fired
+    };
+    assert_eq!(fired(alt_shift, Key::J), [ALT_K.action]);
+    assert_eq!(fired(Modifiers::ALT, Key::J), [NOTE.action]);
+    assert_eq!(fired(alt_shift, Key::K), [ALT_SHIFT_K.action]);
+    assert_eq!(fired(Modifiers::ALT, Key::K), Vec::<&str>::new(), "Alt+K moved away");
+    use_overrides(&BTreeMap::new());
 }
