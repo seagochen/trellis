@@ -53,7 +53,7 @@ pub fn section(ui: &mut Ui, text: &str) {
 /// A link that starts something: `icon` and `text` as a [`controls::icon_link`]; `hint` on
 /// hover, also while disabled with the `Ui` ([`layout::enabled`](crate::layout::enabled)),
 /// faint and inert: why it cannot be followed is the hint's to say.
-pub fn link(ui: &mut Ui, icon: ImageSource<'_>, text: &str, hint: Option<&str>) -> Response {
+pub fn link<'a>(ui: &mut Ui, icon: impl Into<ImageSource<'a>>, text: &str, hint: Option<&str>) -> Response {
     let response = controls::icon_link(ui, icon, text);
     match hint {
         Some(hint) => response.on_hover_text(hint).on_disabled_hover_text(hint),

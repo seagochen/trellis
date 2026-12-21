@@ -35,6 +35,20 @@ fn file_row<'a>(text: &'a str, depth: usize, detail: Option<&'a str>, hint: Opti
     TreeRow::new(icon(), Ink::Text, text).depth(depth).detail(detail).hint(hint)
 }
 
+/// A built-in icon goes to a tree row (and a welcome page's link) as it is, beside a name
+/// borrowed for the frame only: it borrows nothing, so it takes the row's lifetime.
+#[test]
+fn a_tree_row_takes_a_built_in_icon_beside_a_borrowed_name() {
+    let ctx = egui::Context::default();
+    let output = frame_ctx(&ctx, Vec::new(), |ui| {
+        let name = format!("notes-{}.md", 2);
+        TreeRow::new(crate::icons::Icon::NewFile, Ink::Text, &name).show(ui, |_, _| {});
+        crate::shell::welcome::link(ui, crate::icons::Icon::NewFile, &name, None);
+    });
+    let texts: Vec<_> = painted_text(&output).into_iter().map(|(text, _)| text).collect();
+    assert_eq!(texts.iter().filter(|text| *text == "notes-2.md").count(), 2, "{texts:?}");
+}
+
 #[test]
 fn tree_names_and_directories_never_paint_in_the_trailing_controls() {
     for width in [60.0, 170.0, 260.0, 520.0] {

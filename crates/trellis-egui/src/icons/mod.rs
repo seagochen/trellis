@@ -340,8 +340,10 @@ impl Icon {
     }
 }
 
-/// An icon handed to a component that takes an image, which sizes and tints it.
-impl From<Icon> for ImageSource<'static> {
+/// An icon handed to a component that takes an image, which sizes and tints it: for any
+/// lifetime the component's other borrows ask of the image (a row's name), as an icon is built
+/// in and borrows nothing.
+impl<'a> From<Icon> for ImageSource<'a> {
     fn from(icon: Icon) -> Self {
         icon.source()
     }
