@@ -23,7 +23,6 @@
   - It writes its own statistics, ticks and drawing, and brings in no plotting library.
   - Chart colours and the CHART_* sizes are in look. Words are in egui's vocabulary.
   - There is only one y axis.
-  - scale is a pure function of the display range.
   - RangePicker is the control for picking a range on a histogram or a colour bar.
   - Live data goes through Frame's rolling window (push_row, set_max_rows), Chart::revision and follow_x. Timing statistics are rate-limited.
 - **annotate** depends only on egui.
@@ -141,7 +140,7 @@ The repository is public. Code, comments and docs must not contain local paths, 
   - whether modal and popup layers are open;
   - that the innermost layer takes Esc/Enter.
 
-  Only the owners of their own layer (dialogs, menus, quick pick) read keys by their own rules.
+  A layer's own owner reads its keys through the same module: a menu, a submenu or a quick pick through `keys_reach_popup` and `take_popup_key`, a modal through `take_modal_key`. Shortcuts do not fire while typing, under a modal or while a popup is open.
 - **Annotate gestures:** annotate's tools share the press rules and minimum-size rules in tools/gesture.rs.
 - **Chart arithmetic:** chart's arithmetic on extreme values (sums, means, variances, steps, interval interpolation) goes through `stats::arithmetic`.
 - **Markdown output:** the text markdown produces, link addresses included, is bounded by the Reader's byte budget (`DOCUMENT_LIMIT`).
