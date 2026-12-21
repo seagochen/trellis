@@ -3,8 +3,9 @@
 //! (screen points, whatever the zoom), and the marks' colours.
 //!
 //! The marks a tool draws (handles, rings) are light with a dark casing, so they read on any
-//! picture in every theme; high contrast widens the outlines and casings and asks for shaped
-//! vertices ([`AnnotateColours::high_contrast`]). What a shape's outline is
+//! picture in every theme; high contrast widens the outlines and casings ([`AnnotateColours::line_width`],
+//! [`AnnotateColours::casing_width`]) and asks for shaped vertices
+//! ([`AnnotateColours::high_contrast`]). What a shape's outline is
 //! coloured with is not here: a shape's colour is data (a class a program defines), given by
 //! the program.
 
@@ -55,30 +56,28 @@ pub struct AnnotateColours {
     pub mark: Color32,
     /// The casing round every mark, and a vertex's edge: dark.
     pub casing: Color32,
-    /// High contrast: wider outlines and casings, vertices drawn as squares (the picked one
-    /// as a diamond) so they are told apart by shape as well.
+    /// A shape's outline width: [`ANNOTATE_LINE_WIDTH`], or [`ANNOTATE_LINE_WIDTH_HIGH`] under
+    /// high contrast.
+    pub line_width: f32,
+    /// A mark's casing width: [`ANNOTATE_CASING_WIDTH`], or [`ANNOTATE_CASING_WIDTH_HIGH`] under
+    /// high contrast.
+    pub casing_width: f32,
+    /// High contrast: vertices drawn as squares (the picked one as a diamond) so they are told
+    /// apart by shape as well.
     pub high_contrast: bool,
-}
-
-impl AnnotateColours {
-    /// A shape's outline width: [`ANNOTATE_LINE_WIDTH`], or [`ANNOTATE_LINE_WIDTH_HIGH`] under high
-    /// contrast.
-    pub fn line(&self) -> f32 {
-        if self.high_contrast { ANNOTATE_LINE_WIDTH_HIGH } else { ANNOTATE_LINE_WIDTH }
-    }
-
-    /// A mark's casing width: [`ANNOTATE_CASING_WIDTH`], or [`ANNOTATE_CASING_WIDTH_HIGH`] under high
-    /// contrast.
-    pub fn casing_width(&self) -> f32 {
-        if self.high_contrast { ANNOTATE_CASING_WIDTH_HIGH } else { ANNOTATE_CASING_WIDTH }
-    }
 }
 
 impl Palette {
     /// This theme's annotation marks: the same light-on-dark marks in every theme (they sit
     /// on a picture, not on the page), high contrast wider and shaped.
     pub fn annotate(&self) -> AnnotateColours {
-        AnnotateColours { mark: Color32::WHITE, casing: Color32::BLACK, high_contrast: self.is_high_contrast() }
+        AnnotateColours {
+            mark: Color32::WHITE,
+            casing: Color32::BLACK,
+            line_width: self.by_contrast(ANNOTATE_LINE_WIDTH, ANNOTATE_LINE_WIDTH_HIGH),
+            casing_width: self.by_contrast(ANNOTATE_CASING_WIDTH, ANNOTATE_CASING_WIDTH_HIGH),
+            high_contrast: self.is_high_contrast(),
+        }
     }
 }
 
@@ -92,11 +91,15 @@ mod tests {
         let standard = LIGHT.annotate();
         assert!(contrast_ratio(standard.mark, standard.casing) >= 7.0);
         assert_eq!(
-            (standard.line(), standard.casing_width(), standard.high_contrast),
+            (standard.line_width, standard.casing_width, standard.high_contrast),
             (ANNOTATE_LINE_WIDTH, ANNOTATE_CASING_WIDTH, false)
         );
         let high = HIGH_CONTRAST_DARK.annotate();
-        assert!(high.high_contrast && high.line() > standard.line() && high.casing_width() > standard.casing_width());
+        assert_eq!(
+            (high.line_width, high.casing_width, high.high_contrast),
+            (ANNOTATE_LINE_WIDTH_HIGH, ANNOTATE_CASING_WIDTH_HIGH, true)
+        );
+        assert!(high.line_width > standard.line_width && high.casing_width > standard.casing_width);
         const { assert!(ANNOTATE_HANDLE_REACH >= ANNOTATE_HANDLE && ANNOTATE_TURN_REACH > ANNOTATE_HANDLE_REACH) };
     }
 }

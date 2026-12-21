@@ -46,7 +46,7 @@ fn on_screen(view: &View, points: &[Pos2]) -> Vec<Pos2> {
 /// as itself. Every cased mark and outline is drawn here, so the casing is one rule. Where
 /// it was painted: the casing's bounds.
 fn cased(painter: &Painter, marks: &AnnotateColours, colour: Color32, shape: impl Fn(f32, Color32) -> Shape) -> Rect {
-    let casing = shape(marks.casing_width(), marks.casing);
+    let casing = shape(marks.casing_width, marks.casing);
     let bounds = casing.visual_bounding_rect();
     painter.add(casing);
     painter.add(shape(0.0, colour));
@@ -107,7 +107,7 @@ pub fn paint_ring(painter: &Painter, at: Pos2) -> Rect {
     if marks.high_contrast {
         let diamond: Vec<Pos2> = [Vec2::new(0.0, -1.0), Vec2::new(1.0, 0.0), Vec2::new(0.0, 1.0), Vec2::new(-1.0, 0.0)]
             .iter()
-            .map(|direction| at + *direction * (ANNOTATE_RING + marks.casing_width()))
+            .map(|direction| at + *direction * (ANNOTATE_RING + marks.casing_width))
             .collect();
         cased(painter, &marks, marks.mark, |grown, colour| Shape::closed_line(diamond.clone(), ring(grown, colour)))
     } else {
@@ -133,7 +133,7 @@ pub fn paint_shape(painter: &Painter, view: &View, geometry: &Geometry, ink: Ink
     let marks = marks(painter);
     let colour = ink.hue_ctx(painter.ctx());
     let strong = emphasis != Emphasis::Plain;
-    let width = marks.line() + if strong { ANNOTATE_EMPHASIS_WIDTH } else { 0.0 };
+    let width = marks.line_width + if strong { ANNOTATE_EMPHASIS_WIDTH } else { 0.0 };
     if let Geometry::Point(point) = geometry {
         let at = view.to_screen(*point);
         let painted = paint_vertex(painter, at, if strong { ANNOTATE_VERTEX_PICKED } else { ANNOTATE_VERTEX });
@@ -211,7 +211,7 @@ pub fn paint_placing(painter: &Painter, view: &View, tool: &PolygonTool, ink: In
     points.extend(tool.preview(view));
     let points = on_screen(view, &points);
     let colour = ink.hue_ctx(painter.ctx());
-    let painted = outline(painter, &marks, colour, marks.line(), |stroke| Shape::line(points.clone(), stroke));
+    let painted = outline(painter, &marks, colour, marks.line_width, |stroke| Shape::line(points.clone(), stroke));
     painted.union(paint_vertices(painter, view, tool.points(), tool.picked()))
 }
 
@@ -221,7 +221,7 @@ pub fn paint_drawing(painter: &Painter, view: &View, tool: &RectTool, ink: Ink) 
     let Some(rect) = tool.drawing() else { return Rect::NOTHING };
     let marks = marks(painter);
     let screen = view.rect_to_screen(rect);
-    outline(painter, &marks, ink.hue_ctx(painter.ctx()), marks.line(), |stroke| {
+    outline(painter, &marks, ink.hue_ctx(painter.ctx()), marks.line_width, |stroke| {
         Shape::rect_stroke(screen, 0.0, stroke, StrokeKind::Middle)
     })
 }
