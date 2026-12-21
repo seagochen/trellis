@@ -67,12 +67,20 @@ Disabled means not operable, never unreadable.
   - The contract holds its text and icon at 7:1 on every ground and its border at 3:1.
   - `layout::enabled` writes it into egui's control visuals (resting, hovered, pressed, open), so egui's own controls take its colours and a solid edge, and nothing answers the pointer. What is not a control (a label, a note) keeps its ink.
 - Colour is never the only mark. Under high contrast Trellis's controls add marks of their own:
-  - framed controls (buttons, number fields, combo boxes, checkbox boxes, segmented controls, choice cards) have a 1.5px dashed edge, and a disabled primary button drops its accent fill;
+  - framed controls (buttons, number fields, combo boxes, checkbox boxes, segmented controls, choice cards, the command centre, an overlay's action pill, a board's draggable cards and its columns) have a 1.5px dashed edge, and a disabled primary button drops its accent fill;
   - a menu entry ends in ⊘;
-  - a tab has a dashed underline;
-  - a frameless tool button has a dashed frame;
-  - the words of a control (a button's, a menu entry's, a tab's, a row's, a card's title, a link) are italic. Never struck through.
-- A control reads `DisabledStyle::of(ui)` and draws what it says. It never branches on the theme itself.
+  - a tab and an editor tab have a dashed underline;
+  - a frameless button (a tool button, an activity bar or status bar item, a menu bar name, a window button) has a dashed frame;
+  - a view (a canvas, its navigator, a live picture, a table, a chart's plot, a range picker's histogram) is edged in dashes and its content reads as ever; a canvas's or a live picture's view sits inside the edge, so what a program draws in it never covers the edge;
+  - the words of a control (a button's, a menu entry's, a tab's, a row's, a header's, a bar item's, a card's title, a link, a legend entry) are italic. Never struck through.
+- A disabled control answers no pointer. egui gives its responses no hover, press or click; a control that reads the pointer itself (`ui.rect_contains_pointer`, `ui.input`, a drop zone) asks `ui.is_enabled()` first.
+- A control reads `DisabledStyle::of(ui)` and draws what it says. It never branches on the theme itself, and never fades itself: in the standard and glass themes it draws its usual colours and egui fades it once.
+- The marks are `DisabledStyle`'s public methods, the one owner of the rule. Trellis's controls and a program's own drawn controls use the same ones:
+  - `words(text)` and `text_format(font_id)`: a control's words, italic in the disabled colour;
+  - `paint_outline(painter, rect, radius)`: a dashed edge, frame or view border (leave the solid edge out);
+  - `paint_underline(painter, rect)`: a tab's dashed underline;
+  - `paint_unavailable(painter, rect)`: the ⊘ after a menu entry;
+  - the `icon` colour for icons and marks. What is not a control (a note, a value read out, a program's data) keeps its ink.
 
 ### Enforcement
 
