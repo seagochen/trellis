@@ -57,6 +57,23 @@ There is only one look: egui's look. Every UI colour and size comes from it.
 - The chart plot area is its own slot, plot. Overriding surface does not affect charts.
 - The help icon's info_ink is within the contract both at rest (Palette::info_resting) and on hover.
 
+### Disabled controls
+
+Disabled means not operable, never unreadable.
+
+- A part of a page is disabled only through `layout::enabled(ui, enabled, |ui| …)`. clippy.toml refuses egui's `Ui::add_enabled_ui`. A single Trellis control in a row that wraps may use `ui.add_enabled`, because Trellis's controls take their disabled look from look themselves.
+- The standard and glass themes fade a disabled `Ui` once, as egui does (`Palette::disabled_alpha`). A part disabled inside a disabled part is not faded again.
+- High contrast does not fade (`DISABLED_OPACITY_HIGH` is 1.0). look owns the disabled colours: `Palette::disabled_style` gives a `DisabledStyle` (text, icon, border, background) under high contrast only.
+  - The contract holds its text and icon at 7:1 on every ground and its border at 3:1.
+  - `layout::enabled` writes it into egui's control visuals (resting, hovered, pressed, open), so egui's own controls take its colours and a solid edge, and nothing answers the pointer. What is not a control (a label, a note) keeps its ink.
+- Colour is never the only mark. Under high contrast Trellis's controls add marks of their own:
+  - framed controls (buttons, number fields, combo boxes, checkbox boxes, segmented controls, choice cards) have a 1.5px dashed edge, and a disabled primary button drops its accent fill;
+  - a menu entry ends in ⊘;
+  - a tab has a dashed underline;
+  - a frameless tool button has a dashed frame;
+  - the words of a control (a button's, a menu entry's, a tab's, a row's, a card's title, a link) are italic. Never struck through.
+- A control reads `DisabledStyle::of(ui)` and draws what it says. It never branches on the theme itself.
+
 ### Enforcement
 
 - egui's own Painter and RichText::color can still take any colour.
