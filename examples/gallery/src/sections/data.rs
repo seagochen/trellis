@@ -236,6 +236,8 @@ fn class_pick(ui: &mut Ui, state: &mut State) {
         }
         button.rect
     });
+    // Room below the button for the box at its tallest, so it opens below.
+    boxed(ui, 400.0, |_| {});
     let Some(pick) = &mut state.class_pick else { return };
     let typed = pick.text.trim().to_string();
     let shown: Vec<usize> = (0..state.classes.len())
