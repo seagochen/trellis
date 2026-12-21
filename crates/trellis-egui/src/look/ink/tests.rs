@@ -202,3 +202,57 @@ fn a_class_colour_is_its_numbers_and_comes_from_egui_unchanged() {
     assert_eq!(ClassColour::rgb(200, 40, 10).colour().to_srgba_unmultiplied(), [200, 40, 10, 255]);
     assert_eq!(ClassColour::from_resolved(ClassColour::rgb(1, 2, 3).colour()), ClassColour::rgb(1, 2, 3));
 }
+
+#[test]
+fn a_class_colour_round_trips_through_hex() {
+    for (text, colour, written) in [
+        ("#000000", ClassColour::rgb(0, 0, 0), "#000000"),
+        ("#ffffff", ClassColour::rgb(255, 255, 255), "#ffffff"),
+        ("#FFFFFF", ClassColour::rgb(255, 255, 255), "#ffffff"),
+        ("#22aaff", ClassColour::rgb(0x22, 0xaa, 0xff), "#22aaff"),
+        ("#22AaFf", ClassColour::rgb(0x22, 0xaa, 0xff), "#22aaff"),
+        ("#0a0b0c", ClassColour::rgb(10, 11, 12), "#0a0b0c"),
+    ] {
+        assert_eq!(ClassColour::from_hex_rgb(text), Some(colour), "{text}");
+        assert_eq!(colour.to_hex_rgb(), written, "{text}");
+        assert_eq!(ClassColour::from_hex_rgb(&colour.to_hex_rgb()), Some(colour), "{text}");
+    }
+}
+
+#[test]
+fn every_channel_value_round_trips_through_hex() {
+    for value in 0..=u8::MAX {
+        for colour in [
+            ClassColour::rgb(value, 0, 0),
+            ClassColour::rgb(0, value, 0),
+            ClassColour::rgb(0, 0, value),
+            ClassColour::rgb(value, value.wrapping_add(85), value.wrapping_add(170)),
+        ] {
+            let text = colour.to_hex_rgb();
+            assert_eq!(text, text.to_ascii_lowercase());
+            assert_eq!(text.len(), 7);
+            assert_eq!(ClassColour::from_hex_rgb(&text), Some(colour), "{text}");
+            assert_eq!(ClassColour::from_hex_rgb(&text.to_ascii_uppercase()), Some(colour), "{text}");
+        }
+    }
+}
+
+#[test]
+fn hex_that_is_not_hash_and_six_digits_is_refused() {
+    for text in [
+        "", "#", "22aaff", "0x22aaff", "+#22aaff", "#+22aaf", "#-22aaf", "# 22aaff", " #22aaff", "#22aaff ",
+        "#22aaff\n", "#2af", "#22aaf", "#22aaff0", "#22aaff80", "#22aaffé", "#22aaé", "#２２aaff", "#22aagg",
+        "#zzzzzz", "##22aaf",
+    ] {
+        assert_eq!(ClassColour::from_hex_rgb(text), None, "{text:?}");
+    }
+}
+
+#[test]
+fn hex_keeps_a_translucent_colour_s_numbers_and_leaves_out_its_alpha() {
+    for alpha in [0, 1, 128, 254] {
+        let colour = ClassColour::rgba(0x12, 0x34, 0xab, alpha);
+        assert_eq!(colour.to_hex_rgb(), "#1234ab", "alpha {alpha}");
+        assert_eq!(ClassColour::from_hex_rgb(&colour.to_hex_rgb()), Some(ClassColour::rgb(0x12, 0x34, 0xab)));
+    }
+}
