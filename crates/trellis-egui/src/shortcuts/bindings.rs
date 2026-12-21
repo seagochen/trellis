@@ -6,9 +6,9 @@
 use std::collections::BTreeMap;
 use std::sync::{PoisonError, RwLock};
 
-use egui::Key;
+use egui::{Key, Modifiers};
 
-use super::{Chord, Group, Mods, Shortcut};
+use super::{Chord, Group, Shortcut};
 
 /// The user's bindings, by action id: each replaces that shortcut's chords with one.
 pub(super) static OVERRIDES: RwLock<BTreeMap<String, Chord>> = RwLock::new(BTreeMap::new());
@@ -46,13 +46,12 @@ pub fn effective(shortcut: &Shortcut) -> Vec<Chord> {
     effective_in(&overrides(), shortcut)
 }
 
-/// Whether two chords can fire on the same key press.
+/// Whether two chords can fire on the same key press: the same key, and some modifiers held
+/// that both match ([`super::Mods::matches`], the one rule).
 fn overlap(a: &Chord, b: &Chord) -> bool {
-    a.key == b.key
-        && (a.mods == b.mods
-            || a.mods == Mods::Any
-            || b.mods == Mods::Any
-            || matches!((a.mods, b.mods), (Mods::Plain, Mods::Alt) | (Mods::Alt, Mods::Plain)))
+    let held =
+        |bits: u8| Modifiers { alt: bits & 1 != 0, shift: bits & 2 != 0, command: bits & 4 != 0, ..Modifiers::NONE };
+    a.key == b.key && (0..8).map(held).any(|modifiers| a.mods.matches(&modifiers) && b.mods.matches(&modifiers))
 }
 
 /// The other shortcut of `groups` that `chord` would also fire, bound to `action` under
