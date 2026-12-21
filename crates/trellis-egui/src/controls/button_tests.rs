@@ -1,7 +1,7 @@
 use super::*;
 use crate::look::{LINE_WIDTH_HIGH, PRESS_WIDTH_HIGH};
 use crate::testing::{click, frame_ctx, icon, key, pointer, themed, with_icons};
-use egui::{Event, Key, Pos2, Shape};
+use egui::{Event, Key, Pos2, Shape, Stroke};
 
 struct Painted {
     response: Response,
@@ -66,10 +66,15 @@ fn every_variant_answers_hover_press_and_disabled_in_both_themes() {
                 assert_eq!(disabled.fill, style.background, "{variant:?}: the accent and tones dropped");
                 assert_eq!(disabled.stroke.color, Color32::TRANSPARENT, "{variant:?}: the edge is dashed");
                 assert!(disabled.stroke.width >= LINE_WIDTH_HIGH, "{variant:?}: as wide as ever");
-            } else if variant == ButtonVariant::DangerGhost {
-                assert_eq!(disabled.stroke, Stroke::NONE, "a disabled ghost stays frameless");
             } else {
-                assert_ne!(disabled.fill, resting.fill);
+                // Resting, faded once by egui's opacity of the disabled `Ui`: never mixed first.
+                let alpha = theme.palette().disabled_alpha();
+                assert_eq!(disabled.fill, resting.fill.gamma_multiply(alpha), "{variant:?}: the fill faded once");
+                assert_eq!(
+                    disabled.stroke,
+                    Stroke::new(resting.stroke.width, resting.stroke.color.gamma_multiply(alpha)),
+                    "{variant:?}: the edge faded once"
+                );
             }
             assert!(!frame(&ctx, variant, false, click(pos)).response.clicked());
         }

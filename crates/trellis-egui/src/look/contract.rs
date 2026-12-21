@@ -16,8 +16,8 @@ use super::chart::ChartColours;
 use super::scheme::Usage;
 
 use super::{
-    DIVIDER_CONTRAST, EDGE_CONTRAST, INK_CONTRAST, MIX_DISABLED_TEXT, MIX_FAINT, MIX_HOVER, MIX_INAPPLICABLE,
-    MIX_PRESS, Palette, TEXT_CONTRAST, Tone, contrast_ratio, ink_on, least_contrast, mix, over, press_from,
+    DIVIDER_CONTRAST, EDGE_CONTRAST, INK_CONTRAST, MIX_FAINT, MIX_HOVER, MIX_INAPPLICABLE, MIX_PRESS, Palette,
+    TEXT_CONTRAST, Tone, contrast_ratio, ink_on, least_contrast, mix, over, press_from,
 };
 
 /// Which rule of the contract a [`Breach`] falls short of.
@@ -305,7 +305,7 @@ pub(crate) fn faint_breaches(palette: &Palette) -> Vec<Breach> {
     pairs.extend(grounds(palette).map(|ground| (("text", palette.text), ground)));
     let mut faded = Vec::new();
     for ((ink, colour), ground) in pairs {
-        for amount in [MIX_FAINT, MIX_INAPPLICABLE, MIX_DISABLED_TEXT] {
+        for amount in [MIX_FAINT, MIX_INAPPLICABLE] {
             faded.push(((ink, palette.faint(colour, ground.1, amount)), ground));
         }
         faded.push(((ink, over(colour.gamma_multiply(palette.disabled_alpha()), ground.1)), ground));

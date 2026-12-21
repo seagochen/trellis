@@ -47,10 +47,6 @@ pub const MIX_HOVER: f32 = 0.12;
 pub const MIX_PRESS: f32 = 0.24;
 /// How far a pressed fill moves past its hovered one: a primary button's, a danger outline's.
 pub const MIX_PRESS_STEP: f32 = 0.18;
-/// How far a disabled button's fill moves towards the muted ground.
-pub const MIX_DISABLED_FILL: f32 = 0.65;
-/// How far a disabled button's text moves towards the surface.
-pub const MIX_DISABLED_TEXT: f32 = 0.6;
 /// How far a disabled mark (a tool button's icon, a link) fades into its ground
 /// ([`Palette::faint`](super::Palette::faint)).
 pub const MIX_FAINT: f32 = 0.5;

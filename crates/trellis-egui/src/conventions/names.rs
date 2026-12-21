@@ -161,8 +161,6 @@ pub const LOOK_NAMES: &[&str] = &[
     "MENU_MAX_WIDTH",
     "MENU_MIN_WIDTH",
     "MENU_TEXT_INSET",
-    "MIX_DISABLED_FILL",
-    "MIX_DISABLED_TEXT",
     "MIX_FAINT",
     "MIX_HOVER",
     "MIX_INAPPLICABLE",

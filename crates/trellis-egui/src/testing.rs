@@ -448,6 +448,12 @@ mod tests {
     /// The parts Trellis draws itself whose words say they are disabled, by name, with the
     /// words each paints.
     const FADED: &[(&str, &str, Faded)] = &[
+        ("Button", "Save", |ui| {
+            controls::Button::new("Save").show(ui);
+        }),
+        ("primary Button", "Run", |ui| {
+            controls::Button::new("Run").variant(ButtonVariant::Primary).show(ui);
+        }),
         ("MenuItem", "Open", |ui| {
             nav::MenuItem::new("Open").show(ui);
         }),
@@ -537,9 +543,9 @@ mod tests {
             .unwrap_or_else(|| panic!("{words} is painted"))
     }
 
-    /// Disabled with the `Ui`, each of [`FADED`] (menu entries, cards, a link, the navigation's
-    /// rows, an editor tab, the bars' items, the title bar's parts, an action pill) keeps its
-    /// ink and is faded by egui's opacity of the disabled `Ui` alone where the theme fades a
+    /// Disabled with the `Ui`, each of [`FADED`] (buttons, menu entries, cards, a link, the
+    /// navigation's rows, an editor tab, the bars' items, the title bar's parts, an action pill)
+    /// keeps its ink and is faded by egui's opacity of the disabled `Ui` alone where the theme fades a
     /// disabled `Ui`: never twice. Under high contrast nothing fades: their words are in the
     /// look's disabled colour, whole, and italic.
     #[test]

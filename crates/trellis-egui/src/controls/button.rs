@@ -6,10 +6,10 @@
 use crate::icons::{self, Icon};
 use crate::look::{
     ACTION_SIZE, CONTROL_HEIGHT, COUNTED_OVERLAP, COUNTED_PADDING, DISMISS_SIZE, DisabledStyle, ICON_SIZE, ICON_SMALL,
-    MIX_DISABLED_FILL, MIX_DISABLED_TEXT, MIX_HOVER, MIX_PRESS, MIX_PRESS_STEP, Palette, RADIUS, ROW_HEIGHT,
-    SMALL_SIZE, SPACE_XXS, focus_ring_for, mix, press_from,
+    MIX_HOVER, MIX_PRESS, MIX_PRESS_STEP, Palette, RADIUS, ROW_HEIGHT, SMALL_SIZE, SPACE_XXS, focus_ring_for, mix,
+    press_from,
 };
-use egui::{Color32, ImageSource, IntoAtoms, Rect, Response, RichText, Sense, Stroke, Ui, Vec2};
+use egui::{Color32, ImageSource, IntoAtoms, Rect, Response, RichText, Sense, Ui, Vec2};
 
 /// A button's look.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -74,25 +74,18 @@ impl ButtonVariant {
     }
 }
 
-/// A disabled button's fill and text from its resting `fill` and `text`, where egui fades the
-/// disabled `Ui`: faded towards the muted ground and the surface. Where it does not (high
-/// contrast), the look's [`DisabledStyle`] is drawn instead ([`scoped`]).
-fn disabled_colours(colours: &Palette, fill: Color32, text: Color32) -> (Color32, Color32) {
-    let fill = if fill == Color32::TRANSPARENT { fill } else { mix(fill, colours.muted, MIX_DISABLED_FILL) };
-    (fill, mix(text, colours.surface, MIX_DISABLED_TEXT))
-}
-
 /// Run `add` with egui's widget visuals in `variant`'s colours for each state (resting,
 /// hovered, pressed, disabled), leaving the states themselves to egui; the following
-/// controls keep their own look. Disabled where the look has a [`DisabledStyle`], every state
-/// is drawn in it with no edge: the caller dashes the edge ([`outline`]).
+/// controls keep their own look. Disabled, every state is the resting one, which egui's fade
+/// of the disabled `Ui` alone fades ([`Palette::disabled_alpha`]); where the look has a
+/// [`DisabledStyle`] instead, every state is drawn in it with no edge: the caller dashes the
+/// edge ([`outline`]).
 fn scoped<R>(ui: &mut Ui, variant: ButtonVariant, add: impl FnOnce(&mut Ui) -> R) -> R {
     let enabled = ui.is_enabled();
     let colours = Palette::of(ui);
     let disabled = DisabledStyle::of(ui);
     ui.scope(|ui| {
         let (fill, hover, pressed, text, border) = variant.colours(&colours);
-        let (disabled_fill, disabled_text) = disabled_colours(&colours, fill, text);
         let secondary = variant == ButtonVariant::Secondary;
         let visuals = ui.visuals_mut();
         // egui picks the state for pointer, keyboard focus and activation.
@@ -104,18 +97,12 @@ fn scoped<R>(ui: &mut Ui, variant: ButtonVariant, add: impl FnOnce(&mut Ui) -> R
                 pressed,
                 colours.press_line(if secondary { colours.accent_ink } else { border }),
             ),
-            (&mut visuals.widgets.noninteractive, disabled_fill, colours.line(colours.border)),
+            (&mut visuals.widgets.noninteractive, fill, colours.line(border)),
         ] {
-            state.weak_bg_fill = if enabled { background } else { disabled_fill };
+            state.weak_bg_fill = if enabled { background } else { fill };
             state.bg_fill = state.weak_bg_fill;
-            state.bg_stroke = if enabled {
-                stroke
-            } else if border == Color32::TRANSPARENT {
-                Stroke::NONE
-            } else {
-                colours.line(colours.border)
-            };
-            state.fg_stroke = colours.line(if enabled { text } else { disabled_text });
+            state.bg_stroke = if enabled { stroke } else { colours.line(border) };
+            state.fg_stroke = colours.line(text);
             state.corner_radius = RADIUS.into();
             state.expansion = 0.0;
             if let Some(style) = disabled {

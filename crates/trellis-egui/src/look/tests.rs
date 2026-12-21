@@ -200,7 +200,7 @@ fn faint_text_still_reads_under_high_contrast() {
         assert_eq!(alpha, palette.disabled_alpha(), "{}", theme.label());
         if !palette.is_high_contrast() {
             for ((what, ink), (_, ground)) in contract::inks_on_their_grounds(&palette) {
-                for amount in [MIX_FAINT, MIX_INAPPLICABLE, MIX_DISABLED_TEXT] {
+                for amount in [MIX_FAINT, MIX_INAPPLICABLE] {
                     let faint = palette.faint(ink, ground, amount);
                     assert_eq!(faint, mix(ink, ground, amount), "{}: {what}", theme.label());
                 }
