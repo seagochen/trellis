@@ -298,3 +298,113 @@ fn a_confirm_goes_ahead_on_enter_only_when_ready() {
         assert_eq!(answer, if ready { Decision::Confirmed } else { Decision::Open });
     }
 }
+
+/// What a modal's key is read through: egui's [`ModalResponse`] or a [`DialogResponse`].
+#[derive(Clone, Copy, Debug)]
+enum Through {
+    Modal,
+    Dialog,
+}
+
+/// A popup beside the modal as it is shown.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum PopupState {
+    None,
+    /// Open, and stays open.
+    Open,
+    /// Open as the modal is shown; the key closes it while the modal's contents are drawn.
+    ClosedByKey,
+}
+
+/// One frame of the modal "gated" (covered by the modal "cover" when `covered`) with `popup`:
+/// its two tries at `key`, read `through`.
+fn gated_frame(
+    ctx: &Context,
+    through: Through,
+    events: Vec<Event>,
+    covered: bool,
+    popup: PopupState,
+    key: egui::Key,
+) -> (bool, bool) {
+    let mut taken = (false, false);
+    frame_ctx(ctx, events, |ui| {
+        let ctx = ui.ctx();
+        if popup != PopupState::None {
+            egui::Popup::open_id(ctx, Id::new("a-popup"));
+        }
+        let contents = |ui: &mut Ui| {
+            if popup == PopupState::ClosedByKey && ui.input(|input| input.key_pressed(key)) {
+                egui::Popup::close_all(ui.ctx());
+            }
+        };
+        taken = match through {
+            Through::Modal => {
+                let shown = egui::Modal::new(Id::new("gated")).show(ctx, contents);
+                if covered {
+                    egui::Modal::new(Id::new("cover")).show(ctx, |ui| ui.label("cover"));
+                }
+                (crate::input::take_modal_key(&shown, key), crate::input::take_modal_key(&shown, key))
+            }
+            Through::Dialog => {
+                let shown = Dialog::custom("gated").show_custom(ctx, contents);
+                if covered {
+                    Dialog::custom("cover").show_custom(ctx, |ui| ui.label("cover"));
+                }
+                (shown.take_key(ctx, key), shown.take_key(ctx, key))
+            }
+        };
+    });
+    taken
+}
+
+/// Acceptance: egui's modal response and a dialog's response take a modal's key by the same
+/// rule: on top, with no popup open as it was shown, a plain press, once.
+#[test]
+fn a_modal_and_a_dialog_take_their_key_by_the_same_rule() {
+    let ctrl =
+        |key| Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::COMMAND };
+    for k in [egui::Key::Escape, egui::Key::Enter] {
+        let cases = [
+            ("on top", vec![key(k)], false, PopupState::None, (true, false)),
+            ("nothing pressed", Vec::new(), false, PopupState::None, (false, false)),
+            ("with a modifier", vec![ctrl(k)], false, PopupState::None, (false, false)),
+            ("covered by another modal", vec![key(k)], true, PopupState::None, (false, false)),
+            ("a popup open", vec![key(k)], false, PopupState::Open, (false, false)),
+            ("its popup closed by the key", vec![key(k)], false, PopupState::ClosedByKey, (false, false)),
+        ];
+        for (case, events, covered, popup, expected) in cases {
+            for through in [Through::Modal, Through::Dialog] {
+                let ctx = themed(false);
+                // egui ranks a modal shown for the first time under the one it knew: from the
+                // next frame on.
+                for _ in 0..3 {
+                    gated_frame(&ctx, through, Vec::new(), covered, popup, k);
+                }
+                let taken = gated_frame(&ctx, through, events.clone(), covered, popup, k);
+                assert_eq!(taken, expected, "{case}, {k:?}, through {through:?}");
+            }
+        }
+    }
+}
+
+/// Acceptance: a dialog closed this frame takes no key, so it never also goes ahead; the key
+/// is left in the input.
+#[test]
+fn a_cancelled_dialog_takes_no_key() {
+    let ctx = themed(false);
+    let mut seen = (true, false);
+    for events in [Vec::new(), vec![key(egui::Key::Escape), key(egui::Key::Enter)]] {
+        frame_ctx(&ctx, events, |ui| {
+            let ctx = ui.ctx();
+            let shown = Dialog::new("closing", "Title").show_custom(ctx, |ui| ui.label("body"));
+            let taken = shown.take_key(ctx, egui::Key::Enter);
+            let left = ctx.input(|input| input.key_pressed(egui::Key::Enter));
+            seen = (shown.cancelled && !taken, left);
+        });
+    }
+    assert_eq!(seen, (true, true), "cancelled by Escape, Enter not taken");
+    let response = DialogResponse { inner: (), cancelled: true, is_top_modal: true, any_popup_open: false };
+    frame_ctx(&ctx, vec![key(egui::Key::Enter)], |ui| {
+        assert!(!response.take_key(ui.ctx(), egui::Key::Enter));
+    });
+}

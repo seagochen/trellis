@@ -18,7 +18,8 @@
 //!   top popup ([`keys_reach_popup`], [`take_popup_key`]).
 //! - Escape and Enter are taken by the innermost holder, drawn first ([`take_key`]): the
 //!   dialog or window around it never sees them. A modal takes its own keys as it was shown:
-//!   the top one, with no popup open ([`take_modal_key`]).
+//!   the top one, with no popup open ([`take_modal_key`], and for a dialog
+//!   [`DialogResponse::take_key`](crate::dialog::DialogResponse::take_key)).
 
 use egui::{Context, Key, LayerId, ModalResponse, Modifiers, Pos2, Rect, Response, Ui};
 
@@ -115,7 +116,14 @@ pub fn take_popup_key(ui: &Ui, key: Key) -> bool {
 /// open: a popup that this key closed while the modal's contents were drawn was still open
 /// then, and keeps it.
 pub fn take_modal_key<T>(modal: &ModalResponse<T>, key: Key) -> bool {
-    modal.is_top_modal && !modal.any_popup_open && consume(&modal.response.ctx, key)
+    take_shown_modal_key(&modal.response.ctx, modal.is_top_modal, modal.any_popup_open, key)
+}
+
+/// Take `key`, pressed this frame without modifiers, for a modal that, as it was shown, was
+/// the top one (`is_top_modal`) with a popup open or not (`any_popup_open`): the rule of
+/// [`take_modal_key`] and of [`DialogResponse::take_key`](crate::dialog::DialogResponse::take_key).
+pub(crate) fn take_shown_modal_key(ctx: &Context, is_top_modal: bool, any_popup_open: bool, key: Key) -> bool {
+    is_top_modal && !any_popup_open && consume(ctx, key)
 }
 
 /// Take `key`, pressed this frame without modifiers, from the frame's input.
