@@ -1,7 +1,8 @@
 //! B8 selectors.
 //!
 //! A control that picks one of several values edits the caller's `&mut T` in place, takes its
-//! choices as `(value, text)` pairs from any iterator, and answers with a `Response` that is
+//! choices as `(value, text)` pairs (or what such a pair converts into, a segmented control's
+//! `Segment`) from any iterator, and answers with a `Response` that is
 //! `changed()` when the pick changed the value (egui's `selectable_value`). No public function
 //! takes the old `&[(String, String)]` list of choices, and the one drop-down is
 //! `controls::combo_box`.

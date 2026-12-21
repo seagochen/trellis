@@ -243,33 +243,84 @@ pub fn more_below<R>(ui: &Ui, output: &egui::scroll_area::ScrollAreaOutput<R>) {
 /// around `contents`: a click on it (not on its buttons, which stay on top) chooses it, its
 /// border stronger under the pointer; `selected` is outlined in the accent. Disabled with the
 /// `Ui` ([`enabled`](super::enabled)), it cannot be chosen, and its contents are disabled with
-/// it; where the look has a [`DisabledStyle`] its edge is dashed.
+/// it; where the look has a [`DisabledStyle`] its edge is dashed. A card that cannot be chosen
+/// while what it holds still works is a [`ChoiceCard`] made not selectable.
 pub fn choice_card(ui: &mut Ui, selected: bool, contents: impl FnOnce(&mut Ui)) -> Response {
-    let palette = Palette::of(ui);
-    let choosable = ui.is_enabled();
-    let disabled = DisabledStyle::of(ui);
-    let sense = if choosable { egui::Sense::click() } else { egui::Sense::hover() };
-    let scoped = ui.scope_builder(egui::UiBuilder::new().sense(sense), |ui| {
-        let hovered = choosable && ui.response().hovered();
-        let mut frame = card_frame(ui);
-        if selected {
-            frame = frame.fill(palette.accent_soft).stroke(palette.emphasis_line(palette.accent_ink));
-        } else if hovered {
-            frame = frame.stroke(palette.line(palette.border_strong));
-        }
-        if disabled.is_some() {
-            frame.stroke.color = Color32::TRANSPARENT;
-        }
-        let shown = frame.show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.style_mut().interaction.selectable_labels = false;
-            contents(ui);
+    ChoiceCard::new(selected).show(ui, contents)
+}
+
+/// A card chosen by a click, as [`choice_card`] draws it, set up and then shown
+/// ([`ChoiceCard::show`]): selected or not, and selectable or not. One that is not selectable
+/// cannot be chosen while what it holds stays usable (a choice not available here whose card
+/// still has a link to why, or a field to fix it): it takes no click and no keyboard focus,
+/// the pointer over it is no hand and its border does not strengthen. Nothing in it is
+/// disabled or faded; where the look has a [`DisabledStyle`] its edge is dashed, a mark that
+/// is not colour. Disabled with the `Ui` ([`enabled`](super::enabled)), it and its contents
+/// are disabled together, selectable or not.
+///
+/// ```no_run
+/// # fn draw(ui: &mut egui::Ui, chosen: &mut bool, ready: bool) {
+/// use trellis_egui::{controls, layout};
+/// let card = layout::ChoiceCard::new(*chosen).selectable(ready).show(ui, |ui| {
+///     ui.label("Remote runner");
+///     if !ready && controls::text_link(ui, "Set up a connection").clicked() {
+///         // Open the connection settings.
+///     }
+/// });
+/// if card.clicked() {
+///     *chosen = true;
+/// }
+/// # }
+/// ```
+#[must_use = "a choice card shows nothing until `show`"]
+pub struct ChoiceCard {
+    selected: bool,
+    selectable: bool,
+}
+
+impl ChoiceCard {
+    /// A card outlined in the accent when `selected`, selectable.
+    pub fn new(selected: bool) -> Self {
+        Self { selected, selectable: true }
+    }
+
+    /// Chosen by a click or from the keyboard only when `selectable`; what it holds works
+    /// either way.
+    pub fn selectable(self, selectable: bool) -> Self {
+        Self { selectable, ..self }
+    }
+
+    /// Add it around `contents`. Its response: clicked when chosen, never while it is not
+    /// selectable or disabled.
+    pub fn show(self, ui: &mut Ui, contents: impl FnOnce(&mut Ui)) -> Response {
+        let palette = Palette::of(ui);
+        let choosable = self.selectable && ui.is_enabled();
+        // A card that cannot be chosen, disabled or not selectable, is edged in dashes where the
+        // look has a style for it; elsewhere it shows no hover and no hand, and nothing fades.
+        let dashed = if choosable { None } else { palette.disabled_style() };
+        let sense = if choosable { egui::Sense::click() } else { egui::Sense::hover() };
+        let scoped = ui.scope_builder(egui::UiBuilder::new().sense(sense), |ui| {
+            let hovered = choosable && ui.response().hovered();
+            let mut frame = card_frame(ui);
+            if self.selected {
+                frame = frame.fill(palette.accent_soft).stroke(palette.emphasis_line(palette.accent_ink));
+            } else if hovered {
+                frame = frame.stroke(palette.line(palette.border_strong));
+            }
+            if dashed.is_some() {
+                frame.stroke.color = Color32::TRANSPARENT;
+            }
+            let shown = frame.show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.style_mut().interaction.selectable_labels = false;
+                contents(ui);
+            });
+            if let Some(style) = dashed {
+                style.paint_outline(ui.painter(), shown.response.rect, f32::from(CARD_RADIUS));
+            }
         });
-        if let Some(style) = disabled {
-            style.paint_outline(ui.painter(), shown.response.rect, f32::from(CARD_RADIUS));
-        }
-    });
-    if choosable { scoped.response.on_hover_cursor(egui::CursorIcon::PointingHand) } else { scoped.response }
+        if choosable { scoped.response.on_hover_cursor(egui::CursorIcon::PointingHand) } else { scoped.response }
+    }
 }
 
 /// One of a few ways to go on, as a [`choice_card`]: `icon`, `title` in bold and what it

@@ -180,6 +180,15 @@ fn cards(ui: &mut Ui, state: &mut State) {
                 }
             });
             ui.add_space(tokens::SPACE_S);
+            // Not selectable: never chosen, while the link in it still works.
+            layout::ChoiceCard::new(false).selectable(false).show(ui, |ui| {
+                ui.label(RichText::new("From a remote runner").strong());
+                ui.horizontal(|ui| {
+                    caption(ui, "No runner connected.");
+                    controls::text_link(ui, "Connect one");
+                });
+            });
+            ui.add_space(tokens::SPACE_S);
             layout::surface::option_card(ui, Icon::Export, "Export", "Write the labels in a dataset format");
             layout::enabled(ui, false, |ui| {
                 layout::surface::option_card(ui, Icon::Merge, "Merge", "Not available for this project")

@@ -854,6 +854,155 @@ fn segments_and_tabs_take_the_keyboard_and_respect_a_disabled_ui() {
     assert_eq!(harness.state(), &(1, 2, false, 2), "disabled: nothing is picked");
 }
 
+/// The segments of the disabled-segment tests: Grid disabled, saying why.
+fn some_disabled() -> [Segment<u8>; 3] {
+    [Segment::new(0, "List"), Segment::new(1, "Grid").disabled("No grid for this view"), Segment::new(2, "Board")]
+}
+
+/// A disabled segment takes no click and no Enter, says its reason to assistive technology
+/// and is passed over by Tab; while it is the current one it stays raised until a click picks
+/// another, the one change answered.
+#[test]
+fn a_disabled_segment_is_passed_over_and_keeps_the_current_value() {
+    use egui::accesskit::Role;
+    use egui_kittest::kittest::NodeT;
+    let mut harness = egui_kittest::Harness::builder().build_ui_state(
+        |ui, state: &mut (u8, u32)| {
+            state.1 += u32::from(segmented(ui, &mut state.0, some_disabled()).changed());
+        },
+        (1, 0),
+    );
+    crate::look::Look::STANDARD.install(&harness.ctx);
+    harness.run();
+    let grid = harness.get_by_role_and_label(Role::Button, "Grid");
+    assert!(grid.accesskit_node().is_disabled());
+    assert_eq!(grid.accesskit_node().description().as_deref(), Some("No grid for this view"));
+    assert!(!harness.get_by_role_and_label(Role::Button, "List").accesskit_node().is_disabled());
+    harness.get_by_role_and_label(Role::Button, "Grid").click();
+    harness.run();
+    assert_eq!(harness.state(), &(1, 0), "a click on the disabled current one: nothing");
+    harness.get_by_role_and_label(Role::Button, "List").focus();
+    harness.run();
+    harness.key_press(Key::Tab);
+    harness.run();
+    assert!(harness.get_by_role_and_label(Role::Button, "Board").accesskit_node().is_focused(), "Tab passes Grid");
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert_eq!(harness.state(), &(2, 1), "Enter picks Board, one change");
+    harness.get_by_role_and_label(Role::Button, "Grid").click();
+    harness.run();
+    assert_eq!(harness.state(), &(2, 1), "a click on the disabled one: nothing");
+}
+
+/// While the disabled current segment is drawn it is the raised one, in every theme: its
+/// fill under it.
+#[test]
+fn a_disabled_current_segment_stays_raised() {
+    for theme in crate::look::Theme::ALL {
+        let palette = theme.palette();
+        let ctx = crate::testing::in_theme(theme);
+        let output = frame_ctx(&ctx, Vec::new(), |ui| {
+            segmented(ui, &mut 1, some_disabled());
+        });
+        let grid = painted_text(&output).into_iter().find(|(text, _)| text == "Grid").expect("Grid").1;
+        let raised = crate::testing::shapes(&output.shapes).into_iter().any(|shape| {
+            matches!(shape, Shape::Rect(rect)
+                if rect.rect.contains_rect(grid) && rect.fill.a() > 0 && rect.fill != palette.muted
+                    && rect.rect.height() <= CONTROL_HEIGHT)
+        });
+        assert!(raised, "{}: Grid raised", theme.label());
+    }
+}
+
+/// A group whose segments are all disabled takes no click and no focus and picks nothing; an
+/// empty group draws its track alone and answers nothing.
+#[test]
+fn an_all_disabled_or_empty_group_picks_nothing() {
+    let ctx = themed(false);
+    let all = || [(0_u8, "List"), (1, "Grid")].map(|(value, label)| Segment::new(value, label).disabled("Busy"));
+    let mut current = 0_u8;
+    let mut rect = Rect::NOTHING;
+    let mut changed = false;
+    frame_ctx(&ctx, Vec::new(), |ui| rect = segmented(ui, &mut current, all()).rect);
+    for at in [egui::pos2(rect.left() + 20.0, rect.center().y), egui::pos2(rect.right() - 20.0, rect.center().y)] {
+        for event in click(at) {
+            frame_ctx(&ctx, vec![event], |ui| changed |= segmented(ui, &mut current, all()).changed());
+        }
+    }
+    frame_ctx(&ctx, vec![key(Key::Tab)], |ui| changed |= segmented(ui, &mut current, all()).changed());
+    frame_ctx(&ctx, vec![key(Key::Enter)], |ui| changed |= segmented(ui, &mut current, all()).changed());
+    assert!(!changed && current == 0, "all disabled: nothing picked");
+    assert_eq!(ctx.memory(|memory| memory.focused()), None, "all disabled: no focus");
+    let mut empty = (Rect::NOTHING, true);
+    frame_ctx(&ctx, Vec::new(), |ui| {
+        let response = segmented(ui, &mut current, [] as [Segment<u8>; 0]);
+        empty = (response.rect, response.changed());
+    });
+    assert!(!empty.1 && empty.0.height() > 0.0, "{empty:?}");
+}
+
+/// The text shapes saying `words` among `output`'s, as (italic, glyph colour).
+fn text_style(output: &egui::FullOutput, words: &str) -> (bool, Color32) {
+    crate::testing::shapes(&output.shapes)
+        .into_iter()
+        .find_map(|shape| match shape {
+            Shape::Text(text) if text.galley.text() == words => {
+                let italic = text.galley.job.sections.iter().all(|section| section.format.italics);
+                let glyph = text.galley.rows.iter().flat_map(|row| &row.visuals.mesh.vertices).next()?.color;
+                let colour = if glyph == Color32::PLACEHOLDER { text.fallback_color } else { glyph };
+                Some((italic, colour))
+            }
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("{words} is painted"))
+}
+
+/// A disabled segment alone carries the disabled marks: under high contrast its words italic
+/// in the disabled colour and its own edge dashed, its neighbours as ever; elsewhere it is
+/// faded once by egui, and in a group disabled whole it is faded no more than its neighbours.
+#[test]
+fn a_disabled_segment_alone_carries_the_marks_and_is_faded_once() {
+    for theme in crate::look::Theme::ALL {
+        let palette = theme.palette();
+        let ctx = crate::testing::in_theme(theme);
+        let alone = frame_ctx(&ctx, Vec::new(), |ui| {
+            segmented(ui, &mut 0, some_disabled());
+        });
+        let whole = frame_ctx(&ctx, Vec::new(), |ui| {
+            crate::layout::enabled(ui, false, |ui| segmented(ui, &mut 0, some_disabled()));
+        });
+        let dashes = |output: &egui::FullOutput, colour| {
+            crate::testing::shapes(&output.shapes)
+                .into_iter()
+                .filter(|shape| {
+                    matches!(shape, Shape::LineSegment { stroke, .. }
+                        if stroke.color == colour && stroke.width == DISABLED_EDGE_WIDTH)
+                })
+                .count()
+        };
+        let (board, grid) = (text_style(&alone, "Board"), text_style(&alone, "Grid"));
+        assert!(!board.0, "{}: an enabled neighbour upright", theme.label());
+        assert_eq!(text_style(&whole, "Grid"), text_style(&whole, "Board"), "{}: no fade twice", theme.label());
+        match palette.disabled_style() {
+            Some(style) => {
+                assert_eq!(grid, (true, style.text), "{}", theme.label());
+                assert_eq!(board.1, palette.text_muted, "{}", theme.label());
+                assert!(dashes(&alone, style.border) > 4, "{}: the segment's dashed edge", theme.label());
+            }
+            None => {
+                assert_eq!(
+                    grid,
+                    (false, palette.text_muted.gamma_multiply(palette.disabled_alpha())),
+                    "{}",
+                    theme.label()
+                );
+                assert_eq!(board.1, palette.text_muted, "{}", theme.label());
+                assert_eq!(dashes(&alone, palette.text_muted), 0, "{}", theme.label());
+            }
+        }
+    }
+}
+
 /// Steps shrink proportionally when the row is too narrow for them.
 #[test]
 fn steps_fit_the_row() {
