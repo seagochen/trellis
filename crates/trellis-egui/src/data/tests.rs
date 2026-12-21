@@ -160,6 +160,47 @@ fn characters_typed_a_frame_apart_into_a_fresh_edit_are_all_kept() {
     }
 }
 
+/// An edit begun by a double click, Enter or F2 places its field in the frame it begins, so
+/// the keyboard never goes to a widget that is not there: with AccessKit on (as a screen
+/// reader turns it on), focus on a missing node is refused. The field holds the keyboard,
+/// and what is typed next is kept.
+#[test]
+fn an_edit_begun_any_way_gives_the_keyboard_only_to_a_field_that_is_there() {
+    type Kept = (Cells, TableState, Pos2);
+    // One event a frame, a fiftieth of a second apart, so two clicks make a double click.
+    let send = |harness: &mut egui_kittest::Harness<'_, Kept>, events: Vec<Event>| {
+        for event in events {
+            harness.input_mut().events.push(event);
+            harness.step();
+        }
+        harness.run_steps(2);
+    };
+    for begin in ["double click", "Enter", "F2"] {
+        let model = Cells::of(&[&["alpha", "1"], &["beta", "2"]]);
+        let mut harness =
+            egui_kittest::Harness::builder().with_size(egui::vec2(400.0, 200.0)).with_step_dt(0.02).build_ui_state(
+                |ui, (model, state, origin): &mut Kept| {
+                    *origin = ui.max_rect().min;
+                    table(ui, "table", model, state, None);
+                },
+                (model, TableState::default(), Pos2::ZERO),
+            );
+        harness.step();
+        let at = cell_at(harness.state().2, 0, 64.0);
+        send(&mut harness, click(at));
+        let events = match begin {
+            "double click" => click(at).into_iter().skip(1).collect(),
+            "Enter" => vec![key(Key::Enter)],
+            _ => vec![key(Key::F2)],
+        };
+        send(&mut harness, events);
+        assert!(harness.state().1.editing(), "{begin}");
+        send(&mut harness, vec![Event::Text("x".into())]);
+        let (model, state, _) = harness.state();
+        assert_eq!(state.pending_edit(model), Some((0, 0, "x")), "{begin}");
+    }
+}
+
 /// Two tables in one `ui`, told apart by their salts, have ids of their own: egui finds no
 /// clash, which it does find when both have the same salt.
 #[test]
