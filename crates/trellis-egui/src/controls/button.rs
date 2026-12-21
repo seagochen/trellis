@@ -74,6 +74,18 @@ impl ButtonVariant {
     }
 }
 
+impl ButtonVariant {
+    /// The ink of the keys after a button's words ([`Button::keys`]): the quieter text on the
+    /// variants drawn on the surface, the words' own ink on a solid fill, where the quieter
+    /// text would not read.
+    fn keys_ink(self, colours: &Palette) -> Color32 {
+        match self {
+            Self::Secondary | Self::DangerOutline | Self::DangerGhost => colours.text_muted,
+            Self::Primary | Self::Danger | Self::Success => self.colours(colours).3,
+        }
+    }
+}
+
 /// Run `add` with egui's widget visuals in `variant`'s colours for each state (resting,
 /// hovered, pressed, disabled), leaving the states themselves to egui; the following
 /// controls keep their own look. Disabled, every state is the resting one, which egui's fade
@@ -120,15 +132,6 @@ fn scoped<R>(ui: &mut Ui, variant: ButtonVariant, add: impl FnOnce(&mut Ui) -> R
     .inner
 }
 
-/// Add `button` (an egui button made here: words, an icon atom, a size of its own) in
-/// `variant`'s colours, ringed outside when it has the keyboard focus.
-fn styled(ui: &mut Ui, button: egui::Button<'_>, variant: ButtonVariant) -> Response {
-    let response = scoped(ui, variant, |ui| ui.add(button));
-    outline(ui, &response);
-    ring_outside(ui, &response);
-    response
-}
-
 /// A framed control's dashed edge while disabled where the look has a [`DisabledStyle`]:
 /// told from an enabled one by more than colour.
 pub(crate) fn outline(ui: &Ui, response: &Response) {
@@ -161,8 +164,8 @@ enum Face<'a> {
 }
 
 /// A framed button in the look, set up and then shown ([`Button::show`], or `ui.add`):
-/// words in a [`ButtonVariant`] (secondary unless set), an icon before them, compact for a
-/// tool row. The colours of each state, the sizes, the focus ring and the accessible name
+/// words in a [`ButtonVariant`] (secondary unless set), an icon before them, the keys of its
+/// shortcut after them, compact for a tool row. The colours of each state, the sizes, the focus ring and the accessible name
 /// are drawn here. The one-word shortcuts are [`primary_button`], [`secondary_button`] and
 /// [`danger_button`]; the frameless buttons of a tool bar are [`IconAction`]s.
 ///
@@ -180,6 +183,9 @@ enum Face<'a> {
 /// if Button::new("Run").icon(Icon::Play).variant(ButtonVariant::Primary).show(ui).clicked() {
 ///     // Run it.
 /// }
+/// if Button::new("New instance").icon(Icon::Add).keys("N").show(ui).clicked() {
+///     // Add an instance.
+/// }
 /// ui.add_enabled(false, Button::new("Retry").compact());
 /// # }
 /// ```
@@ -189,6 +195,7 @@ pub struct Button<'a> {
     variant: ButtonVariant,
     compact: bool,
     min_size: Option<Vec2>,
+    keys: String,
 }
 
 impl<'a> Button<'a> {
@@ -204,7 +211,7 @@ impl<'a> Button<'a> {
     }
 
     fn of(face: Face<'a>) -> Self {
-        Self { face, variant: ButtonVariant::Secondary, compact: false, min_size: None }
+        Self { face, variant: ButtonVariant::Secondary, compact: false, min_size: None, keys: String::new() }
     }
 
     /// In `variant`'s look.
@@ -230,6 +237,17 @@ impl<'a> Button<'a> {
         Self { compact: true, ..self }
     }
 
+    /// With `keys` after its words, quieter (in the look's disabled colour while disabled where
+    /// it has one): the shortcut that does the same, as people read it, already written
+    /// ([`crate::shortcuts::keys_text`]). Shown only: the button registers no shortcut, which
+    /// stays the program's to bind ([`crate::shortcuts`]). Part of the same button, one click
+    /// target named by its words, the keys its keyboard shortcut to assistive technology, and
+    /// measured with it, compact too, so nothing is cut; empty, nothing is added. A button
+    /// showing only an icon ([`Button::icon_only`]) shows no keys: its tooltip says them.
+    pub fn keys(self, keys: impl Into<String>) -> Self {
+        Self { keys: keys.into(), ..self }
+    }
+
     /// At least `size` (the controls' height, or a row's when compact, unless set).
     pub fn min_size(self, size: Vec2) -> Self {
         Self { min_size: Some(size), ..self }
@@ -245,8 +263,10 @@ impl<'a> Button<'a> {
         }
         let (words, room) = match &self.face {
             Face::Words { text, icon } => {
-                let room = if icon.is_some() { ICON_SIZE + ui.spacing().icon_spacing } else { 0.0 };
-                (RichText::new(text).size(SMALL_SIZE), room)
+                let gap = ui.spacing().icon_spacing;
+                let mark = if icon.is_some() { ICON_SIZE + gap } else { 0.0 };
+                let keys = if self.keys.is_empty() { 0.0 } else { 2.0 * gap + text_width(ui, small(&self.keys)) };
+                (small(text), mark + keys)
             }
             Face::Icon { .. } => (RichText::new(""), ICON_SIZE),
         };
@@ -255,30 +275,55 @@ impl<'a> Button<'a> {
 
     /// Make the egui button for its face, at least `min_size`, and add it in its colours.
     fn add(self, ui: &mut Ui, min_size: Vec2) -> Response {
-        let Self { face, variant, compact, .. } = self;
+        let Self { face, variant, compact, keys, .. } = self;
+        let sized = |text: &str| if compact { small(text) } else { RichText::new(text) };
         let made = |atoms| egui_button(atoms, min_size, compact);
         match face {
-            Face::Words { text, icon: None } if compact => {
-                styled(ui, made(words(ui, RichText::new(text).size(SMALL_SIZE)).into_atoms()), variant)
-            }
-            Face::Words { text, icon: None } => styled(ui, made(words(ui, text).into_atoms()), variant),
-            Face::Words { text, icon: Some(icon) } => {
-                let id = ui.id().with((if compact { "trellis-compact-icon-text" } else { "trellis-icon-text" }, &text));
-                let mark = egui::Atom::custom(id, Vec2::splat(ICON_SIZE));
-                let atoms = if compact {
-                    (mark, words(ui, RichText::new(text).size(SMALL_SIZE))).into_atoms()
-                } else {
-                    (mark, words(ui, text)).into_atoms()
-                };
-                atom_button(ui, made(atoms), id, icon, variant, None)
+            Face::Words { text, icon } => {
+                let mark = icon.map(|icon| {
+                    let salt = if compact { "trellis-compact-icon-text" } else { "trellis-icon-text" };
+                    (ui.id().with((salt, &text)), icon)
+                });
+                let mut atoms = egui::Atoms::default();
+                if let Some((id, _)) = &mark {
+                    atoms.push_right(egui::Atom::custom(*id, Vec2::splat(ICON_SIZE)));
+                }
+                atoms.push_right(words(ui, sized(&text)));
+                if keys.is_empty() {
+                    return atom_button(ui, made(atoms), mark, variant, None);
+                }
+                // Apart from the words by two gaps, at the right end of a button made wider.
+                let ink = DisabledStyle::of(ui).map_or_else(|| variant.keys_ink(&Palette::of(ui)), |style| style.text);
+                atoms.push_right(egui::Atom::grow());
+                atoms.push_right(sized(&keys).color(ink));
+                atom_button(ui, made(atoms), mark, variant, Some(Named { label: &text, keys: &keys }))
             }
             Face::Icon { icon, label } => {
                 let id = ui.id().with(("trellis-icon-button", &label));
                 let mark = egui::Atom::custom(id, Vec2::splat(ICON_SIZE));
-                atom_button(ui, made(mark.into_atoms()), id, icon, variant, Some(&label))
+                atom_button(
+                    ui,
+                    made(mark.into_atoms()),
+                    Some((id, icon)),
+                    variant,
+                    Some(Named { label: &label, keys: "" }),
+                )
             }
         }
     }
+}
+
+/// `text` in the small text of a compact button.
+fn small(text: &str) -> RichText {
+    RichText::new(text).size(SMALL_SIZE)
+}
+
+/// The width `text` takes on one line in a button.
+fn text_width(ui: &Ui, text: RichText) -> f32 {
+    egui::WidgetText::from(text)
+        .into_galley(ui, Some(egui::TextWrapMode::Extend), f32::INFINITY, egui::TextStyle::Button)
+        .size()
+        .x
 }
 
 /// egui's button showing `atoms`, at least `min_size`; never broken over lines when `compact`.
@@ -309,25 +354,35 @@ pub fn danger_button(ui: &mut Ui, text: impl Into<String>) -> Response {
     Button::new(text).variant(ButtonVariant::DangerOutline).show(ui)
 }
 
-/// Add `button` in `variant`'s colours and paint `icon` on its custom atom `id` in the text's
-/// colour; the button reads `label` to a screen reader when given (an icon alone says nothing).
+/// What a button says to assistive technology when its atoms alone would not: its `label`
+/// (an icon alone says nothing; words with keys would say the keys too), and its `keys` as its
+/// keyboard shortcut (none when empty).
+struct Named<'t> {
+    label: &'t str,
+    keys: &'t str,
+}
+
+/// Add `button` in `variant`'s colours and paint the icon of `mark` on its custom atom in the
+/// text's colour; named as `named` says when given.
 fn atom_button(
     ui: &mut Ui,
     button: egui::Button<'_>,
-    id: egui::Id,
-    icon: ImageSource<'_>,
+    mark: Option<(egui::Id, ImageSource<'_>)>,
     variant: ButtonVariant,
-    label: Option<&str>,
+    named: Option<Named<'_>>,
 ) -> Response {
     scoped(ui, variant, |ui| {
         let shown = button.atom_ui(ui);
-        let mark = shown.rect(id);
+        let mark = mark.and_then(|(id, icon)| Some((shown.rect(id)?, icon)));
         let response = shown.response;
-        if let Some(label) = label {
+        if let Some(Named { label, keys }) = named {
             let enabled = ui.is_enabled();
             response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, label));
+            if !keys.is_empty() {
+                ui.ctx().accesskit_node_builder(response.id, |node| node.set_keyboard_shortcut(keys));
+            }
         }
-        if let Some(rect) = mark {
+        if let Some((rect, icon)) = mark {
             let ink = ui.style().interact(&response).fg_stroke.color;
             icons::paint_raw(ui.painter(), rect, icon, ink);
         }

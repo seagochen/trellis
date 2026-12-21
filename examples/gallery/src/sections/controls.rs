@@ -2,16 +2,18 @@
 //! fields, chips (laid out, and painted where no widget is), toggles, sliders, choice lists,
 //! a caption opening its own menu, and the same controls enabled and disabled side by side.
 
-use egui::{Align2, Id, Pos2, Rect, Sense, Slider, Ui, Vec2};
+use egui::{Align2, Id, Key, Pos2, Rect, Sense, Slider, Ui, Vec2};
 use trellis::chart::RangePicker;
 use trellis::colormap::ValueHistogram;
 use trellis::egui::controls::{self, ButtonVariant, Suggestion};
 use trellis::egui::icons::Icon;
 use trellis::egui::layout;
 use trellis::egui::look::{self as tokens, Ink, Palette, Tone};
+use trellis::egui::shortcuts::{self, Mods, Shortcut};
 use trellis::egui::{canvas, nav, shell, words};
 
 use super::{caption, group};
+use crate::words::shortcut_words;
 
 /// What the page's controls hold.
 pub struct State {
@@ -63,6 +65,17 @@ impl State {
 const SUGGESTIONS: [(Icon, &str); 4] =
     [(Icon::Refresh, "refresh"), (Icon::Redo, "redo"), (Icon::Remote, "remote"), (Icon::Replace, "replace")];
 
+/// The shortcuts whose keys the buttons show.
+const SAVE: Shortcut = shortcuts::typed("gallery-save", &[shortcuts::chord(Key::S, Mods::Command)]);
+/// See [`SAVE`].
+const NEW_INSTANCE: Shortcut = shortcuts::keys("gallery-new-instance", &[shortcuts::plain(Key::N)]);
+/// See [`SAVE`].
+const FIND: Shortcut = shortcuts::typed("gallery-find", &[shortcuts::chord(Key::F, Mods::CommandShift)]);
+/// See [`SAVE`].
+const UNDO: Shortcut = shortcuts::keys("gallery-undo", &[shortcuts::chord(Key::Z, Mods::Command)]);
+/// See [`SAVE`].
+const REDO: Shortcut = shortcuts::keys("gallery-redo", &[shortcuts::chord(Key::Z, Mods::CommandShift)]);
+
 /// The choices of the combo boxes, as (value, label).
 fn choices() -> [(String, &'static str); 3] {
     [("detect", "Detection"), ("segment", "Segmentation"), ("caption", "Captioning")]
@@ -81,7 +94,8 @@ pub fn show(ui: &mut Ui, state: &mut State) {
     group(ui, "Enabled and disabled", disabled);
 }
 
-/// Every variant, at rest and disabled, and the buttons with icons.
+/// Every variant, at rest and disabled, the buttons with icons, and buttons with the keys of
+/// their shortcut (normal, after an icon, compact, disabled).
 fn buttons(ui: &mut Ui) {
     let trellis = words();
     ui.horizontal_wrapped(|ui| {
@@ -105,6 +119,16 @@ fn buttons(ui: &mut Ui) {
         let refresh = trellis.text("trellis-refresh");
         controls::Button::icon_only(Icon::Refresh, &refresh).show(ui).on_hover_text(&refresh);
         controls::text_link(ui, "A text link");
+    });
+    // The keys of each button's shortcut after its words, written by `shortcuts::keys_text`.
+    let keys = |shortcut: &Shortcut| shortcuts::keys_text(shortcut, shortcut_words);
+    ui.horizontal_wrapped(|ui| {
+        controls::Button::new("Save").keys(keys(&SAVE)).variant(ButtonVariant::Primary).show(ui);
+        controls::Button::new("New instance").icon(Icon::Add).keys(keys(&NEW_INSTANCE)).show(ui);
+        controls::Button::new("Find").keys(keys(&FIND)).compact().show(ui);
+        controls::Button::new("Undo").icon(Icon::Undo).keys(keys(&UNDO)).compact().show(ui);
+        ui.add_enabled(false, controls::Button::new("Redo").icon(Icon::Redo).keys(keys(&REDO)).compact());
+        caption(ui, "with the keys of their shortcut");
     });
 }
 

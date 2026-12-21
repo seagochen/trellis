@@ -305,3 +305,172 @@ fn an_icon_button_and_a_link_answer_clicks() {
     }
     assert_eq!(clicks.get(), (true, true));
 }
+
+/// The four faces keys are tried on: plain and icon-leading, normal and compact.
+fn keyed(icon: bool, compact: bool, keys: &str) -> Button<'static> {
+    let button = Button::new("New instance").keys(keys);
+    let button = if icon { button.icon(Icon::Add) } else { button };
+    if compact { button.compact() } else { button }
+}
+
+/// Where the text saying `words` is painted among `output`'s shapes, and its glyphs' colour.
+fn painted_words(output: &egui::FullOutput, words: &str) -> Option<(Rect, Color32)> {
+    crate::testing::shapes(&output.shapes).into_iter().find_map(|shape| match shape {
+        Shape::Text(text) if text.galley.text() == words => {
+            let glyph = text.galley.rows.iter().flat_map(|row| &row.visuals.mesh.vertices).next()?.color;
+            let colour = if glyph == Color32::PLACEHOLDER { text.fallback_color } else { glyph };
+            Some((Rect::from_min_size(text.pos, text.galley.size()), colour))
+        }
+        _ => None,
+    })
+}
+
+/// Keys widen a button, plain or after an icon, normal or compact, by what they take and the
+/// gaps before them, and are painted inside it after its words; empty keys add nothing, and
+/// longer keys widen it more. Its height stays the look's, in every theme.
+#[test]
+fn keys_widen_a_button_by_what_they_take_and_empty_keys_add_nothing() {
+    for theme in crate::look::Theme::ALL {
+        let ctx = crate::testing::in_theme(theme);
+        with_icons(&ctx);
+        for (icon, compact) in [(false, false), (true, false), (false, true), (true, true)] {
+            let name = format!("{} icon {icon} compact {compact}", theme.label());
+            let shown = |keys: &str| {
+                let mut rect = Rect::NOTHING;
+                let output = frame_ctx(&ctx, Vec::new(), |ui| rect = keyed(icon, compact, keys).show(ui).rect);
+                (rect, output)
+            };
+            let (none, _) = shown("");
+            let (empty, _) = shown("");
+            let (short, output) = shown("Ctrl+N");
+            let (long, long_output) = shown("Ctrl+Shift+Alt+F12");
+            assert_eq!(none, empty, "{name}: empty keys add nothing");
+            let height = if compact { ROW_HEIGHT } else { CONTROL_HEIGHT };
+            for rect in [none, short, long] {
+                assert!((rect.height() - height).abs() < 0.5, "{name}: {rect:?}");
+            }
+            let (label, _) = painted_words(&output, "New instance").expect("the words");
+            let (keys, _) = painted_words(&output, "Ctrl+N").expect("the keys");
+            let gap = 2.0 * crate::look::SPACE_S - 2.0 * SPACE_XXS;
+            assert!((short.width() - none.width() - keys.width() - gap).abs() < 1.0, "{name}: {none:?} {short:?}");
+            assert!(keys.left() >= label.right() + gap - 0.5, "{name}: after the words");
+            assert!(short.contains_rect(keys), "{name}: inside the button");
+            let (long_keys, _) = painted_words(&long_output, "Ctrl+Shift+Alt+F12").expect("the long keys");
+            assert!(long.width() > short.width() && long.contains_rect(long_keys), "{name}");
+        }
+    }
+}
+
+/// A compact button with keys is measured whole in a row that wraps: it stays on the line
+/// when it fits and goes whole to the next when it does not, never past the row's end.
+#[test]
+fn a_compact_button_with_keys_is_measured_whole_in_a_wrapping_row() {
+    let ctx = themed(false);
+    let mut width = 0.0;
+    frame_ctx(&ctx, Vec::new(), |ui| width = keyed(true, true, "Ctrl+Shift+N").show(ui).rect.width());
+    for (room, wraps) in [(width + 2.0, false), (width - 2.0, true)] {
+        let mut rects = (Rect::NOTHING, Rect::NOTHING, Rect::NOTHING);
+        frame_ctx(&ctx, Vec::new(), |ui| {
+            ui.set_max_width(300.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing.x = 0.0;
+                let filler = ui.add_sized([300.0 - room, 20.0], egui::Label::new("x"));
+                let button = keyed(true, true, "Ctrl+Shift+N").show(ui);
+                rects = (filler.rect, button.rect, ui.max_rect());
+            });
+        });
+        let (filler, button, row) = rects;
+        assert_eq!(button.top() >= filler.bottom(), wraps, "room {room}: {filler:?} {button:?}");
+        assert!(button.right() <= row.right() + 0.5, "room {room}: {button:?} {row:?}");
+    }
+}
+
+/// The keys are part of the one button: one accessible node named by its words with the keys
+/// as its keyboard shortcut, one click target that a click on the keys presses; the keys
+/// register no shortcut, and a disabled button takes neither click.
+#[test]
+fn keys_are_part_of_one_button_that_registers_no_shortcut() {
+    use egui::accesskit::Role;
+    use egui_kittest::kittest::{NodeT, Queryable};
+    let mut harness = egui_kittest::Harness::builder().build_ui_state(
+        |ui, state: &mut (bool, u32, Rect)| {
+            let response = crate::layout::enabled(ui, state.0, |ui| Button::new("Save").keys("Ctrl+S").show(ui)).inner;
+            state.1 += u32::from(response.clicked());
+            state.2 = response.rect;
+        },
+        (true, 0, Rect::NOTHING),
+    );
+    crate::look::Look::STANDARD.install(&harness.ctx);
+    harness.run();
+    assert_eq!(harness.query_all_by_role(Role::Button).count(), 1, "one button");
+    let button = harness.get_by_role_and_label(Role::Button, "Save");
+    assert_eq!(button.accesskit_node().data().keyboard_shortcut(), Some("Ctrl+S"));
+    assert!(harness.query_by_label("Ctrl+S").is_none(), "the keys are not a node of their own");
+    let rect = harness.state().2;
+    let on_keys = Pos2::new(rect.right() - SPACE_XXS * 6.0, rect.center().y);
+    harness.hover_at(on_keys);
+    harness.run();
+    harness.event(pointer(on_keys, true));
+    harness.run();
+    harness.event(pointer(on_keys, false));
+    harness.run();
+    assert_eq!(harness.state().1, 1, "a click on the keys presses it once");
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, Key::S);
+    harness.run();
+    assert_eq!(harness.state().1, 1, "the keys register no shortcut");
+    harness.state_mut().0 = false;
+    harness.run();
+    for at in [rect.center(), on_keys] {
+        for event in click(at) {
+            harness.event(event);
+            harness.run();
+        }
+    }
+    assert_eq!(harness.state().1, 1, "disabled: inert");
+}
+
+/// The keys' ink: the quieter text on the variants drawn on the surface, the words' own on a
+/// solid fill, readable on the button's ground in every theme; while disabled, the look's
+/// disabled colour where it has one, else the same ink faded once by egui.
+#[test]
+fn keys_read_on_every_variant_and_take_the_disabled_look() {
+    for theme in crate::look::Theme::ALL {
+        let palette = theme.palette();
+        let ctx = crate::testing::in_theme(theme);
+        for variant in ButtonVariant::ALL {
+            let name = format!("{} {variant:?}", theme.label());
+            let draw = |enabled: bool| {
+                frame_ctx(&ctx, Vec::new(), |ui| {
+                    crate::layout::enabled(ui, enabled, |ui| {
+                        Button::new("Save").keys("Ctrl+S").variant(variant).show(ui)
+                    });
+                })
+            };
+            let (_, ink) = painted_words(&draw(true), "Ctrl+S").expect("the keys");
+            assert_eq!(ink, variant.keys_ink(&palette), "{name}");
+            let (fill, ..) = variant.colours(&palette);
+            let ground = if fill.a() == 0 { palette.page } else { fill };
+            let ratio = crate::look::contrast_ratio(ink, ground);
+            assert!(ratio >= palette.ink_floor(), "{name}: {ratio:.2}");
+            let (_, disabled) = painted_words(&draw(false), "Ctrl+S").expect("the keys, disabled");
+            match palette.disabled_style() {
+                Some(style) => assert_eq!(disabled, style.text, "{name}"),
+                None => assert_eq!(disabled, ink.gamma_multiply(palette.disabled_alpha()), "{name}"),
+            }
+        }
+    }
+}
+
+/// A button showing only an icon shows no keys: as wide as without them, its tooltip says them.
+#[test]
+fn an_icon_only_button_ignores_keys() {
+    let ctx = themed(false);
+    with_icons(&ctx);
+    let mut rects = (Rect::NOTHING, Rect::NOTHING);
+    let output = frame_ctx(&ctx, Vec::new(), |ui| {
+        rects.0 = Button::icon_only(Icon::Add, "New instance").show(ui).rect;
+        rects.1 = Button::icon_only(Icon::Add, "New instance").keys("Ctrl+N").show(ui).rect;
+    });
+    assert_eq!(rects.0.size(), rects.1.size());
+    assert!(painted_words(&output, "Ctrl+N").is_none());
+}
