@@ -199,7 +199,7 @@ impl Gallery {
                 let item = MenuItem::new(name).checked(self.look.material == material);
                 // High contrast is always solid: glass waits until it is off.
                 let standard = self.look.contrast == Contrast::Standard;
-                if ui.add_enabled_ui(standard, |ui| item.show(ui)).inner.clicked() {
+                if layout::enabled(ui, standard, |ui| item.show(ui)).inner.clicked() {
                     self.look.material = material;
                 }
             }

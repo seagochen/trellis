@@ -403,14 +403,13 @@ fn foldable_and_choice_cards_answer_clicks() {
             let choice = choice_card(ui, false, |ui| {
                 ui.label("Local");
             });
-            let disabled = ui.add_enabled_ui(false, |ui| option_card(ui, icon(), "Remote", "Over SSH")).inner;
-            let unchoosable = ui
-                .add_enabled_ui(false, |ui| {
-                    choice_card(ui, false, |ui| {
-                        ui.label("Cloud");
-                    })
+            let disabled = crate::layout::enabled(ui, false, |ui| option_card(ui, icon(), "Remote", "Over SSH")).inner;
+            let unchoosable = crate::layout::enabled(ui, false, |ui| {
+                choice_card(ui, false, |ui| {
+                    ui.label("Cloud");
                 })
-                .inner;
+            })
+            .inner;
             let stat = stat_tile(ui, "mAP", "0.71");
             clicked.0 |= choice.clicked();
             clicked.1 |= disabled.clicked() || unchoosable.clicked();
@@ -576,8 +575,9 @@ fn an_outlined_frame_has_the_look_s_line_in_every_theme() {
 fn collapsing_frame(ctx: &Context, enabled: bool, events: Vec<Event>) -> (Rect, bool, egui::FullOutput) {
     let (mut header, mut opened) = (Rect::NOTHING, false);
     let output = crate::testing::frame_ctx(ctx, events, |ui| {
-        let shown =
-            ui.add_enabled_ui(enabled, |ui| collapsing("Extra options").id_salt("extra").show(ui, |ui| ui.label("in")));
+        let shown = crate::layout::enabled(ui, enabled, |ui| {
+            collapsing("Extra options").id_salt("extra").show(ui, |ui| ui.label("in"))
+        });
         header = shown.inner.header_response.rect;
         opened = shown.inner.body_returned.is_some();
     });

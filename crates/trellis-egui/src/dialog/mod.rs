@@ -87,7 +87,7 @@ pub fn confirm_actions(
     confirm: impl FnOnce(&mut Ui) -> Response,
     cancel: impl FnOnce(&mut Ui) -> Response,
 ) -> Decision {
-    let go = ui.add_enabled_ui(ready, confirm).inner;
+    let go = crate::layout::enabled(ui, ready, confirm).inner;
     if cancel(ui).clicked() {
         Decision::Cancelled
     } else if ready && go.enabled() && (go.clicked() || enter) {

@@ -33,11 +33,12 @@ pub enum Contrast {
     Standard,
     /// For people who need more: every text 7:1 on its ground, borders 3:1 against what is
     /// beside them, thicker borders and focus rings, states marked by more than colour (a
-    /// tone's icon and edge, a chosen row's bar, a chart's markers and dashes). Text that cannot
-    /// be used now (a disabled control, an entry or a step that does not apply) is exempt from
-    /// 7:1, as WCAG exempts inactive components, so that it stands back from what can be used;
-    /// it still keeps [`INK_CONTRAST`] on its ground as shown, so it reads ([`Palette::faint`],
-    /// [`Palette::disabled_alpha`]).
+    /// tone's icon and edge, a chosen row's bar, a chart's markers and dashes). A disabled
+    /// control is not faded: it keeps 7:1 in colours of its own and is told apart by more
+    /// than colour ([`Palette::disabled_style`]). Text that does not apply (an entry or a step
+    /// not reached) is exempt from 7:1, as WCAG exempts inactive components, so that it stands
+    /// back from what can be used; it still keeps [`INK_CONTRAST`] on its ground as shown, so
+    /// it reads ([`Palette::faint`]).
     High,
 }
 
@@ -421,11 +422,11 @@ impl Palette {
         self.by_contrast(mix(self.info_ink, opaque(self.surface), MIX_RESTING), self.info_ink)
     }
 
-    /// The ink of a disabled mark (a tool button's icon): the quieter text faded into the
-    /// surface, or under high contrast the quieter text itself, egui's fade of the disabled
-    /// `Ui` being the only one there ([`Palette::disabled_alpha`]).
+    /// The ink of a mark for something that cannot be used, drawn where nothing fades it: the
+    /// quieter text faded into the surface, or under high contrast the disabled style's icon
+    /// colour ([`Palette::disabled_style`]).
     pub(crate) fn disabled_ink(&self) -> Color32 {
-        self.by_contrast(mix(self.text_muted, self.surface, MIX_FAINT), self.text_muted)
+        self.disabled_style().map_or_else(|| mix(self.text_muted, self.surface, MIX_FAINT), |style| style.icon)
     }
 
     /// Whether this is a dark theme's palette.
@@ -471,7 +472,7 @@ impl Palette {
     }
 
     /// How opaque egui draws a disabled `Ui` in this theme: [`DISABLED_OPACITY`], or
-    /// [`DISABLED_OPACITY_HIGH`] under high contrast.
+    /// [`DISABLED_OPACITY_HIGH`] (not faded: [`Palette::disabled_style`]) under high contrast.
     pub fn disabled_alpha(&self) -> f32 {
         self.by_contrast(DISABLED_OPACITY, DISABLED_OPACITY_HIGH)
     }

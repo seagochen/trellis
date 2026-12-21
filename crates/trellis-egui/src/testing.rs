@@ -365,10 +365,11 @@ mod tests {
     ];
 
     /// The colour the text saying `words` that `part` paints in `ctx` is drawn in, enabled or
-    /// not: its glyphs' own, or the shape's colour for glyphs coloured by it.
-    fn text_ink(ctx: &egui::Context, words: &str, enabled: bool, part: Faded) -> egui::Color32 {
+    /// not (its glyphs' own, or the shape's colour for glyphs coloured by it), and whether it
+    /// is italic.
+    fn text_ink(ctx: &egui::Context, words: &str, enabled: bool, part: Faded) -> (egui::Color32, bool) {
         let output = frame_ctx(ctx, Vec::new(), |ui| {
-            ui.add_enabled_ui(enabled, part);
+            crate::layout::enabled(ui, enabled, part);
         });
         shapes(&output.shapes)
             .into_iter()
@@ -376,7 +377,8 @@ mod tests {
                 egui::Shape::Text(text) if text.galley.text() == words => {
                     let glyph = text.galley.rows.iter().flat_map(|row| &row.visuals.mesh.vertices).next()?.color;
                     let shape = text.override_text_color.unwrap_or(text.fallback_color);
-                    Some(if glyph == egui::Color32::PLACEHOLDER { shape } else { glyph })
+                    let italic = text.galley.job.sections.iter().all(|section| section.format.italics);
+                    Some((if glyph == egui::Color32::PLACEHOLDER { shape } else { glyph }, italic))
                 }
                 _ => None,
             })
@@ -385,21 +387,24 @@ mod tests {
 
     /// Disabled with the `Ui`, a menu entry, a submenu entry, an option card and a text menu
     /// button keep their ink and are faded by egui's opacity of the disabled `Ui` alone, as a
-    /// button is, in every theme (high contrast included): never twice.
+    /// button is, where the theme fades a disabled `Ui`: never twice. Under high contrast
+    /// nothing fades: their words are in the look's disabled colour, whole, and italic.
     #[test]
-    fn a_disabled_part_is_faded_once() {
+    fn a_disabled_part_fades_once_or_takes_the_disabled_style() {
         let mut wrong = Vec::new();
         for theme in Theme::ALL {
             let ctx = in_theme(theme);
-            let alpha = theme.palette().disabled_alpha();
+            let palette = theme.palette();
+            let style = palette.disabled_style();
             for (name, words, part) in FADED {
-                let ink = text_ink(&ctx, words, true, *part);
-                let faded = text_ink(&ctx, words, false, *part);
-                if faded != ink.gamma_multiply(alpha) {
-                    wrong.push(format!("{name} in {}: {faded:?}, enabled {ink:?}", theme.name()));
+                let (ink, upright) = text_ink(&ctx, words, true, *part);
+                let (shown, italic) = text_ink(&ctx, words, false, *part);
+                let expected = style.map_or(ink.gamma_multiply(palette.disabled_alpha()), |style| style.text);
+                if shown != expected || italic != style.is_some() || upright {
+                    wrong.push(format!("{name} in {}: {shown:?} (italic {italic}), enabled {ink:?}", theme.name()));
                 }
             }
         }
-        assert!(wrong.is_empty(), "faded twice: {wrong:#?}");
+        assert!(wrong.is_empty(), "drawn disabled wrong: {wrong:#?}");
     }
 }

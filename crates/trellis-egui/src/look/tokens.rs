@@ -59,8 +59,22 @@ pub const MIX_FAINT: f32 = 0.5;
 pub const MIX_INAPPLICABLE: f32 = 0.45;
 /// How opaque egui draws a disabled `Ui` (its `disabled_alpha`): egui's own.
 pub const DISABLED_OPACITY: f32 = 0.5;
-/// See [`DISABLED_OPACITY`]: under high contrast, where faint text still keeps [`INK_CONTRAST`].
-pub const DISABLED_OPACITY_HIGH: f32 = 0.8;
+/// See [`DISABLED_OPACITY`]: under high contrast, where a disabled control is not faded at all
+/// but drawn in its own colours ([`DisabledStyle`](super::DisabledStyle)), so nested disabled
+/// parts never fade twice.
+pub const DISABLED_OPACITY_HIGH: f32 = 1.0;
+/// The ink of a disabled control under high contrast in the light theme: a dark violet at
+/// [`TEXT_CONTRAST`] on every ground, apart from the text, the accent and the tones
+/// ([`DisabledStyle`](super::DisabledStyle)).
+pub const DISABLED_INK_HIGH: Color32 = Color32::from_rgb(0x5C, 0x40, 0x70);
+/// See [`DISABLED_INK_HIGH`]: in the dark theme, a light violet.
+pub const DISABLED_INK_HIGH_DARK: Color32 = Color32::from_rgb(0xB6, 0x9E, 0xC6);
+/// The width of a disabled control's dashed edge under high contrast.
+pub const DISABLED_EDGE_WIDTH: f32 = 1.5;
+/// How long each dash of a disabled control's edge is under high contrast.
+pub const DISABLED_DASH: f32 = 4.0;
+/// How long the gap between two dashes of a disabled control's edge is.
+pub const DISABLED_DASH_GAP: f32 = 3.0;
 /// How many steps [`Palette::faint`](super::Palette::faint) may take back towards the ink to keep
 /// it readable.
 pub const FAINT_STEPS: u8 = 8;

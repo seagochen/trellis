@@ -7,7 +7,7 @@
 use egui::{Color32, ImageSource, Rect, Response, RichText, Sense, Ui, Vec2};
 
 use crate::icons;
-use crate::look::{ICON_SIZE, MIX_FAINT, Palette, ROW_HEIGHT, SPACE_S, SPACE_XXS, focus_ring_for};
+use crate::look::{DisabledStyle, ICON_SIZE, MIX_FAINT, Palette, ROW_HEIGHT, SPACE_S, SPACE_XXS, focus_ring_for};
 
 /// `text` as a link, as tall as its line: a summary's “Show full content”, a link in a
 /// paragraph (set in the text's size and style the [`RichText`] gives; its colour is the
@@ -21,15 +21,14 @@ pub fn icon_link<'a>(ui: &mut Ui, icon: impl Into<ImageSource<'a>>, text: &str) 
     paint_link(ui, Some(icon.into()), RichText::new(text), ROW_HEIGHT)
 }
 
-/// The ink a link is drawn in: the accent's, faint while disabled ([`Palette::faint`]). Under
-/// high contrast, as a disabled button's text, egui's fade of the disabled `Ui` is the only
-/// one, which keeps it readable ([`Palette::disabled_alpha`]).
+/// The ink a link is drawn in: the accent's, faint while disabled ([`Palette::faint`]), or
+/// the look's [`DisabledStyle`] where it has one.
 fn link_ink(ui: &Ui) -> Color32 {
     let palette = Palette::of(ui);
-    if ui.is_enabled() || palette.is_high_contrast() {
-        palette.accent_ink
-    } else {
-        palette.faint(palette.accent_ink, palette.page, MIX_FAINT)
+    match DisabledStyle::of(ui) {
+        Some(style) => style.text,
+        None if ui.is_enabled() => palette.accent_ink,
+        None => palette.faint(palette.accent_ink, palette.page, MIX_FAINT),
     }
 }
 
@@ -38,7 +37,7 @@ fn link_ink(ui: &Ui) -> Color32 {
 fn paint_link(ui: &mut Ui, icon: Option<ImageSource<'_>>, text: RichText, height: f32) -> Response {
     let ink = link_ink(ui);
     let said = text.text().to_owned();
-    let galley = egui::WidgetText::from(text.color(ink)).into_galley(
+    let galley = egui::WidgetText::from(crate::controls::button::words(ui, text.color(ink))).into_galley(
         ui,
         Some(egui::TextWrapMode::Extend),
         f32::INFINITY,
@@ -110,7 +109,8 @@ mod tests {
             let clicked = std::cell::Cell::new(false);
             let run = |events: Vec<Event>| {
                 frame_ctx(&ctx, events, |ui| {
-                    let link = ui.add_enabled_ui(false, |ui| icon_link(ui, crate::testing::icon(), "New file")).inner;
+                    let link =
+                        crate::layout::enabled(ui, false, |ui| icon_link(ui, crate::testing::icon(), "New file")).inner;
                     rect.set(link.rect);
                     clicked.set(clicked.get() | link.clicked());
                 })

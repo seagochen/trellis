@@ -6,7 +6,8 @@
 //! they make up (`palette`, `theme`), the arithmetic of colours (`colour`), the scales and
 //! sizes (`tokens`, and a domain's own in [`chart`], [`annotate`], [`markdown`] and
 //! [`shell`]), egui's styles (`style`), what a drawing function's colour is (`ink`), the
-//! contrast [`contract`] and a program's colour [`scheme`]. Controls take no colour; a drawing
+//! contrast [`contract`], a program's colour [`scheme`] and how a disabled control is drawn
+//! (`disabled`: [`DisabledStyle`]). Controls take no colour; a drawing
 //! function (text, an icon, a border, a label, a chip) takes an [`Ink`], [`Fill`] or
 //! [`Edge`]: a palette slot, a data colour (a [`ClassColour`], one the program gives at run
 //! time entering through [`data_colour`]) or a colour of the program's own [`Scheme`], which
@@ -40,6 +41,7 @@ pub mod annotate;
 pub mod chart;
 mod colour;
 pub mod contract;
+mod disabled;
 mod focus;
 mod ink;
 pub mod markdown;
@@ -52,6 +54,7 @@ mod tokens;
 pub use annotate::AnnotateColours;
 pub use chart::{ChartColours, MarkerShape};
 pub use colour::{contrast_ratio, icon_depth, ink_on, least_contrast, mix, opaque, over, press_from};
+pub use disabled::DisabledStyle;
 pub use focus::{focus_ring_for, paint_focus_ring};
 pub use ink::{ClassColour, Edge, Fill, Ink, data_colour};
 pub use palette::{

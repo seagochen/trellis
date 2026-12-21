@@ -107,7 +107,7 @@ pub fn bindings_table(
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let reset = trellis.text("trellis-shortcuts-reset-all");
             let any = !overrides.is_empty();
-            if ui.add_enabled_ui(any, |ui| Button::new(reset).show(ui)).inner.clicked() {
+            if crate::layout::enabled(ui, any, |ui| Button::new(reset).show(ui)).inner.clicked() {
                 overrides.clear();
                 rebinding.refused = None;
                 changed = true;

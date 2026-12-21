@@ -196,7 +196,7 @@ fn every_icon_control_has_a_name_and_its_icon_none() {
     let harness = egui_kittest::Harness::new_ui(|ui| {
         crate::look::Look::STANDARD.install(ui.ctx());
         icon_action(ui, Icon::Undo, "Undo");
-        ui.add_enabled_ui(false, |ui| IconAction::new(Icon::Brush, "Brush").tooltip().show(ui));
+        crate::layout::enabled(ui, false, |ui| IconAction::new(Icon::Brush, "Brush").tooltip().show(ui));
         IconAction::new(Icon::Sync, "Sync").counts("↑1").show(ui);
         close_action(ui, "Close");
         more_action(ui, "More");

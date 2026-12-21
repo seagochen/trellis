@@ -329,10 +329,10 @@ fn menu_layout(enabled: bool, bar: bool, layout: Layout) -> egui_kittest::Harnes
                     choices.removed |= danger_menu_item(ui, "Remove").clicked();
                     menu_heading(ui, "Recent");
                 }
-                ui.add_enabled_ui(enabled, |ui| {
+                crate::layout::enabled(ui, enabled, |ui| {
                     submenu_item(ui, "Open recent", |ui| {
                         if matches!(layout, Layout::DisabledFirst) {
-                            ui.add_enabled_ui(false, |ui| MenuItem::new("Unavailable").show(ui));
+                            crate::layout::enabled(ui, false, |ui| MenuItem::new("Unavailable").show(ui));
                         }
                         for folder in ["folder-a", "folder-b"] {
                             if menu_item(ui, folder).clicked() {
@@ -478,7 +478,7 @@ fn entries(ui: &mut Ui, drawn: &mut Entries) {
     drawn.heading = row(ui, &mut |ui| {
         menu_heading(ui, "Clipboard");
     });
-    ui.add_enabled_ui(false, |ui| MenuItem::new("Paste").show(ui));
+    crate::layout::enabled(ui, false, |ui| MenuItem::new("Paste").show(ui));
     drawn.separator = row(ui, &mut |ui| {
         menu_separator(ui);
     });
@@ -630,7 +630,7 @@ fn a_disabled_item_is_never_chosen_and_a_checked_one_is_ticked() {
         with_icons(&ctx);
         let mut rects = (Rect::NOTHING, Rect::NOTHING);
         let output = frame_ctx(&ctx, Vec::new(), |ui| {
-            rects.0 = ui.add_enabled_ui(false, |ui| MenuItem::new("Paste").show(ui)).inner.rect;
+            rects.0 = crate::layout::enabled(ui, false, |ui| MenuItem::new("Paste").show(ui)).inner.rect;
             rects.1 = MenuItem::new("Wrap").checked(true).show(ui).rect;
         });
         let paste_ink = output.shapes.iter().find_map(|shape| match &shape.shape {
@@ -645,7 +645,7 @@ fn a_disabled_item_is_never_chosen_and_a_checked_one_is_ticked() {
         let mut chosen = false;
         for event in click(rects.0.center()) {
             frame_ctx(&ctx, vec![event], |ui| {
-                chosen |= ui.add_enabled_ui(false, |ui| MenuItem::new("Paste").show(ui)).inner.clicked();
+                chosen |= crate::layout::enabled(ui, false, |ui| MenuItem::new("Paste").show(ui)).inner.clicked();
             });
         }
         assert!(!chosen, "{dark}: a disabled item is not chosen");
@@ -715,7 +715,7 @@ fn segments_and_tabs_take_the_keyboard_and_respect_a_disabled_ui() {
     let mut harness = egui_kittest::Harness::builder().build_ui_state(
         move |ui, state: &mut (u8, u8, bool, u32)| {
             let (segment, tab, enabled, changes) = state;
-            ui.add_enabled_ui(*enabled, |ui| {
+            crate::layout::enabled(ui, *enabled, |ui| {
                 *changes += u32::from(segmented(ui, segment, options).changed());
                 *changes += u32::from(tab_bar(ui, tab, options).changed());
             });

@@ -1,10 +1,11 @@
 //! Controls: every button variant at rest and disabled, the tool buttons, the fields, number
-//! fields, chips (laid out, and painted where no widget is), toggles, sliders, choice lists
-//! and a caption opening its own menu.
+//! fields, chips (laid out, and painted where no widget is), toggles, sliders, choice lists,
+//! a caption opening its own menu, and the same controls enabled and disabled side by side.
 
 use egui::{Align2, Rect, Sense, Slider, Ui, Vec2};
 use trellis::egui::controls::{self, ButtonVariant, Suggestion};
 use trellis::egui::icons::Icon;
+use trellis::egui::layout;
 use trellis::egui::look::{self as tokens, Ink, Tone};
 use trellis::egui::{nav, words};
 
@@ -75,6 +76,7 @@ pub fn show(ui: &mut Ui, state: &mut State) {
     group(ui, "Chips", chips);
     group(ui, "Painted chips", painted_chips);
     group(ui, "Toggles, sliders and choices", |ui| choosing(ui, state));
+    group(ui, "Enabled and disabled", disabled);
 }
 
 /// Every variant, at rest and disabled, and the buttons with icons.
@@ -87,7 +89,7 @@ fn buttons(ui: &mut Ui) {
     });
     ui.horizontal_wrapped(|ui| {
         for variant in ButtonVariant::ALL {
-            ui.add_enabled_ui(false, |ui| controls::Button::new(format!("{variant:?}")).variant(variant).show(ui));
+            layout::enabled(ui, false, |ui| controls::Button::new(format!("{variant:?}")).variant(variant).show(ui));
         }
         caption(ui, "disabled");
     });
@@ -113,7 +115,7 @@ fn tools(ui: &mut Ui) {
             .show(ui)
             .on_hover_text("IconAction, selected");
         controls::IconAction::new(Icon::Filter, "IconAction with a tooltip").tooltip().show(ui);
-        ui.add_enabled_ui(false, |ui| {
+        layout::enabled(ui, false, |ui| {
             controls::IconAction::new(Icon::Trash, "IconAction with a tooltip, disabled").tooltip().show(ui)
         });
         controls::IconAction::new(Icon::Sync, "Sync").counts("3↓ 1↑").show(ui);
@@ -123,7 +125,7 @@ fn tools(ui: &mut Ui) {
         let square = Vec2::splat(tokens::CONTROL_HEIGHT);
         controls::Button::icon_only(Icon::Play, "Play").min_size(square).show(ui);
         controls::Button::icon_only(Icon::Pause, "Pause").variant(ButtonVariant::Primary).min_size(square).show(ui);
-        ui.add_enabled_ui(false, |ui| controls::Button::icon_only(Icon::Stop, "Stop").min_size(square).show(ui));
+        layout::enabled(ui, false, |ui| controls::Button::icon_only(Icon::Stop, "Stop").min_size(square).show(ui));
     });
     caption(ui, "Hover a button for its name; every one is named for screen readers, its icon hidden from them.");
 }
@@ -215,6 +217,7 @@ fn numbers(ui: &mut Ui, state: &mut State) {
         ui.add(controls::number_field(&mut state.scale).range(0.0..=4.0).speed(0.05).decimals(2).prefix("× "));
         ui.add_space(tokens::SPACE_L);
         let mut fixed = 3_u32;
+        // `add_enabled` keeps it in the wrapping row; the field takes its disabled look itself.
         ui.add_enabled(false, controls::number_field(&mut fixed).suffix(" threads"));
         caption(ui, "disabled");
     });
@@ -257,7 +260,7 @@ fn choosing(ui: &mut Ui, state: &mut State) {
         ui.add_space(tokens::SPACE_L);
         controls::slider(ui, Slider::new(&mut state.amount, 0.0..=100.0).text("Opacity"));
         let mut fixed = 60.0_f32;
-        ui.add_enabled_ui(false, |ui| controls::slider(ui, Slider::new(&mut fixed, 0.0..=100.0).text("disabled")));
+        layout::enabled(ui, false, |ui| controls::slider(ui, Slider::new(&mut fixed, 0.0..=100.0).text("disabled")));
     });
     ui.add_space(tokens::SPACE_S);
     ui.horizontal_wrapped(|ui| {
@@ -276,6 +279,48 @@ fn choosing(ui: &mut Ui, state: &mut State) {
             [] as [(String, &str); 0],
         );
     });
+}
+
+/// The same controls enabled, then disabled with `layout::enabled`: framed controls, an egui
+/// text field, a toggle, a combo box, a number field, tool buttons, a link, a segmented
+/// control, tabs and menu entries, with a note that keeps its ink. Under high contrast the
+/// disabled ones keep 7:1 in the look's disabled colour, their edges dashed, their words
+/// italic and ⊘ after a menu entry; elsewhere egui fades them.
+fn disabled(ui: &mut Ui) {
+    for on in [true, false] {
+        layout::enabled(ui, on, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                controls::primary_button(ui, "Save");
+                controls::secondary_button(ui, "Export…");
+                let mut name = "run-042".to_string();
+                ui.add(controls::text_field(&mut name).desired_width(tokens::NUMBER_FIELD_WIDTH));
+                let mut autosave = true;
+                controls::toggle(ui, &mut autosave, "Autosave");
+                let mut format = "png".to_string();
+                let formats = [("png", "PNG"), ("tiff", "TIFF")].map(|(value, label)| (value.to_string(), label));
+                controls::combo_box(if on { "gallery-on-format" } else { "gallery-off-format" })
+                    .choose(ui, &mut format, formats);
+                let mut threads = 4_u32;
+                ui.add(controls::number_field(&mut threads).suffix(" threads"));
+            });
+            ui.horizontal_wrapped(|ui| {
+                controls::icon_action(ui, Icon::Refresh, "Refresh");
+                controls::Button::icon_only(Icon::Stop, "Stop").show(ui);
+                controls::text_link(ui, "Details");
+                let mut view = 0;
+                nav::segmented(ui, &mut view, [(0, "Overview"), (1, "Log")]);
+                let mut tab = 0;
+                nav::tab_bar(ui, &mut tab, [(0, "Overview"), (1, "Log")]);
+            });
+            layout::narrow(ui, tokens::shell::MENU_BAR_MENU_WIDTH, |ui| {
+                nav::MenuItem::new("Open…").keys("Ctrl+O").show(ui);
+                nav::MenuItem::new("Export…").keys("Ctrl+E").show(ui);
+            });
+            ui.label("A note in the part: not a control, it keeps its ink under high contrast.");
+        });
+        caption(ui, if on { "enabled" } else { "disabled" });
+        ui.add_space(tokens::SPACE_M);
+    }
 }
 
 #[cfg(test)]

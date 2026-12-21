@@ -110,7 +110,7 @@ fn menus_open_on_a_click_and_follow_the_pointer_across_the_bar() {
         let draw = |ui: &mut Ui| {
             names.borrow_mut().clear();
             shown.borrow_mut().clear();
-            ui.add_enabled_ui(enabled.get(), |ui| {
+            crate::layout::enabled(ui, enabled.get(), |ui| {
                 ui.horizontal(|ui| {
                     for name in ["File", "Edit"] {
                         let shown_menu = menu(ui, name, |ui| {
@@ -558,7 +558,7 @@ fn a_start_link_is_followed_unless_disabled() {
 fn a_disabled_link_still_says_its_hint() {
     use egui_kittest::kittest::Queryable;
     let mut harness = egui_kittest::Harness::builder().with_size(egui::vec2(300.0, 80.0)).build_ui(|ui| {
-        ui.add_enabled_ui(false, |ui| welcome::link(ui, icon(), "Connect", Some("No server saved")));
+        crate::layout::enabled(ui, false, |ui| welcome::link(ui, icon(), "Connect", Some("No server saved")));
     });
     harness.ctx.all_styles_mut(|style| style.interaction.tooltip_delay = 0.0);
     harness.get_by_label("Connect").hover();

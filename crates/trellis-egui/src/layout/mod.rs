@@ -1,5 +1,6 @@
 //! How a page is laid out, drawn in the look ([`crate::look`]):
 //!
+//! - [`enabled`]: the one entry that disables a part of a page;
 //! - [`page`](mod@page): a page's fixed heading over a body that scrolls or fills the rest;
 //! - [`heading`]: page and card titles;
 //! - [`surface`]: cards, outlined boxes and wells, room around contents, a narrowed column, foldable cards and
@@ -11,6 +12,7 @@
 //! - [`overlay`]: badges, caption bars and action bars over a picture;
 //! - [`splitter`]: panels whose edge is dragged, and a bare edge to drag.
 
+mod enabled;
 pub mod form;
 pub mod grid;
 pub mod heading;
@@ -23,6 +25,7 @@ pub mod surface;
 #[cfg(test)]
 mod tests;
 
+pub use enabled::enabled;
 pub use form::{form_indent, form_row};
 pub use grid::{card_grid, grid_columns};
 pub use heading::{card_title, page_header};

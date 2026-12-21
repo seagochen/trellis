@@ -178,7 +178,7 @@ fn menu(ui: &mut Ui, state: &mut State) {
         if MenuItem::new("Show grid").checked(state.grid).show(ui).clicked() {
             state.grid = !state.grid;
         }
-        ui.add_enabled_ui(false, |ui| MenuItem::new("Export…").show(ui));
+        layout::enabled(ui, false, |ui| MenuItem::new("Export…").show(ui));
         nav::menu_separator(ui);
         nav::danger_menu_item(ui, "Delete project");
     });

@@ -47,7 +47,7 @@ fn toasts_and_banners_are_dismissed_by_their_cross_in_both_themes() {
             let run = |events| {
                 let mut shown = ((egui::Rect::NOTHING, egui::Rect::NOTHING), (false, false));
                 frame_ctx(&ctx, events, |ui| {
-                    ui.add_enabled_ui(enabled, |ui| {
+                    crate::layout::enabled(ui, enabled, |ui| {
                         let toast =
                             ui.scope(|ui| Toast::new(Tone::Danger, "Disk full").dismissable(true).show(ui, |_| ()));
                         let banner = ui

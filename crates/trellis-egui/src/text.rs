@@ -186,15 +186,37 @@ pub enum Shorten {
 /// was painted, so a description after it can use the rest ([`Rect::NOTHING`] when
 /// [`Shorten::WholeOrNothing`] left it out).
 pub fn paint(painter: &Painter, rect: Rect, text: &str, size: f32, ink: Ink, shorten: Shorten) -> Rect {
-    let ink = ink.resolve_ctx(painter.ctx());
+    paint_slanted(painter, rect, text, size, ink.resolve_ctx(painter.ctx()), shorten, false)
+}
+
+/// [`paint`] in a colour the caller worked out, italic when `italics`: the name of a part
+/// that cannot be used now ([`DisabledStyle`](crate::look::DisabledStyle)).
+pub(crate) fn paint_slanted(
+    painter: &Painter,
+    rect: Rect,
+    text: &str,
+    size: f32,
+    ink: Color32,
+    shorten: Shorten,
+    italics: bool,
+) -> Rect {
     let font = FontId::proportional(size);
+    let lay = |text: String, one_line: bool| {
+        let mut job = if one_line {
+            LayoutJob::simple_singleline(text, font.clone(), ink)
+        } else {
+            LayoutJob::simple(text, font.clone(), ink, f32::INFINITY)
+        };
+        job.sections.iter_mut().for_each(|section| section.format.italics = italics);
+        job
+    };
     let galley = match shorten {
-        Shorten::Elide => elided_galley_raw(painter, text, rect.width(), font, ink),
+        Shorten::Elide => elided_job(painter, lay(text.to_owned(), true), rect.width()),
         Shorten::Abbreviate | Shorten::WholeOrNothing => {
-            let full = painter.layout_no_wrap(text.to_owned(), font.clone(), ink);
+            let full = painter.layout_job(lay(text.to_owned(), false));
             match (full.size().x > rect.width(), shorten) {
                 (false, _) => full,
-                (true, Shorten::Abbreviate) => painter.layout_no_wrap(abbreviated(text), font, ink),
+                (true, Shorten::Abbreviate) => painter.layout_job(lay(abbreviated(text), false)),
                 (true, _) => return Rect::NOTHING,
             }
         }
@@ -452,7 +474,7 @@ mod tests {
             let mut harness = egui_kittest::Harness::builder().with_size(egui::vec2(400.0, 120.0)).build_ui(|ui| {
                 crate::look::Look::STANDARD.install(ui.ctx());
                 ui.ctx().set_theme(if dark { egui::Theme::Dark } else { egui::Theme::Light });
-                ui.add_enabled_ui(enabled, |ui| {
+                crate::layout::enabled(ui, enabled, |ui| {
                     fitted_label(ui, &catalog, "reset", &[]);
                     fitted_label(ui, &catalog, "ok", &[]);
                 });

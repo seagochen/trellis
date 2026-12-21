@@ -40,6 +40,21 @@ pub(crate) fn line(ui: &Ui, text: &str, size: f32) -> Arc<Galley> {
     ui.painter().layout_no_wrap(text.to_owned(), FontId::proportional(size), Color32::PLACEHOLDER)
 }
 
+/// The name of a part one acts on (a menu entry, a tab, a row) laid out as [`line`] does:
+/// italic while disabled where the look has a [`DisabledStyle`](crate::look::DisabledStyle).
+pub(crate) fn name_line(ui: &Ui, text: &str, size: f32) -> Arc<Galley> {
+    if crate::look::DisabledStyle::of(ui).is_none() {
+        return line(ui, text, size);
+    }
+    let format = egui::TextFormat {
+        font_id: FontId::proportional(size),
+        color: Color32::PLACEHOLDER,
+        italics: true,
+        ..Default::default()
+    };
+    ui.painter().layout_job(egui::text::LayoutJob::single_section(text.to_owned(), format))
+}
+
 /// Paint `galley` (laid out by [`line`]) in `ink`, with its left end at `x`, centred on
 /// `rect`'s middle.
 pub(crate) fn paint_line(ui: &Ui, galley: Arc<Galley>, x: f32, rect: Rect, ink: Color32) {

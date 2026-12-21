@@ -6,8 +6,9 @@ use egui::{Color32, Frame, ImageSource, InnerResponse, Response, RichText, Sense
 
 use crate::icons::Icon;
 use crate::look::{
-    BANNER_MARGIN, CARD_MARGIN, CARD_RADIUS, Edge, FADE_HEIGHT, Fill, ICON_SIZE, ICON_SMALL, Ink, NAV_ROW_HEIGHT,
-    Palette, RADIUS, SMALL_SIZE, SPACE_M, SPACE_S, SPACE_XS, STAT_TILE_MIN_WIDTH, TITLE_SIZE, VEIL_HOVER,
+    BANNER_MARGIN, CARD_MARGIN, CARD_RADIUS, DisabledStyle, Edge, FADE_HEIGHT, Fill, ICON_SIZE, ICON_SMALL, Ink,
+    NAV_ROW_HEIGHT, Palette, RADIUS, SMALL_SIZE, SPACE_M, SPACE_S, SPACE_XS, STAT_TILE_MIN_WIDTH, TITLE_SIZE,
+    VEIL_HOVER,
 };
 
 /// The frame of a card: a surface with a soft border.
@@ -234,10 +235,12 @@ pub fn more_below<R>(ui: &Ui, output: &egui::scroll_area::ScrollAreaOutput<R>) {
 /// A card that is chosen by a click (an environment, a model directory, a way to go on)
 /// around `contents`: a click on it (not on its buttons, which stay on top) chooses it, its
 /// border stronger under the pointer; `selected` is outlined in the accent. Disabled with the
-/// `Ui` (`ui.add_enabled_ui`), it cannot be chosen, and its contents are disabled with it.
+/// `Ui` ([`enabled`](super::enabled)), it cannot be chosen, and its contents are disabled with
+/// it; where the look has a [`DisabledStyle`] its edge is dashed.
 pub fn choice_card(ui: &mut Ui, selected: bool, contents: impl FnOnce(&mut Ui)) -> Response {
     let palette = Palette::of(ui);
     let choosable = ui.is_enabled();
+    let disabled = DisabledStyle::of(ui);
     let sense = if choosable { egui::Sense::click() } else { egui::Sense::hover() };
     let scoped = ui.scope_builder(egui::UiBuilder::new().sense(sense), |ui| {
         let hovered = choosable && ui.response().hovered();
@@ -247,28 +250,39 @@ pub fn choice_card(ui: &mut Ui, selected: bool, contents: impl FnOnce(&mut Ui)) 
         } else if hovered {
             frame = frame.stroke(palette.line(palette.border_strong));
         }
-        frame.show(ui, |ui| {
+        if disabled.is_some() {
+            frame.stroke.color = Color32::TRANSPARENT;
+        }
+        let shown = frame.show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.style_mut().interaction.selectable_labels = false;
             contents(ui);
         });
+        if let Some(style) = disabled {
+            style.paint_outline(ui.painter(), shown.response.rect, f32::from(CARD_RADIUS));
+        }
     });
     if choosable { scoped.response.on_hover_cursor(egui::CursorIcon::PointingHand) } else { scoped.response }
 }
 
 /// One of a few ways to go on, as a [`choice_card`]: `icon`, `title` in bold and what it
-/// does (`about`) as a note below; disabled with the `Ui` (`ui.add_enabled_ui`), not
-/// choosable and faded by egui's fade of the disabled `Ui` alone, as a button is. Clicked
-/// when chosen.
+/// does (`about`) as a note below; disabled with the `Ui` ([`enabled`](super::enabled)), not
+/// choosable and faded by egui's fade of the disabled `Ui` alone, as a button is, or drawn in
+/// the look's [`DisabledStyle`] where it has one, its title italic. Clicked when chosen.
 pub fn option_card<'a>(ui: &mut Ui, icon: impl Into<ImageSource<'a>>, title: &str, about: &str) -> Response {
     let palette = Palette::of(ui);
+    let disabled = DisabledStyle::of(ui);
     let icon = icon.into();
+    let (title, ink) = match disabled {
+        Some(style) => (DisabledStyle::words(RichText::new(title).strong().color(style.text)), Ink::Disabled),
+        None => (RichText::new(title).strong().color(palette.text), Ink::Accent),
+    };
     choice_card(ui, false, |ui| {
         ui.horizontal(|ui| {
-            ui.add(crate::icons::image(icon, ICON_SIZE, Ink::Accent));
+            ui.add(crate::icons::image(icon, ICON_SIZE, ink));
             ui.add_space(SPACE_XS);
             ui.vertical(|ui| {
-                ui.label(RichText::new(title).strong().color(palette.text));
+                ui.label(title);
                 crate::text::note(ui, about);
             });
         });

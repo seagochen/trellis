@@ -5,12 +5,12 @@
 
 use egui::{Color32, FontId, ImageSource, Rect, Response, Sense, Ui, UiBuilder, Vec2};
 
-use super::{hover_fill, line, paint_line};
+use super::{hover_fill, line, name_line, paint_line};
 use crate::icons;
 use crate::look::shell::TITLE_BAR_HEIGHT;
 use crate::look::{
-    BODY_SIZE, FOLD_LEAD, ICON_SIZE, Ink, LABEL_SIZE, NAV_ROW_HEIGHT, Palette, RADIUS, ROW_HEIGHT, SEPARATOR_ROOM,
-    SMALL_SIZE, SPACE_M, SPACE_S, SPACE_XS, SPACE_XXS, TAG_MARGIN, TREE_INDENT, Tone, focus_ring_for,
+    BODY_SIZE, DisabledStyle, FOLD_LEAD, ICON_SIZE, Ink, LABEL_SIZE, NAV_ROW_HEIGHT, Palette, RADIUS, ROW_HEIGHT,
+    SEPARATOR_ROOM, SMALL_SIZE, SPACE_M, SPACE_S, SPACE_XS, SPACE_XXS, TAG_MARGIN, TREE_INDENT, Tone, focus_ring_for,
 };
 use crate::text::{self, Shorten, elided_job};
 
@@ -51,17 +51,21 @@ pub fn row_fill(ui: &Ui, rect: Rect, selected: bool, focused: bool, hovered: boo
 }
 
 /// A row of a side navigation, a tall row's height: `icon` and `label`, the current row
-/// tinted with the accent.
+/// tinted with the accent; disabled where the look has a [`DisabledStyle`], drawn in it with
+/// its label italic.
 pub fn nav_item<'a>(ui: &mut Ui, icon: impl Into<ImageSource<'a>>, label: &str, selected: bool) -> Response {
     let palette = Palette::of(ui);
     let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), NAV_ROW_HEIGHT), Sense::click());
     response.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, selected, label));
     row_background(ui, rect, selected, response.hovered() || response.has_focus());
-    let (ink, icon_ink) =
-        if selected { (palette.accent_ink, palette.accent_ink) } else { (palette.text, palette.text_muted) };
+    let (ink, icon_ink) = match DisabledStyle::of(ui) {
+        Some(style) => (style.text, style.icon),
+        None if selected => (palette.accent_ink, palette.accent_ink),
+        None => (palette.text, palette.text_muted),
+    };
     let centre = rect.left_center() + Vec2::new(SPACE_M + ICON_SIZE / 2.0, 0.0);
     icons::paint_raw(ui.painter(), Rect::from_center_size(centre, Vec2::splat(ICON_SIZE)), icon.into(), icon_ink);
-    let galley = line(ui, label, BODY_SIZE);
+    let galley = name_line(ui, label, BODY_SIZE);
     paint_line(ui, galley, rect.left() + NAV_TEXT_LEFT, rect, ink);
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
@@ -270,11 +274,16 @@ impl<'a> TreeRow<'a> {
     fn paint_name(&self, ui: &Ui, rect: Rect, indent: f32, right: f32) -> bool {
         // The row chosen in a list with the keyboard reads in the text colour, whatever its tone.
         let toned = self.tone.filter(|_| !(self.selected && self.focused));
-        let ink = toned.map_or(Ink::Text, Ink::Tone);
+        let disabled = DisabledStyle::of(ui);
+        let ink = match disabled {
+            Some(style) => style.text,
+            None => toned.map_or(Ink::Text, Ink::Tone).resolve_ctx(ui.ctx()),
+        };
         let name_rect = text_rect(rect, indent + TREE_ROW_LEAD, right);
         // As `text::paint` decides it.
         let shortened = tree_name_width(ui, self.text) > name_rect.width();
-        let name = text::paint(ui.painter(), name_rect, self.text, BODY_SIZE, ink, self.shorten);
+        let name =
+            text::paint_slanted(ui.painter(), name_rect, self.text, BODY_SIZE, ink, self.shorten, disabled.is_some());
         if let Some(detail) = self.detail {
             let detail_rect = text_rect(rect, name_rect.left() + name.width() + SPACE_S, right);
             // A detail is abbreviated as its name is; an elided name's detail shows only whole.
