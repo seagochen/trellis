@@ -3,7 +3,7 @@
 
 use egui::{Color32, ImageSource, Rect, Response, Sense, Ui, Vec2};
 
-use super::{badge, badge_width, name_line, paint_line};
+use super::{badge, badge_width, name_line, name_width, paint_line};
 use crate::icons;
 use crate::look::{
     ACTIVITY_SIZE, BADGE_HEIGHT, DisabledStyle, HEADLINE_SIZE, ICON_LARGE, ICON_SIZE, Palette, ROW_HEIGHT, SMALL_SIZE,
@@ -40,13 +40,16 @@ pub fn status_item(ui: &mut Ui, icon: Option<ImageSource<'_>>, text: &str, empha
     let palette = Palette::of(ui);
     let disabled = DisabledStyle::of(ui);
     let (ink, fill, hover) = emphasis.colours(&palette);
-    let padding = if fill.is_some() { SPACE_S } else { SPACE_XS };
+    // Room for a fill, or for the dashed edge where the look may draw one: the same enabled
+    // and disabled, so the bar does not shift.
+    let framed = fill.is_some() || palette.disabled_style().is_some();
+    let padding = if framed { SPACE_S } else { SPACE_XS };
     // Off the accent, which the disabled colours are not held against.
     let (ink, fill) = disabled.map_or((ink, fill), |style| (style.text, Some(style.background)));
     let galley = (!text.is_empty()).then(|| name_line(ui, text, SMALL_SIZE));
     let icon_width = if icon.is_some() { ICON_SIZE } else { 0.0 };
     let gap = if icon.is_some() && galley.is_some() { SPACE_XS } else { 0.0 };
-    let text_width = galley.as_ref().map_or(0.0, |galley| galley.size().x);
+    let text_width = if galley.is_some() { name_width(ui, text, SMALL_SIZE) } else { 0.0 };
     let width = padding * 2.0 + icon_width + gap + text_width;
     let height = ui.available_height().max(ROW_HEIGHT);
     let (rect, response) = ui.allocate_exact_size(egui::vec2(width, height), Sense::click());

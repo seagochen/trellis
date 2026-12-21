@@ -52,6 +52,18 @@ pub(crate) fn name_line(ui: &Ui, text: &str, size: f32) -> Arc<Galley> {
     }
 }
 
+/// The width `text` takes as a name ([`name_line`]) in the look, enabled or disabled: the
+/// wider of its upright line and, where the look has a [`DisabledStyle`], its italic one with
+/// the lean of its last letter (which the galley's size leaves out), so a part keeps one width.
+pub(crate) fn name_width(ui: &Ui, text: &str, size: f32) -> f32 {
+    let upright = line(ui, text, size).size().x;
+    Palette::of(ui).disabled_style().map_or(upright, |style| {
+        let format = style.text_format(FontId::proportional(size));
+        let italic = ui.painter().layout_job(egui::text::LayoutJob::single_section(text.to_owned(), format));
+        upright.max(italic.size().x).max(italic.mesh_bounds.max.x)
+    })
+}
+
 /// Paint `galley` (laid out by [`line`]) in `ink`, with its left end at `x`, centred on
 /// `rect`'s middle.
 pub(crate) fn paint_line(ui: &Ui, galley: Arc<Galley>, x: f32, rect: Rect, ink: Color32) {

@@ -8,8 +8,8 @@ use egui_kittest::kittest::Queryable;
 use super::menu::MENU_TRAILING_INSET;
 use super::*;
 use crate::look::{
-    ACTIVITY_SIZE, CONTROL_HEIGHT, DARK, Ink, LIGHT, MENU_TEXT_INSET, NAV_ROW_HEIGHT, ROW_HEIGHT, TAB_HEIGHT,
-    TAB_MIN_WIDTH, Tone,
+    ACTIVITY_SIZE, CONTROL_HEIGHT, DARK, DISABLED_EDGE_WIDTH, Ink, LIGHT, MENU_TEXT_INSET, NAV_ROW_HEIGHT, ROW_HEIGHT,
+    SPACE_XS, TAB_HEIGHT, TAB_MIN_WIDTH, Tone,
 };
 use crate::testing::{click, frame_ctx, key, themed, with_icons};
 use crate::testing::{fills, icon};
@@ -937,6 +937,43 @@ fn bar_items_take_their_colours_and_sizes_from_the_look() {
             });
         }
         assert!(clicked, "{dark}");
+    }
+}
+
+/// A status item is as wide disabled as enabled in every theme, and under high contrast its
+/// italic words, lean and all, keep a gap of [`SPACE_XS`] inside its dashed edge.
+#[test]
+fn a_disabled_status_item_keeps_its_width_and_its_words_inside_its_edge() {
+    for theme in crate::look::Theme::ALL {
+        let ctx = crate::testing::in_theme(theme);
+        for (with_icon, text, emphasis) in
+            [(true, "main", StatusEmphasis::Plain), (false, "ssh: host", StatusEmphasis::Accent)]
+        {
+            let item = |ui: &mut Ui| status_item(ui, with_icon.then(icon), text, emphasis).rect;
+            let mut rects = Vec::new();
+            let mut words = Vec::new();
+            for enabled in [true, false] {
+                let output = frame_ctx(&ctx, Vec::new(), |ui| {
+                    rects.push(crate::layout::enabled(ui, enabled, item).inner);
+                });
+                words.extend(output.shapes.iter().filter_map(|shape| match &shape.shape {
+                    Shape::Text(shown) if shown.galley.job.text == text => {
+                        Some(shown.galley.mesh_bounds.translate(shown.pos.to_vec2()))
+                    }
+                    _ => None,
+                }));
+            }
+            assert_eq!(rects[0].width(), rects[1].width(), "{text} in {}: one width", theme.name());
+            if theme.palette().disabled_style().is_some() {
+                let clear = rects[1].shrink(DISABLED_EDGE_WIDTH + SPACE_XS);
+                assert!(
+                    words[1].left() > clear.left() && words[1].right() < clear.right(),
+                    "{text} in {}: {:?} inside {clear:?}",
+                    theme.name(),
+                    words[1]
+                );
+            }
+        }
     }
 }
 
