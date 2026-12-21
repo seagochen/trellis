@@ -1,9 +1,13 @@
-//! A quick pick placed by a target and ending in a create row: the box stays inside the
-//! window near every edge and in a narrow one, the create row is the last stop of the arrows
-//! and is taken alike by Enter and a click, and it is never a row's index.
+//! A quick pick placed by a target or at a point and ending in a create row: the box stays
+//! inside the window near every edge and in a narrow one, the create row is the last stop of
+//! the arrows and is taken alike by Enter and a click, and it is never a row's index. It may
+//! stay open when clicked beside, hold its list to a few rows, offer its text selected and
+//! draw the program's part under its rows.
 
 use super::*;
 use crate::look::{POPUP_MARGIN, QUICK_MIN_WIDTH, SPACE_S, Theme};
+
+use super::super::quick::QuickPlacement;
 
 /// The id of the box in these tests.
 fn id() -> egui::Id {
@@ -39,11 +43,18 @@ fn picked_in(
     let mut answer = QuickPicked::Open;
     frame_in(ctx, window, events, |ui| {
         let popup = QuickPopup { id: id(), area: window, hint: "Class" };
-        answer = pick.show_with(ui, popup, options, rows.len(), |ui, selected, moved| {
-            pick_rows(ui, rows, selected, moved, "", |ui, row, lit| {
-                Some(crate::nav::quick_row(ui, None, row, None, None, lit))
-            })
-        });
+        answer = pick.show_with(
+            ui,
+            popup,
+            options,
+            rows.len(),
+            |ui, selected, moved| {
+                pick_rows(ui, rows, selected, moved, "", |ui, row, lit| {
+                    Some(crate::nav::quick_row(ui, None, row, None, None, lit))
+                })
+            },
+            |_, _| {},
+        );
     });
     answer
 }
@@ -53,9 +64,10 @@ fn shown(ctx: &egui::Context) -> Rect {
     ctx.memory(|memory| memory.area_rect(id())).expect("the box")
 }
 
-/// Options with a create row saying `Create`, by `anchor` when given.
+/// Options with a create row saying `Create`, below `anchor` when given.
 fn creating(anchor: Option<Rect>) -> QuickPickOptions<'static> {
-    QuickPickOptions { anchor, create: Some("Create") }
+    let placement = anchor.map_or(QuickPlacement::Top, QuickPlacement::Below);
+    QuickPickOptions { placement, create: Some("Create"), ..Default::default() }
 }
 
 /// A program's quick pick as written before `show_with`: the popup a struct literal, the
@@ -144,7 +156,7 @@ fn an_empty_query_chooses_the_first_row_and_no_match_the_create_row() {
 #[test]
 fn without_a_create_row_nothing_is_created() {
     let ctx = themed(false);
-    let none = QuickPickOptions { anchor: None, create: None };
+    let none = QuickPickOptions::default();
     let mut pick = QuickPick::with_text("cat");
     let rows = ["cat"];
     picked(&ctx, &mut pick, &rows, none, vec![key(Key::ArrowDown)]);
@@ -237,11 +249,18 @@ fn under_a_modal_no_key_reaches_it() {
         let mut answer = QuickPicked::Open;
         frame_ctx(&ctx, events, |ui| {
             let popup = QuickPopup { id: id(), area: screen(), hint: "Class" };
-            answer = pick.show_with(ui, popup, creating(None), rows.len(), |ui, selected, moved| {
-                pick_rows(ui, &rows, selected, moved, "", |ui, row, lit| {
-                    Some(crate::nav::quick_row(ui, None, row, None, None, lit))
-                })
-            });
+            answer = pick.show_with(
+                ui,
+                popup,
+                creating(None),
+                rows.len(),
+                |ui, selected, moved| {
+                    pick_rows(ui, &rows, selected, moved, "", |ui, row, lit| {
+                        Some(crate::nav::quick_row(ui, None, row, None, None, lit))
+                    })
+                },
+                |_, _| {},
+            );
             egui::Modal::new(egui::Id::new("over")).show(ui.ctx(), |ui| ui.label("Over"));
         });
         answer
@@ -311,4 +330,137 @@ fn an_anchored_box_fits_a_narrow_window() {
     assert_eq!(pick.selected, rows.len(), "the create row");
     let answer = picked_in(&ctx, window, &mut pick, &rows, creating(Some(anchor)), vec![key(Key::Enter)]);
     assert_eq!(answer, QuickPicked::Create);
+}
+
+/// Kept open on a click outside, the box stays open while what it sits by is clicked, and Esc
+/// still closes it.
+#[test]
+fn kept_open_a_click_outside_leaves_it_open_and_esc_closes_it() {
+    let ctx = themed(false);
+    let options = QuickPickOptions { keep_open_on_click_outside: true, ..creating(None) };
+    let mut pick = QuickPick::with_text("new");
+    picked(&ctx, &mut pick, &[], options, Vec::new());
+    let mut answers = Vec::new();
+    for event in click(egui::pos2(900.0, 650.0)) {
+        answers.push(picked(&ctx, &mut pick, &[], options, vec![event]));
+    }
+    assert!(answers.iter().all(|answer| *answer == QuickPicked::Open), "{answers:?}");
+    assert_eq!(picked(&ctx, &mut pick, &[], options, vec![key(Key::Escape)]), QuickPicked::Closed);
+}
+
+/// At a point the box's top left corner is there, [`QUICK_MIN_WIDTH`] wide inside its frame;
+/// near an edge of the window it is moved inward so all of it shows.
+#[test]
+fn a_box_at_a_point_starts_there_and_stays_inside_the_window() {
+    let window = screen();
+    let cases = [
+        ("middle", egui::pos2(300.0, 200.0), true),
+        ("right edge", egui::pos2(window.right() - 20.0, 200.0), false),
+        ("bottom edge", egui::pos2(300.0, window.bottom() - 20.0), false),
+    ];
+    for (name, at, there) in cases {
+        let ctx = themed(false);
+        let options = QuickPickOptions { placement: QuickPlacement::At(at), ..creating(None) };
+        let mut pick = QuickPick::with_text("");
+        for _ in 0..3 {
+            picked(&ctx, &mut pick, &["one", "two", "three"], options, Vec::new());
+        }
+        let shown = shown(&ctx);
+        assert!(window.shrink(SPACE_S - 0.5).contains_rect(shown), "{name}: {shown:?}");
+        assert!((shown.width() - QUICK_MIN_WIDTH - POPUP_MARGIN.sum().x).abs() < 4.0, "{name}: {shown:?}");
+        if there {
+            assert!((shown.min - at).length() < 1.0, "{name}: at the point: {shown:?}");
+        }
+    }
+}
+
+/// Held to a few rows, the list scrolls past them: the box is shorter than with the default.
+#[test]
+fn the_rows_shown_can_be_fewer() {
+    let rows: Vec<String> = (0..20).map(|at| format!("row {at}")).collect();
+    let rows: Vec<&str> = rows.iter().map(String::as_str).collect();
+    let height = |shown_rows: Option<usize>| {
+        let ctx = themed(false);
+        let options = QuickPickOptions { rows: shown_rows, ..creating(None) };
+        let mut pick = QuickPick::with_text("");
+        for _ in 0..3 {
+            picked(&ctx, &mut pick, &rows, options, Vec::new());
+        }
+        shown(&ctx).height()
+    };
+    let (few, default) = (height(Some(4)), height(None));
+    assert!(default - few > ROW_HEIGHT * 9.0, "four rows {few}, the default {default}");
+}
+
+/// Offered with its text selected, the first key typed replaces the text and Enter keeps it;
+/// not selected, typing goes after it.
+#[test]
+fn text_offered_selected_is_replaced_by_typing() {
+    for (select_text, typed) in [(true, "x"), (false, "carx")] {
+        let ctx = themed(false);
+        let mut pick = QuickPick { select_text, ..QuickPick::with_text("car") };
+        for _ in 0..2 {
+            picked(&ctx, &mut pick, &[], creating(None), Vec::new());
+        }
+        picked(&ctx, &mut pick, &[], creating(None), vec![Event::Text("x".into())]);
+        assert_eq!(pick.text, typed, "selected {select_text}");
+    }
+}
+
+/// The program's part under the rows is given what is typed; a click on it is not a click
+/// outside; Enter in a field of it is still the box's.
+#[test]
+fn the_footer_gets_the_text_and_its_clicks_and_enter_belong_to_the_box() {
+    /// What the footer saw and drew: the text it was given, its button, its own field.
+    struct Footer {
+        seen: String,
+        button: Rect,
+        second: String,
+    }
+    /// One frame of `pick` with a footer of a field (given the keyboard when `focus`) and a
+    /// button.
+    fn frame(
+        ctx: &egui::Context,
+        pick: &mut QuickPick,
+        footer: &mut Footer,
+        events: Vec<Event>,
+        focus: bool,
+    ) -> QuickPicked {
+        let mut answer = QuickPicked::Open;
+        frame_ctx(ctx, events, |ui| {
+            let popup = QuickPopup { id: id(), area: screen(), hint: "Class" };
+            answer = pick.show_with(
+                ui,
+                popup,
+                creating(None),
+                0,
+                |_, _, _| None,
+                |ui, text| {
+                    footer.seen = text.to_string();
+                    let field = ui.add(crate::controls::text_field(&mut footer.second));
+                    if focus {
+                        field.request_focus();
+                    }
+                    footer.button = crate::controls::Button::new("Save").show(ui).rect;
+                },
+            );
+        });
+        answer
+    }
+    let ctx = themed(false);
+    let mut pick = QuickPick::with_text("new");
+    let mut footer = Footer { seen: String::new(), button: Rect::NOTHING, second: String::new() };
+    for _ in 0..2 {
+        frame(&ctx, &mut pick, &mut footer, Vec::new(), false);
+    }
+    assert_eq!(footer.seen, "new");
+    let mut answers = Vec::new();
+    for event in click(footer.button.center()) {
+        answers.push(frame(&ctx, &mut pick, &mut footer, vec![event], false));
+    }
+    assert!(answers.iter().all(|answer| *answer == QuickPicked::Open), "{answers:?}");
+    for _ in 0..2 {
+        frame(&ctx, &mut pick, &mut footer, Vec::new(), true);
+    }
+    assert_eq!(frame(&ctx, &mut pick, &mut footer, vec![key(Key::Enter)], false), QuickPicked::Create);
 }

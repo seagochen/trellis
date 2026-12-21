@@ -5,8 +5,8 @@
 use egui::{Rect, RichText, ScrollArea, Sense, Ui};
 use trellis::egui::controls;
 use trellis::egui::data::{
-    self, QuickAnswer, QuickPick, QuickPickOptions, QuickPicked, QuickPopup, RowMark, TableAction, TableModel,
-    TableState,
+    self, QuickAnswer, QuickPick, QuickPickOptions, QuickPicked, QuickPlacement, QuickPopup, RowMark, TableAction,
+    TableModel, TableState,
 };
 use trellis::egui::icons::Icon;
 use trellis::egui::look::{self as tokens, Ink, Palette};
@@ -224,12 +224,12 @@ fn quick(ui: &mut Ui, state: &mut State) {
 fn class_pick(ui: &mut Ui, state: &mut State) {
     caption(
         ui,
-        "show_with: the box opens below its target (above where there is no room) and ends in a create row the program words and offers.",
+        "show_with: the box opens below its target (above where there is no room) with the last class selected, ends in a create row the program words and offers, stays open when clicked beside, and ends in the program's own part.",
     );
     let button = ui.horizontal(|ui| {
         let button = controls::secondary_button(ui, "Choose a class");
         if button.clicked() {
-            state.class_pick = Some(QuickPick::with_text(""));
+            state.class_pick = Some(QuickPick { select_text: true, ..QuickPick::with_text(&state.class) });
         }
         if !state.class.is_empty() {
             ui.label(RichText::new(format!("Class: {}", state.class)).color(Palette::of(ui).text_muted));
@@ -245,14 +245,34 @@ fn class_pick(ui: &mut Ui, state: &mut State) {
         .collect();
     let new = !typed.is_empty() && !state.classes.iter().any(|name| name.eq_ignore_ascii_case(&typed));
     let create = format!("Create class \u{201c}{typed}\u{201d}");
-    let options = QuickPickOptions { anchor: Some(button.inner), create: new.then_some(create.as_str()) };
+    let options = QuickPickOptions {
+        placement: QuickPlacement::Below(button.inner),
+        create: new.then_some(create.as_str()),
+        rows: Some(6),
+        keep_open_on_click_outside: true,
+    };
     let popup = QuickPopup { id: ui.id().with("gallery-class"), area: ui.max_rect(), hint: "Class name" };
-    let answer = pick.show_with(ui, popup, options, shown.len(), |ui, selected, moved| {
-        data::pick_rows(ui, &shown, selected, moved, "", |ui, at, chosen| {
-            let name = state.classes.get(*at)?;
-            Some(nav::quick_row(ui, Some((Icon::Tag.into(), Ink::Muted)), name, None, None, chosen))
-        })
-    });
+    let mut cancelled = false;
+    let answer = pick.show_with(
+        ui,
+        popup,
+        options,
+        shown.len(),
+        |ui, selected, moved| {
+            data::pick_rows(ui, &shown, selected, moved, "", |ui, at, chosen| {
+                let name = state.classes.get(*at)?;
+                Some(nav::quick_row(ui, Some((Icon::Tag.into(), Ink::Muted)), name, None, None, chosen))
+            })
+        },
+        |ui, _| {
+            ui.separator();
+            cancelled = controls::Button::new("Cancel").compact().show(ui).clicked();
+        },
+    );
+    if cancelled {
+        state.class_pick = None;
+        return;
+    }
     match answer {
         QuickPicked::Open => {}
         QuickPicked::Closed => state.class_pick = None,
