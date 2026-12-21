@@ -1,8 +1,9 @@
 //! What a program says about what happened: the [`Notice`] a step leaves, floating notices
 //! (toasts) stacked at the window's bottom centre, strips across a page (banners), boxes in a
-//! tone (callouts), a spinner ([`Spinner`], in its own room or over a thumbnail) and inline error, warning and busy text (a sunken box of text to
-//! copy is [`crate::layout::well`]). [`notices`] keeps the window's one notice; [`notifications`] the list of all
-//! said, under a bell.
+//! tone (callouts), a spinner ([`Spinner`], in its own room or over a thumbnail) and inline
+//! error, warning and busy text (a sunken box of text to copy is [`crate::layout::well`]).
+//! [`notices`] keeps the window's one notice; [`notifications`] the list of all said, under
+//! a bell.
 //!
 //! Under high contrast a banner, a callout and a toast say their tone by more than colour:
 //! the tone's icon ([`tone_icon`]) in its ink, and an edge in `border_strong`.
