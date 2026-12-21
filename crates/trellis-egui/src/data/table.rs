@@ -513,10 +513,7 @@ fn select_fresh(ui: &Ui, state: &mut TableState, edit_id: egui::Id) {
     state.fresh_edit = if typed { 0 } else { state.fresh_edit - 1 };
     ui.ctx().request_repaint();
     let chars = state.editing.as_ref().map_or(0, |(_, _, text)| text.chars().count());
-    let mut text_state = egui::text_edit::TextEditState::load(ui.ctx(), edit_id).unwrap_or_default();
-    let all = egui::text::CCursorRange::two(egui::text::CCursor::new(0), egui::text::CCursor::new(chars));
-    text_state.cursor.set_char_range(Some(all));
-    text_state.store(ui.ctx(), edit_id);
+    crate::controls::field::select_chars(ui.ctx(), edit_id, 0..chars);
 }
 
 /// The cell being edited, its text selected the first frames so typing replaces it: Enter

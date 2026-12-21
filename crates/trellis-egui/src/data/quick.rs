@@ -5,9 +5,11 @@
 //! rows for what is typed ([`fuzzy_score`] ranks them) and draws each with
 //! [`crate::nav::quick_row`]; the box, its keys and the choosing are here.
 //!
-//! [`QuickPick::show_with`] places the box by a target instead (a field, a shape) and can end
-//! the rows with one that creates what is typed; the program gives that row's words and says
-//! when it is offered, and makes what is created.
+//! [`QuickPick::show_with`] places the box by a target or at a point instead (a field, a
+//! shape), can end the rows with one that creates what is typed (the program gives that row's
+//! words, says when it is offered and makes what is created), can stay open when the target
+//! beside it is clicked, and draws the program's own part under the rows (another field, a
+//! note, its buttons).
 
 use egui::{Id, Key, Pos2, Rect, Response, RichText, Ui, Vec2};
 
@@ -116,18 +118,37 @@ pub enum QuickAnswer {
     Chosen(usize),
 }
 
+/// Where a quick pick's box goes.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum QuickPlacement {
+    /// Over the top middle of the popup's area, as [`QuickPick::show`] places it.
+    #[default]
+    Top,
+    /// Below a target (above it, where below is too short for the box and above has more
+    /// room), its left edge at the target's, as wide as the target within the quick pick's
+    /// widths, kept inside the window.
+    Below(Rect),
+    /// Its top left corner at a point the program works out (beside a shape it asks about),
+    /// [`QUICK_MIN_WIDTH`] wide, moved inward where the box would leave the window.
+    At(Pos2),
+}
+
 /// How a quick pick shown with [`QuickPick::show_with`] is placed and what it offers past
 /// its rows. The default is [`QuickPick::show`]'s box: over the top middle of the area, rows
-/// only.
+/// only, [`QUICK_ROWS`] high, closed by a click outside it.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct QuickPickOptions<'a> {
-    /// What the box opens below (above, where below has less room), its left edge at the
-    /// target's and kept inside the window; `None`: over the top middle of the area.
-    pub anchor: Option<Rect>,
+    /// Where the box goes.
+    pub placement: QuickPlacement,
     /// The words of a last row that creates what is typed, in the program's language, the
     /// program saying when it is offered (not for an empty name, nor one it has); `None`: no
     /// such row.
     pub create: Option<&'a str>,
+    /// How many rows show before the list scrolls; `None`: [`QUICK_ROWS`].
+    pub rows: Option<usize>,
+    /// A click outside the box leaves it open, so what it sits by can still be worked on (a
+    /// selection being adjusted); Esc still closes it.
+    pub keep_open_on_click_outside: bool,
 }
 
 /// What became of a quick pick shown with [`QuickPick::show_with`] this frame.
@@ -135,7 +156,8 @@ pub struct QuickPickOptions<'a> {
 pub enum QuickPicked {
     /// Still open.
     Open,
-    /// Closed with Esc or a click elsewhere.
+    /// Closed with Esc, or a click elsewhere unless
+    /// [`QuickPickOptions::keep_open_on_click_outside`].
     Closed,
     /// The row chosen (among those that can be), with Enter or a click.
     Chosen(usize),
@@ -176,6 +198,15 @@ fn anchored(anchor: Rect, window: Rect, size: Vec2) -> Placement {
     }
 }
 
+/// Where a quick pick's box goes this frame: `width` inside its frame, its `pivot` pinned
+/// `at`, its rows `rows_height` high at most.
+struct BoxPlace {
+    width: f32,
+    pivot: egui::Align2,
+    at: Pos2,
+    rows_height: f32,
+}
+
 /// A quick pick while it is open: what is typed, the row chosen with ↑ ↓, and whether the
 /// field takes the keyboard at the next frame.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -186,12 +217,15 @@ pub struct QuickPick {
     pub selected: usize,
     /// The field takes the keyboard at the next frame.
     pub focus: bool,
+    /// When the field takes the keyboard, its text is all selected, so what is typed
+    /// replaces it and Enter keeps it (a value offered again).
+    pub select_text: bool,
 }
 
 impl QuickPick {
     /// A box open with `text` typed, its field taking the keyboard.
     pub fn with_text(text: &str) -> Self {
-        Self { text: text.to_string(), selected: 0, focus: true }
+        Self { text: text.to_string(), selected: 0, focus: true, select_text: false }
     }
 
     /// The box over `popup`'s area: the field, then the list `list` draws (given the row
@@ -204,17 +238,19 @@ impl QuickPick {
         count: usize,
         list: impl FnOnce(&mut Ui, usize, bool) -> Option<usize>,
     ) -> QuickAnswer {
-        match self.show_with(ui, popup, QuickPickOptions::default(), count, list) {
+        match self.show_with(ui, popup, QuickPickOptions::default(), count, list, |_, _| {}) {
             QuickPicked::Open | QuickPicked::Create => QuickAnswer::Open,
             QuickPicked::Closed => QuickAnswer::Closed,
             QuickPicked::Chosen(at) => QuickAnswer::Chosen(at),
         }
     }
 
-    /// [`QuickPick::show`] placed and extended by `options`: anchored to a target, and with
-    /// a last row that creates what is typed. ↑ ↓ go round the rows and the create row, the
-    /// last; Enter on it or a click on it answers [`QuickPicked::Create`]. With no rows the
-    /// create row is the one chosen.
+    /// [`QuickPick::show`] placed and extended by `options` (see [`QuickPickOptions`]), with
+    /// `footer` drawn under the rows, given what is typed: the program's own part of the box
+    /// (another field, a note, its buttons), whose clicks are the box's. ↑ ↓ go round the
+    /// rows and the create row, the last; Enter on it or a click on it answers
+    /// [`QuickPicked::Create`]. With no rows the create row is the one chosen. Enter is the
+    /// box's even while a field of the footer has the keyboard.
     pub fn show_with(
         &mut self,
         ui: &Ui,
@@ -222,77 +258,96 @@ impl QuickPick {
         options: QuickPickOptions<'_>,
         count: usize,
         list: impl FnOnce(&mut Ui, usize, bool) -> Option<usize>,
+        footer: impl FnOnce(&mut Ui, &str),
     ) -> QuickPicked {
         let focus = std::mem::take(&mut self.focus);
+        let select_text = focus && std::mem::take(&mut self.select_text);
         let create = options.create;
         let positions = count + usize::from(create.is_some());
         let frame = egui::Frame::popup(ui.style()).inner_margin(POPUP_MARGIN);
-        let mut rows_height = ROW_HEIGHT * QUICK_ROWS;
-        let (width, pivot, at) = match options.anchor {
-            None => (
-                QUICK_WIDTH.min(popup.area.width() - SPACE_XXL).max(QUICK_MIN_WIDTH),
-                egui::Align2::CENTER_TOP,
-                egui::pos2(popup.area.center().x, popup.area.top() + SPACE_S),
-            ),
-            Some(anchor) => {
-                let window = ui.ctx().content_rect();
-                let chrome = frame.total_margin().sum();
-                let width = anchor
-                    .width()
-                    .clamp(QUICK_MIN_WIDTH, QUICK_WIDTH)
-                    .min(window.width() - 2.0 * SPACE_S - chrome.x)
-                    .max(0.0);
-                let field = ui.text_style_height(&egui::TextStyle::Body) + FIELD_MARGIN.sum().y;
-                let fixed = chrome.y + field.max(ui.spacing().interact_size.y) + SPACE_XS;
-                let placed = anchored(anchor, window, egui::vec2(width + chrome.x, fixed + rows_height));
-                rows_height = rows_height.min(placed.room - fixed).max(ROW_HEIGHT);
-                (width, placed.pivot, placed.at)
-            }
-        };
+        let rows = options.rows.map_or(QUICK_ROWS, |rows| rows as f32);
+        let BoxPlace { width, pivot, at, rows_height } = Self::place(ui, &popup, &frame, options.placement, rows);
         let (mut taken, mut escape) = (None, false);
-        let shown =
-            egui::Area::new(popup.id).order(egui::Order::Foreground).pivot(pivot).fixed_pos(at).show(ui.ctx(), |ui| {
-                // Taken before the field sees them, while keys reach the box.
-                let [up, down, enter, esc] =
-                    [Key::ArrowUp, Key::ArrowDown, Key::Enter, Key::Escape].map(|key| input::take_popup_key(ui, key));
-                self.selected = moved(self.selected, positions, up, down);
-                taken = enter.then(|| Self::taken(self.selected, count, create.is_some())).flatten();
-                escape = esc;
-                frame.show(ui, |ui| {
-                    ui.set_width(width);
-                    let field = ui.add(controls::text_field(&mut self.text).desired_width(width).hint_text(popup.hint));
-                    if focus {
-                        field.request_focus();
-                    }
-                    if field.changed() {
-                        self.selected = 0;
-                    }
-                    ui.add_space(SPACE_XS);
-                    let clicked = popup_scroll(ui, rows_height, |ui| {
-                        let row = list(ui, self.selected, up || down).map(Taken::Row);
-                        let create = create.and_then(|words| {
-                            let lit = self.selected == count;
-                            let response =
-                                nav::quick_row(ui, Some((Icon::Add.into(), Ink::Accent)), words, None, None, lit);
-                            if lit && (up || down) {
-                                response.scroll_to_me(None);
-                            }
-                            response.clicked().then_some(Taken::Create)
-                        });
-                        row.or(create)
+        let area = egui::Area::new(popup.id)
+            .order(egui::Order::Foreground)
+            .pivot(pivot)
+            .fixed_pos(at)
+            .constrain_to(ui.ctx().content_rect().shrink(SPACE_S));
+        let shown = area.show(ui.ctx(), |ui| {
+            // Taken before the field sees them, while keys reach the box.
+            let [up, down, enter, esc] =
+                [Key::ArrowUp, Key::ArrowDown, Key::Enter, Key::Escape].map(|key| input::take_popup_key(ui, key));
+            self.selected = moved(self.selected, positions, up, down);
+            taken = enter.then(|| Self::taken(self.selected, count, create.is_some())).flatten();
+            escape = esc;
+            frame.show(ui, |ui| {
+                ui.set_width(width);
+                let field = ui.add(controls::text_field(&mut self.text).desired_width(width).hint_text(popup.hint));
+                if focus {
+                    field.request_focus();
+                }
+                if select_text {
+                    controls::field::select_chars(ui.ctx(), field.id, 0..self.text.chars().count());
+                }
+                if field.changed() {
+                    self.selected = 0;
+                }
+                ui.add_space(SPACE_XS);
+                let clicked = popup_scroll(ui, rows_height, |ui| {
+                    let row = list(ui, self.selected, up || down).map(Taken::Row);
+                    let create = create.and_then(|words| {
+                        let lit = self.selected == count;
+                        let response =
+                            nav::quick_row(ui, Some((Icon::Add.into(), Ink::Accent)), words, None, None, lit);
+                        if lit && (up || down) {
+                            response.scroll_to_me(None);
+                        }
+                        response.clicked().then_some(Taken::Create)
                     });
-                    if clicked.is_some() {
-                        taken = clicked;
-                    }
+                    row.or(create)
                 });
+                if clicked.is_some() {
+                    taken = clicked;
+                }
+                footer(ui, &self.text);
             });
-        let clicked_outside = ui.input(|input| input.pointer.any_pressed())
+        });
+        let clicked_outside = !options.keep_open_on_click_outside
+            && ui.input(|input| input.pointer.any_pressed())
             && ui.input(|input| input.pointer.interact_pos()).is_some_and(|at| !shown.response.rect.contains(at));
         match taken {
             _ if escape || clicked_outside => QuickPicked::Closed,
             Some(Taken::Row(at)) if at < count => QuickPicked::Chosen(at),
             Some(Taken::Create) => QuickPicked::Create,
             _ => QuickPicked::Open,
+        }
+    }
+
+    /// Where the box for `popup` goes, framed by `frame`, at `placement`, `rows` high at most:
+    /// its width, the point its `pivot` is pinned at and the rows' height.
+    fn place(ui: &Ui, popup: &QuickPopup<'_>, frame: &egui::Frame, placement: QuickPlacement, rows: f32) -> BoxPlace {
+        let rows_height = ROW_HEIGHT * rows;
+        let window = ui.ctx().content_rect();
+        let chrome = frame.total_margin().sum();
+        let fit = |width: f32| width.min(window.width() - 2.0 * SPACE_S - chrome.x).max(0.0);
+        match placement {
+            QuickPlacement::Top => BoxPlace {
+                width: QUICK_WIDTH.min(popup.area.width() - SPACE_XXL).max(QUICK_MIN_WIDTH),
+                pivot: egui::Align2::CENTER_TOP,
+                at: egui::pos2(popup.area.center().x, popup.area.top() + SPACE_S),
+                rows_height,
+            },
+            QuickPlacement::Below(anchor) => {
+                let width = fit(anchor.width().clamp(QUICK_MIN_WIDTH, QUICK_WIDTH));
+                let field = ui.text_style_height(&egui::TextStyle::Body) + FIELD_MARGIN.sum().y;
+                let fixed = chrome.y + field.max(ui.spacing().interact_size.y) + SPACE_XS;
+                let placed = anchored(anchor, window, egui::vec2(width + chrome.x, fixed + rows_height));
+                let rows_height = rows_height.min(placed.room - fixed).max(ROW_HEIGHT);
+                BoxPlace { width, pivot: placed.pivot, at: placed.at, rows_height }
+            }
+            QuickPlacement::At(at) => {
+                BoxPlace { width: fit(QUICK_MIN_WIDTH), pivot: egui::Align2::LEFT_TOP, at, rows_height }
+            }
         }
     }
 

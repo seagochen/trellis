@@ -394,12 +394,7 @@ pub fn tree_row_editing(ui: &mut Ui, row: &TreeRow<'_>, text: &mut String, focus
 /// Choose `text` without its suffix in the field `id`.
 fn select_stem(ui: &Ui, id: egui::Id, text: &str) {
     let stem = text.rfind('.').filter(|at| *at > 0).unwrap_or(text.len());
-    let chars = text[..stem].chars().count();
-    if let Some(mut state) = egui::TextEdit::load_state(ui.ctx(), id) {
-        let range = egui::text::CCursorRange::two(egui::text::CCursor::new(0), egui::text::CCursor::new(chars));
-        state.cursor.set_char_range(Some(range));
-        state.store(ui.ctx(), id);
-    }
+    crate::controls::field::select_chars(ui.ctx(), id, 0..text[..stem].chars().count());
 }
 
 /// A row of quick input's list: an icon in its ink, `text`, `detail` faint after it (a

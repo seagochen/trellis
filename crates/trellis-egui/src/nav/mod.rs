@@ -22,7 +22,7 @@ use egui::{Color32, FontId, Galley, Rect, Ui};
 
 use crate::look::{BADGE_HEIGHT, DisabledStyle, LABEL_SIZE, MIX_INAPPLICABLE, Palette, SPACE_S, SPACE_XS, VEIL_HOVER};
 
-pub use bars::{StatusEmphasis, activity_item, activity_text_item, status_item};
+pub use bars::{StatusEmphasis, activity_item, activity_text_item, status_item, status_spinner};
 pub use menu::{
     MENU_CLOSE, MenuItem, danger_menu_item, menu_heading, menu_item, menu_popup, menu_separator, submenu_item,
 };

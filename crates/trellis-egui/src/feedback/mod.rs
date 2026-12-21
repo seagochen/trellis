@@ -13,7 +13,7 @@ pub mod notifications;
 
 use std::time::Instant;
 
-use egui::{Frame, Rect, RichText, Ui, Vec2};
+use egui::{Color32, Frame, Rect, RichText, Ui, Vec2};
 
 use crate::icons::{Icon, IconImage};
 use crate::look::{
@@ -190,6 +190,9 @@ impl SpinnerSize {
 #[must_use = "a spinner shows nothing until `show` or `paint_at`"]
 pub struct Spinner {
     size: SpinnerSize,
+    /// The ink a Trellis part works out for the ground it draws on (a status bar in the
+    /// accent); `None`: the theme's strong text.
+    ink: Option<Color32>,
 }
 
 impl Spinner {
@@ -200,7 +203,13 @@ impl Spinner {
 
     /// At `size`.
     pub fn size(self, size: SpinnerSize) -> Self {
-        Self { size }
+        Self { size, ..self }
+    }
+
+    /// In `ink`, a state colour the calling part works out for its ground (on the accent);
+    /// the disabled style still comes first.
+    pub(crate) fn ink(self, ink: Color32) -> Self {
+        Self { ink: Some(ink), ..self }
     }
 
     /// In room of its own, its side square, at the cursor; the response is that room's.
@@ -224,7 +233,8 @@ impl Spinner {
 
     /// egui's spinner in this one's ink.
     fn widget(self, ui: &Ui) -> egui::Spinner {
-        let ink = DisabledStyle::of(ui).map_or_else(|| ui.visuals().strong_text_color(), |style| style.icon);
+        let ink = DisabledStyle::of(ui)
+            .map_or_else(|| self.ink.unwrap_or_else(|| ui.visuals().strong_text_color()), |style| style.icon);
         egui::Spinner::new().color(ink)
     }
 }

@@ -13,6 +13,17 @@ pub fn text_field(text: &mut dyn TextBuffer) -> TextEdit<'_> {
     TextEdit::singleline(text).margin(FIELD_MARGIN)
 }
 
+/// Select the chars `chars` (char indices) of the text in the field `id`, kept in its state
+/// for the field to show: the one place a field's text is selected for the person (a quick
+/// pick's prefilled text, a table cell being edited, a name without its suffix).
+pub(crate) fn select_chars(ctx: &egui::Context, id: egui::Id, chars: std::ops::Range<usize>) {
+    let mut state = egui::text_edit::TextEditState::load(ctx, id).unwrap_or_default();
+    let range =
+        egui::text::CCursorRange::two(egui::text::CCursor::new(chars.start), egui::text::CCursor::new(chars.end));
+    state.cursor.set_char_range(Some(range));
+    state.store(ctx, id);
+}
+
 /// A multi-line text field with the look's margin.
 pub fn text_area(text: &mut dyn TextBuffer) -> TextEdit<'_> {
     TextEdit::multiline(text).margin(FIELD_MARGIN)
