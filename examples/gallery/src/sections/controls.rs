@@ -2,12 +2,14 @@
 //! fields, chips (laid out, and painted where no widget is), toggles, sliders, choice lists,
 //! a caption opening its own menu, and the same controls enabled and disabled side by side.
 
-use egui::{Align2, Rect, Sense, Slider, Ui, Vec2};
+use egui::{Align2, Id, Pos2, Rect, Sense, Slider, Ui, Vec2};
+use trellis::chart::RangePicker;
+use trellis::colormap::ValueHistogram;
 use trellis::egui::controls::{self, ButtonVariant, Suggestion};
 use trellis::egui::icons::Icon;
 use trellis::egui::layout;
-use trellis::egui::look::{self as tokens, Ink, Tone};
-use trellis::egui::{nav, words};
+use trellis::egui::look::{self as tokens, Ink, Palette, Tone};
+use trellis::egui::{canvas, nav, shell, words};
 
 use super::{caption, group};
 
@@ -321,7 +323,80 @@ fn disabled(ui: &mut Ui) {
         caption(ui, if on { "enabled" } else { "disabled" });
         ui.add_space(tokens::SPACE_M);
     }
+    ui.columns(2, |columns| {
+        for (ui, on) in columns.iter_mut().zip([true, false]) {
+            layout::enabled(ui, on, |ui| drawn_parts(ui, on));
+            caption(ui, if on { "enabled" } else { "disabled" });
+        }
+    });
 }
+
+/// The parts Trellis draws itself, enabled (`on`) or not: navigation rows, a tree row, a quick
+/// pick's row, an editor tab, the bars' items, the title bar's menu and command centre, a
+/// folding card, an action pill over a picture, a canvas, a range picker and a board. Under
+/// high contrast the disabled ones are in the look's disabled colour, dashed where they have
+/// an edge or a frame and with their words italic; the views keep their content readable.
+fn drawn_parts(ui: &mut Ui, on: bool) {
+    let salt = |name: &str| format!("gallery-{name}-{on}");
+    nav::nav_item(ui, Icon::Files, "Images", false);
+    nav::nav_group(ui, "Project", 3, true);
+    let mut folded = false;
+    nav::section_header(ui, "Outline", None, &mut folded, |_| {});
+    nav::TreeRow::new(Icon::Folder, Ink::Text, "src").twistie(true).show(ui, |_, _| {});
+    nav::quick_row(ui, Some((Icon::File.into(), Ink::Muted)), "main.rs", Some("src"), Some("Ctrl+P"), false);
+    ui.horizontal(|ui| {
+        let tab = nav::EditorTab {
+            name: "main.rs",
+            icon: Icon::FileCode.into(),
+            tint: Ink::Accent,
+            selected: false,
+            pane_chosen: true,
+            dirty: false,
+            conflict: false,
+        };
+        nav::editor_tab(ui, &tab);
+        nav::activity_item(ui, Icon::Search, "Search", None, false);
+        nav::status_item(ui, Some(Icon::Branch.into()), "main", nav::StatusEmphasis::Plain);
+        shell::menu_bar_item(ui, "File");
+        shell::command_centre(ui, Icon::Search, "street-scenes", tokens::shell::COMMAND_CENTRE_MAX_WIDTH / 3.0);
+    });
+    ui.add_space(tokens::SPACE_S);
+    layout::collapsible_card(ui, salt("card"), "Advanced", Some("3 options"), |_| {});
+    ui.add_space(tokens::SPACE_S);
+    ui.horizontal(|ui| {
+        let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width() / 2.0, PICTURE_HEIGHT), Sense::hover());
+        ui.painter().rect_filled(rect, tokens::RADIUS_SMALL, Palette::of(ui).canvas);
+        let action =
+            layout::OverlayBarAction { id: Id::new(salt("pill")), text: "Use", clickable: true, hover_text: None };
+        layout::overlay_action_bar(ui, rect, "Candidate 2 of 4", Some(action));
+        ui.vertical(|ui| {
+            ui.set_height(PICTURE_HEIGHT);
+            let shown = canvas::Canvas::default().show(ui, Vec2::new(4.0, 3.0), canvas::Pan::Primary).view;
+            let sun = shown.rect_to_screen(Rect::from_min_size(Pos2::new(1.5, 1.0), Vec2::splat(1.0)));
+            ui.painter_at(shown.rect).rect_filled(sun, tokens::RADIUS, Palette::of(ui).accent);
+        });
+    });
+    ui.add_space(tokens::SPACE_S);
+    let values: Vec<f64> = (0..200).map(|at| f64::from(at % 50) + f64::from(at / 50)).collect();
+    let mut range = (8.0, 40.0);
+    RangePicker::new(&ValueHistogram::new(&values)).show(ui, salt("range"), &mut range);
+    ui.add_space(tokens::SPACE_S);
+    let columns = [("To do", "Label 40 images"), ("Done", "Train a model")].map(|(title, card)| layout::Column {
+        title: title.to_string(),
+        items: vec![card.to_string()],
+        empty: "Nothing here".to_string(),
+    });
+    super::sized(ui, tokens::KANBAN_MIN_HEIGHT, |ui| {
+        layout::kanban(ui, salt("board"), &columns, |ui, item| {
+            layout::kanban_card(ui, item, true, |ui| {
+                ui.label(item.as_str());
+            });
+        });
+    });
+}
+
+/// How tall the picture under the action pill and the canvas beside it are.
+const PICTURE_HEIGHT: f32 = 96.0;
 
 #[cfg(test)]
 mod tests {
