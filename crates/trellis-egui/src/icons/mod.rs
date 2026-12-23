@@ -83,7 +83,7 @@ icons! {
     Settings => "settings",
     /// A circling arrow: refresh, reload.
     Refresh => "refresh",
-    /// Two arrows circling: synchronise.
+    /// An up arrow beside a down arrow: synchronise.
     Sync => "sync",
     /// Undo.
     Undo => "undo",
