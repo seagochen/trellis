@@ -317,6 +317,79 @@ fn the_caret_stays_in_sight_when_the_keyboard_comes_up() {
     assert_eq!(stage.chosen, index..index);
 }
 
+/// The id of the form's field `index`.
+fn field(index: usize) -> Id {
+    Id::new(("field", index))
+}
+
+/// A form of six fields in a room for two, as a keyboard on the screen leaves it: each field's
+/// place, and what can be seen.
+fn form(ctx: &Context, texts: &mut [String; 6], events: Vec<Event>) -> ([Rect; 6], Rect) {
+    let screen = Rect::from_min_size(Pos2::ZERO, egui::vec2(400.0, 120.0));
+    let input = RawInput { screen_rect: Some(screen), events, ..Default::default() };
+    let mut shown = ([Rect::NOTHING; 6], Rect::NOTHING);
+    let mut output = ctx.run_ui(input, |ui| {
+        egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+            shown.1 = ui.clip_rect();
+            for (index, (text, place)) in texts.iter_mut().zip(&mut shown.0).enumerate() {
+                let edit = TextEdit::singleline(text);
+                *place = show_text(ui, field(index), edit, TextUse::Edited).response.response.rect;
+            }
+        });
+    });
+    output.textures_delta.clear();
+    shown
+}
+
+/// A field reached with Tab while the keyboard is up comes into sight whole, on and back.
+#[test]
+fn a_field_reached_with_tab_comes_into_sight() {
+    let ctx = themed(false);
+    Density::Touch.install(&ctx);
+    let mut texts = std::array::from_fn(|index| format!("text {index}"));
+    form(&ctx, &mut texts, Vec::new());
+    ctx.memory_mut(|memory| memory.request_focus(field(0)));
+    form(&ctx, &mut texts, Vec::new());
+    let onward = [(1, Modifiers::NONE), (2, Modifiers::NONE), (3, Modifiers::NONE), (4, Modifiers::NONE)];
+    let back = [(3, Modifiers::SHIFT), (2, Modifiers::SHIFT), (1, Modifiers::SHIFT), (0, Modifiers::SHIFT)];
+    for (index, modifiers) in onward.into_iter().chain(back) {
+        let key = Event::Key { key: egui::Key::Tab, physical_key: None, pressed: true, repeat: false, modifiers };
+        form(&ctx, &mut texts, vec![key]);
+        for _ in 0..3 {
+            form(&ctx, &mut texts, Vec::new());
+        }
+        assert!(ctx.memory(|memory| memory.has_focus(field(index))), "the focus is on {index}");
+        let (places, sight) = form(&ctx, &mut texts, Vec::new());
+        assert!(sight.expand(0.5).contains_rect(places[index]), "{index}: {:?} in {sight:?}", places[index]);
+    }
+}
+
+/// A text longer than the room stays where it was scrolled to when it is given the focus.
+#[test]
+fn a_long_text_given_the_focus_does_not_move() {
+    let mut stage = Stage::new(Density::Touch);
+    let at = stage.place(0);
+    stage.tap(at);
+    stage.ctx.memory_mut(|memory| memory.surrender_focus(Stage::id()));
+    stage.frame(vec![Event::PointerMoved(at)]);
+    stage.frame(vec![Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: egui::vec2(0.0, -600.0),
+        phase: TouchPhase::Move,
+        modifiers: Modifiers::NONE,
+    }]);
+    for _ in 0..60 {
+        stage.frame(Vec::new());
+    }
+    let scrolled = stage.offset;
+    assert!(scrolled > 100.0, "{scrolled}");
+    stage.ctx.memory_mut(|memory| memory.request_focus(Stage::id()));
+    for _ in 0..4 {
+        stage.frame(Vec::new());
+    }
+    assert_eq!(stage.offset, scrolled);
+}
+
 /// With a pointer the text edit is egui's own: a drag selects.
 #[test]
 fn with_a_pointer_a_drag_selects_as_ever() {
