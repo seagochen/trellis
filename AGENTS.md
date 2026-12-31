@@ -56,6 +56,13 @@ There is only one look: egui's look. Every UI colour and size comes from it.
 - The chart plot area is its own slot, plot. Overriding surface does not affect charts.
 - The help icon's info_ink is within the contract both at rest (Palette::info_resting) and on hover.
 
+### Sizes for touch
+
+- What is pressed takes its height from `look::Density` (`control_height`, `row_height`, `action_size` and so on), never from the pointer's constant. A program laid out for touch installs `Density::Touch` once. No component has a touch variant of its own.
+- With `Density::Pointer`, the default, every size and gesture is what it was before `Density` existed.
+- What shows only under the pointer (a row's actions, a tab's close button) always shows with `Density::Touch`.
+- Every text edit is shown through `controls::show_text` or a `controls::text_field`, so a finger scrolls, selects and opens the menu the same way everywhere.
+
 ### Disabled controls
 
 Disabled means not operable, never unreadable.

@@ -31,6 +31,8 @@ A theme has three dimensions:
 
 A program installs one with `Look { material, contrast }.install(ctx)`; `Look::STANDARD.install(ctx)` is the solid, standard look. `Look::with_system` merges what the system asks for (read with `trellis::winframe::system_look`) and falls back to solid when the window got no material. `Scheme::install` adds a program's colour scheme to every theme: its declared colours, and the palette slots it changes, checked in all six; the gallery's look page shows one and switches a brand's palette on and off.
 
+A program laid out for a tablet installs `Density::Touch.install(ctx)` beside its look: rows, tabs, buttons and fields are then at least 44 points high, what shows only under the pointer is always there, a bar in a narrow window covers the text instead of squeezing it, and text is scrolled, selected, copied and pasted with a finger. Without it (`Density::Pointer`) everything keeps its size.
+
 | Platform | Glass material | System high contrast | System reduce transparency |
 |---|---|---|---|
 | Windows | Mica on Windows 11, else Acrylic (Windows 10 1809 and later) | Read | Read (transparency effects) |

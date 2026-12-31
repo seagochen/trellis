@@ -6,9 +6,8 @@ use egui::{Color32, Frame, ImageSource, InnerResponse, Response, RichText, Sense
 
 use crate::icons::Icon;
 use crate::look::{
-    BANNER_MARGIN, CARD_MARGIN, CARD_RADIUS, DisabledStyle, Edge, FADE_HEIGHT, Fill, ICON_SIZE, ICON_SMALL, Ink,
-    NAV_ROW_HEIGHT, Palette, RADIUS, SMALL_SIZE, SPACE_M, SPACE_S, SPACE_XS, STAT_TILE_MIN_WIDTH, TITLE_SIZE,
-    VEIL_HOVER,
+    BANNER_MARGIN, CARD_MARGIN, CARD_RADIUS, Density, DisabledStyle, Edge, FADE_HEIGHT, Fill, ICON_SIZE, ICON_SMALL,
+    Ink, Palette, RADIUS, SMALL_SIZE, SPACE_M, SPACE_S, SPACE_XS, STAT_TILE_MIN_WIDTH, TITLE_SIZE, VEIL_HOVER,
 };
 
 /// The frame of a card: a surface with a soft border.
@@ -103,7 +102,8 @@ pub fn collapsible_card(
     let id = ui.make_persistent_id(id_salt);
     let mut state = egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, false);
     card(ui, |ui| {
-        let (rect, header) = ui.allocate_exact_size(egui::vec2(ui.available_width(), NAV_ROW_HEIGHT), Sense::click());
+        let (rect, header) =
+            ui.allocate_exact_size(egui::vec2(ui.available_width(), Density::of(ui).nav_row_height()), Sense::click());
         let open = state.is_open();
         header.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::CollapsingHeader, true, open, title));
         if header.hovered() {

@@ -19,6 +19,9 @@ pub const SIDE_BAR_WIDTH: f32 = 280.0;
 pub const SIDE_BAR_MIN_WIDTH: f32 = 170.0;
 /// The strip of the editing area a side bar always leaves when the window narrows.
 pub const EDITOR_MIN_WIDTH: f32 = 80.0;
+/// The least width text is still read and edited in with a finger: a workbench laid out for touch
+/// never leaves the editing area less, a bar covering it instead.
+pub const EDITOR_TOUCH_WIDTH: f32 = 360.0;
 /// A workbench auxiliary bar's width at first (an assistant at the right), and its least.
 pub const AUXILIARY_WIDTH: f32 = 360.0;
 /// See [`AUXILIARY_WIDTH`].

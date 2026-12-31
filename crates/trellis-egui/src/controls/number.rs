@@ -17,7 +17,7 @@ use std::ops::RangeInclusive;
 use egui::emath::Numeric;
 use egui::{Response, Ui, Vec2, Widget};
 
-use crate::look::{CONTROL_HEIGHT, DisabledStyle, FIELD_MARGIN, NUMBER_FIELD_WIDTH};
+use crate::look::{Density, DisabledStyle, FIELD_MARGIN, NUMBER_FIELD_WIDTH};
 
 /// A number field: build it with [`number_field`], add it with `ui.add`.
 #[must_use = "a number field does nothing until added with ui.add"]
@@ -97,9 +97,10 @@ impl<'a> NumberField<'a> {
 impl Widget for NumberField<'_> {
     fn ui(self, ui: &mut Ui) -> Response {
         ui.scope(|ui| {
+            let (height, margin) = (Density::of(ui).control_height(), FIELD_MARGIN);
             let spacing = ui.spacing_mut();
-            spacing.interact_size = Vec2::new(self.width, CONTROL_HEIGHT);
-            spacing.button_padding = Vec2::new(f32::from(FIELD_MARGIN.left), f32::from(FIELD_MARGIN.top));
+            spacing.interact_size = Vec2::new(self.width, height);
+            spacing.button_padding = Vec2::new(f32::from(margin.left), f32::from(margin.top));
             if let Some(style) = DisabledStyle::of(ui) {
                 style.apply_edgeless(ui.visuals_mut());
             }
@@ -131,7 +132,7 @@ mod tests {
             let output = frame_ctx(&ctx, Vec::new(), |ui| {
                 field = ui.add(number_field(&mut value).range(0..=100).suffix(" px")).rect;
             });
-            assert_eq!(field.height(), CONTROL_HEIGHT, "{}", theme.label());
+            assert_eq!(field.height(), crate::look::CONTROL_HEIGHT, "{}", theme.label());
             assert!(field.width() >= NUMBER_FIELD_WIDTH, "{}: {field:?}", theme.label());
             let shapes = crate::testing::shapes(&output.shapes);
             let fill = shapes

@@ -3,8 +3,8 @@
 //! ([`super::combo`]).
 
 use crate::look::{
-    CONTROL_HEIGHT, DisabledStyle, Ink, MENU_MIN_WIDTH, MIX_HOVER, Palette, RADIUS, SLIDER_HEIGHT, SLIDER_TICK,
-    SMALL_SIZE, SPACE_S, SPACE_XS, SPACE_XXS, SUGGESTIONS_HEIGHT, SUGGESTIONS_WIDTH, mix,
+    Density, DisabledStyle, Ink, MENU_MIN_WIDTH, MIX_HOVER, Palette, RADIUS, SLIDER_HEIGHT, SLIDER_TICK, SMALL_SIZE,
+    SPACE_S, SPACE_XS, SPACE_XXS, SUGGESTIONS_HEIGHT, SUGGESTIONS_WIDTH, mix,
 };
 use egui::{ImageSource, Rect, Response, RichText, Sense, Ui};
 
@@ -163,7 +163,7 @@ fn label_lefts(xs: &[f32], widths: &[f32], span: egui::Rangef, chosen: usize) ->
 pub fn toggle(ui: &mut Ui, value: &mut bool, label: &str) -> Response {
     let disabled = DisabledStyle::of(ui);
     ui.scope(|ui| {
-        ui.spacing_mut().interact_size.y = CONTROL_HEIGHT;
+        ui.spacing_mut().interact_size.y = Density::of(ui).control_height();
         let Some(style) = disabled else {
             return ui.add(egui::Checkbox::new(value, label));
         };
@@ -222,7 +222,7 @@ pub fn suggestions(
 ) -> Option<usize> {
     let mut clicked = None;
     let width = SUGGESTIONS_WIDTH.min(ui.max_rect().width().max(MENU_MIN_WIDTH));
-    let room = SUGGESTIONS_HEIGHT + CONTROL_HEIGHT + 2.0 * SPACE_S;
+    let room = SUGGESTIONS_HEIGHT + Density::of(ui).control_height() + 2.0 * SPACE_S;
     let position = egui::pos2(
         anchor.left().min(ui.max_rect().right() - width),
         anchor.bottom().min(ui.max_rect().bottom() - room),
@@ -275,7 +275,7 @@ mod tests {
                 shown
             };
             let (rect, _) = run(Vec::new(), &mut value);
-            assert!(rect.height() <= CONTROL_HEIGHT * 2.0, "{rect:?}");
+            assert!(rect.height() <= crate::look::CONTROL_HEIGHT * 2.0, "{rect:?}");
             let mut changed = false;
             for event in click(egui::pos2(rect.left() + 8.0, rect.center().y)) {
                 changed |= run(vec![event], &mut value).1;
@@ -582,7 +582,7 @@ mod tests {
                 rects[1] = crate::layout::enabled(ui, false, |ui| text_menu_button(ui, "Beta", "Task")).inner.rect;
             });
             for rect in rects {
-                assert!(rect.height() <= CONTROL_HEIGHT, "{}: {rect:?}", theme.label());
+                assert!(rect.height() <= crate::look::CONTROL_HEIGHT, "{}: {rect:?}", theme.label());
             }
             let alpha = crate::testing::shapes(&output.shapes)
                 .into_iter()

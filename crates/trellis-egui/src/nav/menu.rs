@@ -12,7 +12,7 @@ use egui::{Color32, FocusDirection, Id, Key, PopupCloseBehavior, Rect, Response,
 use super::{line, name_line, paint_line};
 use crate::icons::Icon;
 use crate::look::{
-    BODY_SIZE, DisabledStyle, ICON_SIZE, ICON_SMALL, LABEL_SIZE, MENU_TEXT_INSET, Palette, RADIUS, ROW_HEIGHT,
+    BODY_SIZE, Density, DisabledStyle, ICON_SIZE, ICON_SMALL, LABEL_SIZE, MENU_TEXT_INSET, Palette, RADIUS, ROW_HEIGHT,
     SEPARATOR_ROOM, SPACE_M, SPACE_S, SPACE_XL, SPACE_XS,
 };
 
@@ -76,7 +76,7 @@ impl<'a> MenuItem<'a> {
         let ink = menu_ink(ui, &palette, self.danger);
         let keys = (!self.keys.is_empty()).then(|| line(ui, self.keys, BODY_SIZE));
         let keys_width = keys.as_ref().map_or(0.0, |galley| galley.size().x + SPACE_XL);
-        let (rect, response, end) = menu_row(ui, self.text, keys_width, ink, enabled, false);
+        let (rect, response, end) = menu_row(ui, self.text, keys_width, ink, Row { enabled, open: false });
         match self.checked {
             Some(checked) => {
                 response.widget_info(|| {
@@ -128,12 +128,21 @@ fn menu_ink(ui: &Ui, palette: &Palette, danger: bool) -> Color32 {
     }
 }
 
+/// How a menu entry's row is laid out: whether it can be chosen, whether its submenu
+/// is open.
+#[derive(Clone, Copy)]
+struct Row {
+    enabled: bool,
+    open: bool,
+}
+
 /// Lay out a menu entry's row, `text` with `trailing` points kept free at its right, filled
 /// while hovered, focused or `open`, and paint `text` in `ink`; disabled where the look has a
 /// [`DisabledStyle`], ⊘ at its right end. The row's rect and response, and where what the
 /// caller paints at its right (a shortcut, an arrow) ends; the caller paints the rest and
 /// names it.
-fn menu_row(ui: &mut Ui, text: &str, trailing: f32, ink: Color32, enabled: bool, open: bool) -> (Rect, Response, f32) {
+fn menu_row(ui: &mut Ui, text: &str, trailing: f32, ink: Color32, row: Row) -> (Rect, Response, f32) {
+    let Row { enabled, open } = row;
     let palette = Palette::of(ui);
     let disabled = DisabledStyle::of(ui);
     let unavailable = if disabled.is_some() { ICON_SMALL + SPACE_S } else { 0.0 };
@@ -144,7 +153,7 @@ fn menu_row(ui: &mut Ui, text: &str, trailing: f32, ink: Color32, enabled: bool,
     let room = if ui.is_sizing_pass() { 0.0 } else { ui.available_width() };
     let width = (MENU_TEXT_INSET + galley.size().x + trailing + MENU_TRAILING_INSET).max(room);
     let sense = if enabled { Sense::click() } else { Sense::hover() };
-    let (rect, response) = ui.allocate_exact_size(egui::vec2(width, ROW_HEIGHT), sense);
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(width, Density::of(ui).row_height()), sense);
     // Only an actionable row in this popup can claim keyboard entry.
     if enabled && response.enabled() && ui.data_mut(|data| data.remove_temp::<bool>(entry_key(ui))).is_some() {
         response.request_focus();
@@ -174,7 +183,7 @@ pub fn submenu_item<R>(ui: &mut Ui, text: &str, content: impl FnOnce(&mut Ui) ->
     let ink = menu_ink(ui, &palette, false);
     let submenu = SubMenu::id_from_widget_id(ui.next_auto_id());
     let open = enabled && MenuState::from_ui(ui, |state, _| state.open_item == Some(submenu));
-    let (rect, response, end) = menu_row(ui, text, ICON_SIZE + SPACE_XL, ink, enabled, open);
+    let (rect, response, end) = menu_row(ui, text, ICON_SIZE + SPACE_XL, ink, Row { enabled, open });
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, text));
     let at = Rect::from_center_size(egui::pos2(end - ICON_SMALL / 2.0, rect.center().y), Vec2::splat(ICON_SMALL));
     crate::icons::paint_raw(ui.painter(), at, Icon::ChevronRight, ink);

@@ -7,8 +7,8 @@ use super::{badge, badge_width, name_line, name_width, paint_line};
 use crate::feedback::{Spinner, SpinnerSize};
 use crate::icons;
 use crate::look::{
-    ACTIVITY_SIZE, BADGE_HEIGHT, DisabledStyle, HEADLINE_SIZE, ICON_LARGE, ICON_SIZE, Palette, ROW_HEIGHT, SMALL_SIZE,
-    SPACE_S, SPACE_XS, SPACE_XXS, VEIL_BAR,
+    ACTIVITY_SIZE, BADGE_HEIGHT, DisabledStyle, HEADLINE_SIZE, ICON_LARGE, ICON_SIZE, Ink, Palette, ROW_HEIGHT,
+    SMALL_SIZE, SPACE_S, SPACE_XS, SPACE_XXS, VEIL_BAR,
 };
 
 /// What a status bar item stands on.
@@ -100,13 +100,31 @@ pub fn activity_item<'a>(
     badge: Option<usize>,
     active: bool,
 ) -> Response {
-    activity_button(ui, Mark::Icon(icon.into()), label, active, badge)
+    activity_button(ui, (Mark::Icon(icon.into()), None), label, active, badge)
+}
+
+/// An [`activity_item`] whose icon is in an ink of its own, chosen or not: what it stands for is
+/// on whichever view is shown (a connection made, in [`Ink::Accent`]). `label` says so too, never
+/// the colour alone. Disabled where the look has a [`DisabledStyle`], drawn in it.
+pub fn activity_item_inked(ui: &mut Ui, icon: (ImageSource<'_>, Ink), label: &str, active: bool) -> Response {
+    let (icon, ink) = icon;
+    activity_button(ui, (Mark::Icon(icon), Some(ink)), label, active, None)
 }
 
 /// An activity button marked by a short word instead of an icon, with the same hit area and
 /// active mark; disabled, as an [`activity_item`], its word italic.
 pub fn activity_text_item(ui: &mut Ui, mark: &str, label: &str, active: bool) -> Response {
-    activity_button(ui, Mark::Word(mark), label, active, None)
+    activity_button(ui, (Mark::Word(mark), None), label, active, None)
+}
+
+/// The foot of an activity bar: `items` ([`activity_item`]s) kept at the bar's bottom, the
+/// first lowest, for what is no view (the program's settings). Called after the bar's other
+/// buttons, with what is left of the bar; when that is less than a button, the items follow
+/// the others instead of being drawn over them.
+pub fn activity_foot<R>(ui: &mut Ui, items: impl FnOnce(&mut Ui) -> R) -> egui::InnerResponse<R> {
+    let up = ui.available_height() >= ACTIVITY_SIZE;
+    let direction = if up { egui::Layout::bottom_up } else { egui::Layout::top_down };
+    ui.with_layout(direction(egui::Align::Min), items)
 }
 
 /// What marks an activity button.
@@ -115,8 +133,14 @@ enum Mark<'a> {
     Word(&'a str),
 }
 
-/// An activity button's square, mark, active bar and count.
-fn activity_button(ui: &mut Ui, mark: Mark<'_>, label: &str, active: bool, count: Option<usize>) -> Response {
+/// An activity button's square, mark (in an ink of its own or the bar's), active bar and count.
+fn activity_button(
+    ui: &mut Ui,
+    (mark, own): (Mark<'_>, Option<Ink>),
+    label: &str,
+    active: bool,
+    count: Option<usize>,
+) -> Response {
     let palette = Palette::of(ui);
     let disabled = DisabledStyle::of(ui);
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(ACTIVITY_SIZE), Sense::click());
@@ -127,8 +151,10 @@ fn activity_button(ui: &mut Ui, mark: Mark<'_>, label: &str, active: bool, count
             style.paint_outline(ui.painter(), rect, 0.0);
             (style.icon, style.icon)
         }
-        None if lit => (palette.text, palette.accent_ink),
-        None => (palette.text_muted, palette.accent_ink),
+        None => {
+            let ink = own.unwrap_or(if lit { Ink::Text } else { Ink::Muted });
+            (ink.resolve(ui), palette.accent_ink)
+        }
     };
     if active {
         let bar = Rect::from_min_size(rect.left_top(), egui::vec2(SPACE_XXS, rect.height()));

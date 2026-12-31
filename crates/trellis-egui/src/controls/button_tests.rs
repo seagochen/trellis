@@ -1,4 +1,5 @@
 use super::*;
+use crate::look::{CONTROL_HEIGHT, DISMISS_SIZE, ROW_HEIGHT};
 use crate::look::{LINE_WIDTH_HIGH, PRESS_WIDTH_HIGH};
 use crate::testing::{click, frame_ctx, icon, key, pointer, themed, with_icons};
 use egui::{Event, Key, Pos2, Shape, Stroke};

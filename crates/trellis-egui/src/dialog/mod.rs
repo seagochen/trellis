@@ -21,8 +21,8 @@ pub enum Decision {
 }
 
 use crate::look::{
-    CONTROL_HEIGHT, DIALOG_CHROME_HEIGHT, DIALOG_CLEARANCE, DIALOG_FOOTER_ROOM, DIALOG_MEDIUM_WIDTH,
-    DIALOG_NARROW_WIDTH, DIALOG_WIDE_WIDTH, HEADLINE_SIZE, SPACE_M, SPACE_S,
+    DIALOG_CHROME_HEIGHT, DIALOG_CLEARANCE, DIALOG_FOOTER_ROOM, DIALOG_MEDIUM_WIDTH, DIALOG_NARROW_WIDTH,
+    DIALOG_WIDE_WIDTH, Density, HEADLINE_SIZE, SPACE_M, SPACE_S,
 };
 use egui::{Context, Id, Key, Modal, ModalResponse, Response, RichText, Ui};
 
@@ -41,7 +41,7 @@ pub fn modal(ctx: &Context, id: impl Into<Id>) -> Modal {
 /// That button's response.
 pub(crate) fn title_row(ui: &mut Ui, title: RichText) -> Response {
     ui.horizontal(|ui| {
-        let room = (ui.available_width() - CONTROL_HEIGHT - ui.spacing().item_spacing.x).max(0.0);
+        let room = (ui.available_width() - Density::of(ui).control_height() - ui.spacing().item_spacing.x).max(0.0);
         ui.scope(|ui| {
             ui.set_max_width(room);
             ui.set_min_width(room);
@@ -353,6 +353,7 @@ impl Dialog {
         Self::raise(ctx, &modal);
         let width = self.width;
         let title = self.title;
+        let before = ctx.memory(|memory| memory.area_rect(self.id));
         let response = modal.show(ctx, |ui| {
             ui.set_width(width.points().min((ctx.content_rect().width() - DIALOG_CLEARANCE).max(0.0)));
             // The area remembers last frame's size and lays its contents out in it; a body that
@@ -366,6 +367,12 @@ impl Dialog {
             }
             contents(ui)
         });
+        // Its place comes from last frame's size: once that changed (a keyboard took part of the
+        // window), it is not at the middle before the next frame.
+        let sized = |rect: egui::Rect| (rect.size() - response.response.rect.size()).abs().max_elem() > 0.5;
+        if before.is_some_and(sized) {
+            ctx.request_repaint();
+        }
         let keyboard_close = self.keyboard && dismissed(&response);
         let outside_close =
             self.kind.backdrop_closes() && response.backdrop_response.clicked() && !crate::window::clicked_on_bar(ctx);

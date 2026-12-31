@@ -9,7 +9,7 @@ use super::{Canvas, View};
 use crate::controls;
 use crate::icons::Icon;
 use crate::look::{
-    ACTION_SIZE, NAVIGATOR_MAX_HEIGHT, Palette, SECTION_SIZE, SPACE_M, SPACE_S, VIEW_BAR_HEIGHT, ZOOM_PERCENT_WIDTH,
+    Density, NAVIGATOR_MAX_HEIGHT, Palette, SECTION_SIZE, SPACE_M, SPACE_S, VIEW_BAR_HEIGHT, ZOOM_PERCENT_WIDTH,
 };
 use crate::shortcuts::{Mods, Shortcut, chord, keys, keys_text};
 use crate::texture::WHOLE;
@@ -106,7 +106,7 @@ pub fn zoom_buttons(ui: &mut Ui, bar: &ViewBar<'_>, zoom: Option<f32>) -> Option
         let palette = Palette::of(ui);
         let percent = egui::Button::new(RichText::new(format!("{:.0}%", zoom * 100.0)).color(palette.text))
             .frame(false)
-            .min_size(egui::vec2(ZOOM_PERCENT_WIDTH, ACTION_SIZE));
+            .min_size(egui::vec2(ZOOM_PERCENT_WIDTH, Density::of(ui).action_size()));
         if ui.add(percent).on_hover_text(crate::words().text("trellis-view-actual-size")).clicked() {
             asked = Some(ZoomAsk::Actual);
         }
@@ -134,7 +134,7 @@ pub fn view_bar(
         ui.add_space(SPACE_S);
         leading(ui);
         let gap = ui.spacing().item_spacing.x;
-        let width = 3.0 * (ACTION_SIZE + gap) + ZOOM_PERCENT_WIDTH + gap;
+        let width = 3.0 * (Density::of(ui).action_size() + gap) + ZOOM_PERCENT_WIDTH + gap;
         let used = ui.cursor().left() - whole.left();
         ui.add_space(((whole.width() - width) / 2.0 - used).max(0.0));
         if let Some(ask) = zoom_buttons(ui, bar, Some(canvas.zoom())) {

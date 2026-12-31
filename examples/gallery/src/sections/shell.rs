@@ -108,6 +108,9 @@ fn workbench(ui: &mut Ui, state: &mut State) {
                     nav::activity_item(ui, Icon::Files, "Explorer", None, true);
                     nav::activity_item(ui, Icon::Search, "Search", None, false);
                     nav::activity_item(ui, Icon::SourceControl, "Source control", Some(2), false);
+                    let on = (Icon::Remote.into(), Ink::Accent);
+                    nav::activity_item_inked(ui, on, "Remote: connected", false);
+                    nav::activity_foot(ui, |ui| nav::activity_item(ui, Icon::Settings, "Settings", None, false));
                 }
                 Part::Side => side(ui),
                 Part::Auxiliary => {

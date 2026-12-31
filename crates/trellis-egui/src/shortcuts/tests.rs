@@ -54,7 +54,7 @@ fn fired(ctx: &egui::Context, events: Vec<Event>, check: impl Fn(&egui::Ui) -> b
 
 #[test]
 fn keys_are_written_the_way_people_read_them_and_kept_the_same_everywhere() {
-    let command = if cfg!(target_os = "macos") { "⌘" } else { "Ctrl+" };
+    let command = if cfg!(any(target_os = "macos", target_os = "ios")) { "⌘" } else { "Ctrl+" };
     assert_eq!(keys_text(&REDO, said), format!("{command}Y / {command}Shift+Z"));
     assert_eq!(keys_text(&LABEL, said), "1–9");
     assert_eq!(keys_text(&PAN, said), "Space + drag");

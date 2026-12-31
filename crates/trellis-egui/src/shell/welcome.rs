@@ -8,7 +8,7 @@ use egui::{ImageSource, Response, RichText, Ui};
 use crate::look::shell::{
     WELCOME_MAX_WIDTH, WELCOME_SECTION_SIZE, WELCOME_SUBTITLE_SIZE, WELCOME_TITLE_SIZE, WELCOME_TOP_MAX,
 };
-use crate::look::{MENU_MAX_WIDTH, Palette, ROW_HEIGHT, SPACE_M, SPACE_S, SPACE_XL, SPACE_XXL};
+use crate::look::{Density, MENU_MAX_WIDTH, Palette, SPACE_M, SPACE_S, SPACE_XL, SPACE_XXL};
 use crate::{controls, nav};
 
 /// How many entries the recent list shows before its "more": VS Code's five.
@@ -66,8 +66,9 @@ pub fn link<'a>(ui: &mut Ui, icon: impl Into<ImageSource<'a>>, text: &str, hint:
 pub fn recent(ui: &mut Ui, name: &str, place: &str) -> Response {
     let palette = Palette::of(ui);
     let row = egui::Layout::left_to_right(egui::Align::Center);
-    ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), ROW_HEIGHT), row, |ui| {
-        ui.set_min_height(ROW_HEIGHT);
+    let height = Density::of(ui).row_height();
+    ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), height), row, |ui| {
+        ui.set_min_height(height);
         ui.spacing_mut().item_spacing.x = SPACE_M;
         let link = controls::text_link(ui, name);
         ui.add(egui::Label::new(RichText::new(place).color(palette.text_muted)).truncate().selectable(false));

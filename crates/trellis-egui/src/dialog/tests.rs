@@ -178,7 +178,10 @@ fn the_close_button_cancels() {
     run(Vec::new());
     let (frame, _) = run(Vec::new());
     // The close button sits at the title row's right end, inside the frame's margin.
-    let at = pos2(frame.right() - 16.0 - CONTROL_HEIGHT / 2.0, frame.top() + 16.0 + CONTROL_HEIGHT / 2.0);
+    let at = pos2(
+        frame.right() - 16.0 - crate::look::CONTROL_HEIGHT / 2.0,
+        frame.top() + 16.0 + crate::look::CONTROL_HEIGHT / 2.0,
+    );
     let mut cancelled = false;
     for event in click(at) {
         cancelled |= run(vec![event]).1;
@@ -407,4 +410,55 @@ fn a_cancelled_dialog_takes_no_key() {
     frame_ctx(&ctx, vec![key(egui::Key::Enter)], |ui| {
         assert!(!response.take_key(ui.ctx(), egui::Key::Enter));
     });
+}
+
+/// A keyboard over the lower half of the window leaves a form whole above it: its title and
+/// buttons in the window, its lowest field in sight, without waiting for an event.
+#[test]
+fn a_form_over_a_keyboard_that_comes_up_stays_in_what_is_left() {
+    use crate::look::Density;
+    let ctx = themed(true);
+    Density::Touch.install(&ctx);
+    let mut fields = vec![String::new(); 6];
+    let mut shown = (Rect::NOTHING, Rect::NOTHING, Rect::NOTHING);
+    let mut frame = |ctx: &Context, height: f32| {
+        let screen = Rect::from_min_size(egui::Pos2::ZERO, vec2(1180.0, height));
+        let input = egui::RawInput { screen_rect: Some(screen), ..Default::default() };
+        let mut output = ctx.run_ui(input, |ui| {
+            let form = Dialog::new(Id::new("form"), "Title").show(ui.ctx(), |dialog| {
+                let field = dialog.body(|ui| {
+                    let mut last = Rect::NOTHING;
+                    for (index, text) in fields.iter_mut().enumerate() {
+                        let field = crate::controls::text_field(text).id(Id::new(("field", index))).show(ui);
+                        last = field.response.rect.intersect(ui.clip_rect());
+                    }
+                    last
+                });
+                (field, dialog.footer(|ui, _| crate::controls::secondary_button(ui, "Save").rect))
+            });
+            let (field, footer) = form.inner;
+            let whole = ui.ctx().memory(|memory| memory.area_rect(Id::new("form"))).unwrap_or(Rect::NOTHING);
+            shown = (whole, field, footer);
+        });
+        output.textures_delta.clear();
+        let typing = ctx.memory(|memory| memory.focused().is_some());
+        assert_eq!(output.platform_output.ime.is_some(), typing, "the keyboard goes and comes");
+        let again = output.viewport_output.values().any(|viewport| viewport.repaint_delay.is_zero());
+        (shown, again)
+    };
+    for _ in 0..3 {
+        frame(&ctx, 820.0);
+    }
+    ctx.memory_mut(|memory| memory.request_focus(Id::new(("field", 5))));
+    frame(&ctx, 820.0);
+    for height in (340..440).step_by(4).map(|height| height as f32) {
+        frame(&ctx, 820.0);
+        let mut left = 10;
+        while frame(&ctx, height).1 && left > 0 {
+            left -= 1;
+        }
+        let ((whole, field, footer), _) = frame(&ctx, height);
+        assert!(whole.top() >= 0.0 && whole.bottom() <= height, "{height}: {whole:?}");
+        assert!(field.height() >= 43.5 && field.bottom() <= footer.top(), "{height}: {field:?} {footer:?} {whole:?}");
+    }
 }

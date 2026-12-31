@@ -31,6 +31,8 @@ Trellis 是基于 [egui](https://github.com/emilk/egui) 的桌面应用框架：
 
 程序用 `Look { material, contrast }.install(ctx)` 装入主题；`Look::STANDARD.install(ctx)` 即实色、标准对比度。`Look::with_system` 合并系统的设置（用 `trellis::winframe::system_look` 读取），窗口没拿到系统材质时退回实色。`Scheme::install` 把程序的配色 schema 加到每个主题上：它声明的颜色，以及它覆盖的色板槽位，六个主题都经过校验；画廊的 look 页有演示，并可开关一套品牌配色。
 
+面向平板布局的程序，在安装外观时一并调用 `Density::Touch.install(ctx)`：行、标签、按钮和输入框的高度都不低于 44 点，原本只在指针悬停时出现的操作始终显示，窄窗口里侧栏盖住正文区而不是把它挤窄，文字可以用手指滚动、选择、复制和粘贴。不调用时（`Density::Pointer`），所有尺寸保持不变。
+
 | 平台 | 玻璃材质 | 系统高对比 | 系统减少透明度 |
 |---|---|---|---|
 | Windows | Windows 11 用 Mica，否则 Acrylic（Windows 10 1809 起） | 读取 | 读取（透明效果开关） |

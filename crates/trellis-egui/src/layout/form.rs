@@ -19,7 +19,7 @@
 
 use egui::{Align, InnerResponse, Layout, RichText, Ui, Vec2};
 
-use crate::look::{CONTROL_HEIGHT, FORM_LABEL_GAP, FORM_LABEL_WIDTH};
+use crate::look::{Density, FORM_LABEL_GAP, FORM_LABEL_WIDTH};
 
 /// One row of a form: `label` (strong) in the label column, wrapped within it and level with
 /// the first line of the controls, then the controls `content` draws, starting where every
@@ -32,10 +32,10 @@ pub fn form_row<R>(ui: &mut Ui, label: &str, content: impl FnOnce(&mut Ui) -> R)
             ui.spacing_mut().item_spacing.x = FORM_LABEL_GAP;
             let label = ui
                 .allocate_ui_with_layout(
-                    Vec2::new(FORM_LABEL_WIDTH, CONTROL_HEIGHT),
+                    Vec2::new(FORM_LABEL_WIDTH, Density::of(ui).control_height()),
                     Layout::left_to_right(Align::Center),
                     |ui| {
-                        ui.set_min_size(Vec2::new(FORM_LABEL_WIDTH, CONTROL_HEIGHT));
+                        ui.set_min_size(Vec2::new(FORM_LABEL_WIDTH, Density::of(ui).control_height()));
                         ui.add(egui::Label::new(RichText::new(label).strong()).wrap())
                     },
                 )
@@ -102,7 +102,7 @@ mod tests {
                     _ => None,
                 })
                 .collect();
-            let name = labels.iter().find(|rect| rect.left() < start && rect.height() < CONTROL_HEIGHT);
+            let name = labels.iter().find(|rect| rect.left() < start && rect.height() < crate::look::CONTROL_HEIGHT);
             let name = name.expect("the short label");
             assert!(
                 (name.center().y - placed[0].center().y).abs() <= 1.5,
