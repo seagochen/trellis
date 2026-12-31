@@ -18,8 +18,7 @@ use crate::icons::Icon;
 use crate::input;
 use crate::layout::popup_scroll;
 use crate::look::{
-    FIELD_MARGIN, Ink, POPUP_MARGIN, Palette, QUICK_MIN_WIDTH, QUICK_ROWS, QUICK_WIDTH, ROW_HEIGHT, SPACE_S, SPACE_XS,
-    SPACE_XXL,
+    Density, Ink, POPUP_MARGIN, Palette, QUICK_MIN_WIDTH, QUICK_ROWS, QUICK_WIDTH, SPACE_S, SPACE_XS, SPACE_XXL,
 };
 use crate::nav;
 
@@ -326,7 +325,8 @@ impl QuickPick {
     /// Where the box for `popup` goes, framed by `frame`, at `placement`, `rows` high at most:
     /// its width, the point its `pivot` is pinned at and the rows' height.
     fn place(ui: &Ui, popup: &QuickPopup<'_>, frame: &egui::Frame, placement: QuickPlacement, rows: f32) -> BoxPlace {
-        let rows_height = ROW_HEIGHT * rows;
+        let density = Density::of(ui);
+        let rows_height = density.row_height() * rows;
         let window = ui.ctx().content_rect();
         let chrome = frame.total_margin().sum();
         let fit = |width: f32| width.min(window.width() - 2.0 * SPACE_S - chrome.x).max(0.0);
@@ -339,10 +339,10 @@ impl QuickPick {
             },
             QuickPlacement::Below(anchor) => {
                 let width = fit(anchor.width().clamp(QUICK_MIN_WIDTH, QUICK_WIDTH));
-                let field = ui.text_style_height(&egui::TextStyle::Body) + FIELD_MARGIN.sum().y;
+                let field = ui.text_style_height(&egui::TextStyle::Body) + density.field_margin().sum().y;
                 let fixed = chrome.y + field.max(ui.spacing().interact_size.y) + SPACE_XS;
                 let placed = anchored(anchor, window, egui::vec2(width + chrome.x, fixed + rows_height));
-                let rows_height = rows_height.min(placed.room - fixed).max(ROW_HEIGHT);
+                let rows_height = rows_height.min(placed.room - fixed).max(density.row_height());
                 BoxPlace { width, pivot: placed.pivot, at: placed.at, rows_height }
             }
             QuickPlacement::At(at) => {

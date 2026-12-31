@@ -6,7 +6,8 @@
 //!   group headings and separators;
 //! - [`tabs`]: segmented controls, a flow's steps, tab rows with counts, editor tabs;
 //! - [`rows`]: rows one picks from: a side navigation's rows and groups, a part's title, a
-//!   section's foldable header, a tree's rows, quick input's rows and the tool separator;
+//!   section's foldable header, a tree's rows, quick input's rows, rows of two lines and the
+//!   tool separator;
 //! - [`bars`]: the activity bar's buttons and the status bar's items.
 
 pub mod bars;
@@ -22,14 +23,16 @@ use egui::{Color32, FontId, Galley, Rect, Ui};
 
 use crate::look::{BADGE_HEIGHT, DisabledStyle, LABEL_SIZE, MIX_INAPPLICABLE, Palette, SPACE_S, SPACE_XS, VEIL_HOVER};
 
-pub use bars::{StatusEmphasis, activity_item, activity_text_item, status_item, status_spinner};
+pub use bars::{
+    StatusEmphasis, activity_foot, activity_item, activity_item_inked, activity_text_item, status_item, status_spinner,
+};
 pub use menu::{
     MENU_CLOSE, MenuItem, danger_menu_item, menu_heading, menu_item, menu_popup, menu_separator, submenu_item,
 };
 pub use rows::{
-    RowEdit, TREE_ICON_LEFT, TREE_ROW_LEAD, TREE_TWISTIE_LEFT, TreeRow, nav_group, nav_item, part_title, quick_row,
-    row_background, row_fill, section_header, tool_separator, tree_loading_row, tree_name_width, tree_row_editing,
-    tree_row_trailing_room,
+    RowEdit, TREE_ICON_LEFT, TREE_ROW_LEAD, TREE_TWISTIE_LEFT, TreeRow, detail_row, nav_group, nav_item, part_title,
+    quick_row, row_background, row_fill, section_header, tool_separator, tree_loading_row, tree_name_width,
+    tree_row_editing, tree_row_trailing_room,
 };
 pub use tabs::{EditorTab, Segment, TabResponse, editor_tab, segmented, steps, tab, tab_bar};
 

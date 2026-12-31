@@ -7,7 +7,7 @@
 use egui::{Color32, ImageSource, Rect, Response, RichText, Sense, Ui, Vec2};
 
 use crate::icons;
-use crate::look::{DisabledStyle, ICON_SIZE, Palette, ROW_HEIGHT, SPACE_S, SPACE_XXS, focus_ring_for};
+use crate::look::{Density, DisabledStyle, ICON_SIZE, Palette, SPACE_S, SPACE_XXS, focus_ring_for};
 
 /// `text` as a link, as tall as its line: a summary's “Show full content”, a link in a
 /// paragraph (set in the text's size and style the [`RichText`] gives; its colour is the
@@ -18,7 +18,7 @@ pub fn text_link(ui: &mut Ui, text: impl Into<RichText>) -> Response {
 
 /// `icon` then `text` as a link, a row high: a start page's New file, a list's More.
 pub fn icon_link<'a>(ui: &mut Ui, icon: impl Into<ImageSource<'a>>, text: &str) -> Response {
-    paint_link(ui, Some(icon.into()), RichText::new(text), ROW_HEIGHT)
+    paint_link(ui, Some(icon.into()), RichText::new(text), Density::of(ui).row_height())
 }
 
 /// The ink a link is drawn in: the accent's, which egui's fade of a disabled `Ui` alone fades
@@ -126,7 +126,7 @@ mod tests {
                 });
                 assert!(readable, "{}: a disabled link still reads under high contrast", theme.name());
             }
-            assert!((rect.get().height() - ROW_HEIGHT).abs() < 0.5, "an icon link is a row high");
+            assert!((rect.get().height() - crate::look::ROW_HEIGHT).abs() < 0.5, "an icon link is a row high");
             for event in click(rect.get().center()) {
                 run(vec![event]);
             }

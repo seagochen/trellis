@@ -217,7 +217,13 @@ mod tests {
         ("nav_group", |ui| nav::nav_group(ui, "Project", 3, true)),
         ("tab", |ui| nav::tab(ui, "Problems", None, false)),
         ("chosen tab", |ui| nav::tab(ui, "Problems", Some(2), true)),
+        ("detail_row", |ui| {
+            nav::detail_row(ui, (icon(), crate::look::Ink::Muted), "GPU", Some("me@gpu"), false, |_| {})
+        }),
         ("activity_item", |ui| nav::activity_item(ui, icon(), "Explorer", None, false)),
+        ("activity_item_inked", |ui| {
+            nav::activity_item_inked(ui, (icon(), crate::look::Ink::Accent), "Remote: GPU", false)
+        }),
         ("status_item", |ui| nav::status_item(ui, None, "main", nav::StatusEmphasis::Plain)),
         ("menu_item", |ui| nav::menu_item(ui, "Open")),
         ("welcome::link", |ui| welcome::link(ui, icon(), "New file", None)),
@@ -486,6 +492,9 @@ mod tests {
         }),
         ("quick_row", "Go to line", |ui| {
             nav::quick_row(ui, None, "Go to line", None, Some("Ctrl+G"), false);
+        }),
+        ("detail_row", "GPU", |ui| {
+            nav::detail_row(ui, (icon(), crate::look::Ink::Muted), "GPU", Some("me@gpu"), false, |_| {});
         }),
         ("editor_tab", "main.rs", |ui| {
             let tab = nav::EditorTab {

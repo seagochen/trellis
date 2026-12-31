@@ -4,15 +4,19 @@
 //! it leaves the others are the workbench's; what is in each part is the program's
 //! ([`Part`]). The window's title bar, when the program draws it, comes before
 //! ([`super::title_bar::TitleBar`]).
+//!
+//! Laid out for touch ([`Density::Touch`]) in a window too narrow for a bar beside text that can
+//! still be read ([`EDITOR_TOUCH_WIDTH`]), the bar covers the editing area instead of squeezing it
+//! ([`Workbench::covers`]); the program puts it away once something is opened from it.
 
 use egui::{Frame, Id, Ui};
 
 use crate::layout::{Side, Splitter};
 use crate::look::shell::{
-    AUXILIARY_MIN_WIDTH, AUXILIARY_WIDTH, EDITOR_MIN_WIDTH, PANEL_HEIGHT, PANEL_MARGIN, PANEL_MIN_HEIGHT,
-    SIDE_BAR_MIN_WIDTH, SIDE_BAR_WIDTH, STATUS_BAR_HEIGHT,
+    AUXILIARY_MIN_WIDTH, AUXILIARY_WIDTH, EDITOR_MIN_WIDTH, EDITOR_TOUCH_WIDTH, PANEL_HEIGHT, PANEL_MARGIN,
+    PANEL_MIN_HEIGHT, SIDE_BAR_MIN_WIDTH, SIDE_BAR_WIDTH, STATUS_BAR_HEIGHT,
 };
-use crate::look::{ACTIVITY_SIZE, Palette, SPACE_XXS, TAB_HEIGHT};
+use crate::look::{ACTIVITY_SIZE, Density, Palette, SPACE_XXS};
 
 /// A part of the workbench the program fills.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -116,6 +120,21 @@ impl Workbench {
         self
     }
 
+    /// Whether `part`, the side or the auxiliary bar, covers the editing area in `ui` when shown,
+    /// the workbench not drawn yet: laid out for touch, where the bar beside it would leave it
+    /// less than [`EDITOR_TOUCH_WIDTH`]. Then neither the panel nor the editing area is drawn
+    /// while the bar is. Never with a pointer, whose bars are dragged as narrow as wanted.
+    pub fn covers(&self, ui: &Ui, part: Part) -> bool {
+        let width = match (part, self.side) {
+            (Part::Side, Some(SideWidth::Fixed(width))) => width,
+            (Part::Side, _) => SIDE_BAR_WIDTH,
+            (Part::Auxiliary, _) => AUXILIARY_WIDTH,
+            _ => return false,
+        };
+        let activity = if self.activity { ACTIVITY_SIZE } else { 0.0 };
+        Density::of(ui).is_touch() && ui.available_width() - activity - width < EDITOR_TOUCH_WIDTH
+    }
+
     /// The id `part`'s egui panel is kept under: the workbench's id `.with(part)` (the open
     /// panel's; the folded one adds `.with("folded")`, the maximized one `.with("maximized")`).
     pub fn id(&self, part: Part) -> Id {
@@ -123,13 +142,17 @@ impl Workbench {
     }
 
     /// Draw the parts shown in what `ui` has left, in this order: the status bar, the activity
-    /// bar, the side bar, the auxiliary bar, the panel and the editing area; `part` fills each.
+    /// bar, the side bar, the auxiliary bar, the panel and the editing area; `part` fills each. A
+    /// bar that [covers](Self::covers) the editing area is drawn in place of all after the
+    /// activity bar.
     #[expect(
         clippy::disallowed_methods,
         reason = "a Trellis surface: egui's Frame made here in the look's colours and margins"
     )]
     pub fn show(self, ui: &mut Ui, mut part: impl FnMut(&mut Ui, Part)) {
         let palette = Palette::of(ui);
+        let shown = [(Part::Side, self.side.is_some()), (Part::Auxiliary, self.auxiliary)];
+        let covering = shown.into_iter().find(|(part, shown)| *shown && self.covers(ui, *part)).map(|(part, _)| part);
         if let Some(tone) = self.status {
             self.status_ui(ui, tone, &palette, &mut part);
         }
@@ -142,6 +165,15 @@ impl Workbench {
                     part(ui, Part::Activity);
                 },
             );
+        }
+        if let Some(covering) = covering {
+            let margin = if covering == Part::Side { egui::Margin::ZERO } else { PANEL_MARGIN };
+            let frame = Frame::new().fill(palette.surface).inner_margin(margin);
+            egui::CentralPanel::default().frame(frame).show(ui, |ui| {
+                ui.set_clip_rect(ui.clip_rect().intersect(ui.max_rect()));
+                part(ui, covering);
+            });
+            return;
         }
         if let Some(width) = self.side {
             self.side_ui(ui, width, &palette, &mut part);
@@ -190,6 +222,9 @@ impl Workbench {
                 ui.painter().hline(rect.x_range(), rect.top() + 0.5, palette.line(palette.border));
                 ui.horizontal_centered(|ui| {
                     ui.spacing_mut().item_spacing.x = SPACE_XXS;
+                    // A row inside is as high as the bar, laid out for touch too.
+                    let height = ui.available_height();
+                    ui.spacing_mut().interact_size.y = height;
                     part(ui, Part::Status);
                 });
             });
@@ -232,19 +267,20 @@ impl Workbench {
     fn panel_ui(&self, ui: &mut Ui, shape: PanelShape, palette: &Palette, part: &mut impl FnMut(&mut Ui, Part)) {
         let frame = Frame::new().fill(palette.surface).inner_margin(PANEL_MARGIN);
         let id = self.id(Part::Panel);
-        let tallest = ui.available_height() - TAB_HEIGHT;
+        let row = Density::of(ui).title_height();
+        let tallest = ui.available_height() - row;
         match shape {
             PanelShape::Folded => {
                 egui::Panel::bottom(id.with("folded"))
                     .resizable(false)
-                    .exact_size(TAB_HEIGHT)
+                    .exact_size(row)
                     .frame(frame)
                     .show(ui, |ui| part(ui, Part::Panel));
             }
             PanelShape::Maximized => {
                 egui::Panel::bottom(id.with("maximized"))
                     .resizable(false)
-                    .exact_size(tallest.max(TAB_HEIGHT))
+                    .exact_size(tallest.max(row))
                     .frame(frame)
                     .show(ui, |ui| part(ui, Part::Panel));
             }
@@ -262,8 +298,10 @@ impl Workbench {
 }
 
 /// The widths a bar dragged in `ui` may take: from `least` up to what leaves the editing area
-/// [`EDITOR_MIN_WIDTH`] of the room left, `least` giving way in a window too narrow for both.
+/// [`EDITOR_MIN_WIDTH`] of the room left ([`EDITOR_TOUCH_WIDTH`] for touch), `least` giving way in
+/// a window too narrow for both.
 fn dragged_widths(ui: &Ui, least: f32) -> std::ops::RangeInclusive<f32> {
-    let most = (ui.available_width() - EDITOR_MIN_WIDTH).max(0.0);
+    let editor = if Density::of(ui).is_touch() { EDITOR_TOUCH_WIDTH } else { EDITOR_MIN_WIDTH };
+    let most = (ui.available_width() - editor).max(0.0);
     least.min(most)..=most
 }

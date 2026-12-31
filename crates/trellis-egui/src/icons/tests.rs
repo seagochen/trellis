@@ -101,6 +101,18 @@ fn every_icon_keeps_the_rules() {
 }
 
 #[test]
+fn sync_keeps_its_key_and_stays_distinct_from_other_toolbar_actions() {
+    assert_eq!(Icon::Sync.name(), "sync");
+    let svg = std::str::from_utf8(Icon::Sync.svg()).expect("sync.svg is UTF-8");
+    for path in values(svg, "d") {
+        assert!(!path.contains(['a', 'A']), "a circular sync arrow looks like refresh: {path}");
+    }
+    for other in [Icon::Refresh, Icon::Transfer, Icon::Pull, Icon::Push] {
+        assert_ne!(Icon::Sync.svg(), other.svg(), "{other:?}");
+    }
+}
+
+#[test]
 fn the_rules_catch_what_they_forbid() {
     let good = std::str::from_utf8(Icon::Close.svg()).expect("every icon is UTF-8 SVG");
     assert!(problems(good).is_empty());
@@ -197,7 +209,8 @@ fn every_icon_control_has_a_name_and_its_icon_none() {
         crate::look::Look::STANDARD.install(ui.ctx());
         icon_action(ui, Icon::Undo, "Undo");
         crate::layout::enabled(ui, false, |ui| IconAction::new(Icon::Brush, "Brush").tooltip().show(ui));
-        IconAction::new(Icon::Sync, "Sync").counts("↑1").show(ui);
+        let sync = IconAction::new(Icon::Sync, "Sync").counts("3↓ 1↑").show(ui);
+        assert!((sync.rect.width() - crate::controls::counted_action_width(ui, "3↓ 1↑")).abs() < 1.0);
         close_action(ui, "Close");
         more_action(ui, "More");
         dismiss_button(ui, "Dismiss");
@@ -210,6 +223,7 @@ fn every_icon_control_has_a_name_and_its_icon_none() {
     let buttons: Vec<String> =
         harness.query_all_by_role(Role::Button).map(|node| node.accesskit_node().label().unwrap_or_default()).collect();
     assert_eq!(buttons.len(), 11, "{buttons:?}");
+    assert!(buttons.iter().any(|label| label == "Sync 3↓ 1↑"));
     assert!(buttons.iter().all(|label| !label.trim().is_empty()), "{buttons:?}");
     assert_eq!(harness.query_all_by_role(Role::Image).count(), 0, "an icon inside a control is hidden");
 }

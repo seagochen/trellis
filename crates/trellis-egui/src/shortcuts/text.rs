@@ -1,13 +1,13 @@
-//! Shortcuts as people read them (`Ctrl+Y / Ctrl+Shift+Z`, ⌘ on macOS) and as settings keep
+//! Shortcuts as people read them (`Ctrl+Y / Ctrl+Shift+Z`, ⌘ on macOS and iOS) and as settings keep
 //! them (`Ctrl+Shift+Z` on every system).
 
 use egui::Key;
 
 use super::{Chord, Mods, Shortcut, Words, effective, is_modifier};
 
-/// The command key's cap: `⌘` on macOS, else `Ctrl`.
+/// The command key's cap: `⌘` on Apple's systems (macOS, and iOS with a keyboard), else `Ctrl`.
 fn command_cap() -> &'static str {
-    if cfg!(target_os = "macos") { "⌘" } else { "Ctrl" }
+    if cfg!(any(target_os = "macos", target_os = "ios")) { "⌘" } else { "Ctrl" }
 }
 
 /// Every modifier's cap, on any system: what [`chord_caps`] reads before a key.
@@ -125,7 +125,7 @@ pub fn parse_chord(text: &str) -> Option<Chord> {
     Some(Chord { key, mods })
 }
 
-/// A chord as settings keep it, the same on every system (`Ctrl` is ⌘ on macOS), unlike
+/// A chord as settings keep it, the same on every system (`Ctrl` is ⌘ on macOS and iOS), unlike
 /// [`chord_text`].
 pub fn chord_name(chord: &Chord) -> String {
     let key = chord.key.name();

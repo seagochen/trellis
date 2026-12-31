@@ -21,7 +21,7 @@ use egui::{Align2, FontId, ImageSource, Rect, Sense, Ui, Vec2};
 use crate::icons;
 use crate::input;
 use crate::look::{
-    BODY_SIZE, DisabledStyle, ICON_SIZE, Ink, LABEL_SIZE, MENU_MIN_WIDTH, POPUP_MARGIN, Palette, ROW_HEIGHT, SPACE_S,
+    BODY_SIZE, Density, DisabledStyle, ICON_SIZE, Ink, LABEL_SIZE, MENU_MIN_WIDTH, POPUP_MARGIN, Palette, SPACE_S,
     SPACE_XS, SPACE_XXS, TABLE_COLUMN_MAX_WIDTH, TABLE_COLUMN_MIN_WIDTH, TABLE_NUMBER_WIDTH, Tone, VEIL_STRIPE,
 };
 
@@ -329,6 +329,7 @@ pub fn table(
     key_icon: Option<ImageSource<'_>>,
 ) -> Vec<TableAction> {
     let font = FontId::proportional(BODY_SIZE);
+    let row_height = Density::of(ui).row_height();
     state.follow(model);
     state.refresh(model, &font, ui);
     let widths = state.widths.as_ref().map(|(_, widths)| widths.clone()).unwrap_or_default();
@@ -341,10 +342,11 @@ pub fn table(
     let id = ui.make_persistent_id(("trellis-table", id_salt));
     let scrolled =
         egui::ScrollArea::both().id_salt(id).auto_shrink([false, false]).show_viewport(ui, |ui, viewport| {
-            ui.set_min_size(Vec2::new(total_width, ROW_HEIGHT * (rows + 1) as f32));
+            ui.set_min_size(Vec2::new(total_width, row_height * (rows + 1) as f32));
             let grid = Grid {
                 id,
                 origin: ui.min_rect().min,
+                row_height,
                 viewport,
                 widths: &widths,
                 total_width,
@@ -356,8 +358,8 @@ pub fn table(
             let holder = ui.interact(ui.clip_rect(), id.with("keys"), Sense::focusable_noninteractive());
             // Before the rows, so an edit the keys begin has its field placed this frame.
             keys(ui, model, state, &holder);
-            let first = ((viewport.min.y / ROW_HEIGHT).floor() as usize).saturating_sub(1);
-            let last = ((viewport.max.y / ROW_HEIGHT).ceil() as usize).min(rows);
+            let first = ((viewport.min.y / row_height).floor() as usize).saturating_sub(1);
+            let last = ((viewport.max.y / row_height).ceil() as usize).min(rows);
             // The rows in view (the header takes the first row's place).
             for shown in first..last {
                 row_ui(ui, &grid, model, state, shown, &mut actions);
@@ -408,6 +410,8 @@ struct Grid<'a> {
     id: egui::Id,
     /// The table's top left corner.
     origin: egui::Pos2,
+    /// The height of its header and of each row.
+    row_height: f32,
     /// The part of the table in view.
     viewport: Rect,
     widths: &'a [f32],
@@ -437,8 +441,8 @@ fn row_ui(
     actions: &mut Vec<TableAction>,
 ) {
     let row = state.model_row(shown);
-    let top = grid.origin.y + ROW_HEIGHT * (shown + 1) as f32;
-    let row_rect = Rect::from_min_size(egui::pos2(grid.origin.x, top), Vec2::new(grid.total_width, ROW_HEIGHT));
+    let top = grid.origin.y + grid.row_height * (shown + 1) as f32;
+    let row_rect = Rect::from_min_size(egui::pos2(grid.origin.x, top), Vec2::new(grid.total_width, grid.row_height));
     let fill = match model.row_mark(row) {
         RowMark::Added => Some(grid.palette.success_soft),
         RowMark::Removed => Some(grid.palette.danger_soft),
@@ -448,7 +452,7 @@ fn row_ui(
     if let Some(fill) = fill {
         grid.painter.rect_filled(row_rect, 0.0, fill);
     }
-    let number = Rect::from_min_size(row_rect.min, Vec2::new(TABLE_NUMBER_WIDTH, ROW_HEIGHT));
+    let number = Rect::from_min_size(row_rect.min, Vec2::new(TABLE_NUMBER_WIDTH, grid.row_height));
     // Under high contrast an added or removed row says so by a sign, not by its fill alone.
     let sign = match model.row_mark(row) {
         RowMark::Added if grid.palette.is_high_contrast() => "+ ",
@@ -464,7 +468,7 @@ fn row_ui(
     );
     let mut left = grid.origin.x + TABLE_NUMBER_WIDTH;
     for (column, width) in grid.widths.iter().enumerate() {
-        let rect = Rect::from_min_size(egui::pos2(left, top), Vec2::new(*width, ROW_HEIGHT));
+        let rect = Rect::from_min_size(egui::pos2(left, top), Vec2::new(*width, grid.row_height));
         left += width;
         if !ui.is_rect_visible(rect) {
             continue;
@@ -543,9 +547,14 @@ fn edit_ui(
     select_fresh(ui, state, edit_id);
     let Some((_, _, text)) = state.editing.as_mut() else { return };
     let margin = Vec2::new(SPACE_XS, SPACE_XXS);
-    let edit =
-        ui.put(rect.shrink(1.0), egui::TextEdit::singleline(text).id(edit_id).font(grid.font.clone()).margin(margin));
-    edit.request_focus();
+    let edit = ui.put(rect.shrink(1.0), |ui: &mut Ui| {
+        let edit = egui::TextEdit::singleline(&mut *text).font(grid.font.clone()).margin(margin);
+        crate::controls::show_text(ui, edit_id, edit, crate::controls::TextUse::Edited).response.response
+    });
+    if !edit.has_focus() {
+        // Only then: asking for it again ends what an input method is composing.
+        edit.request_focus();
+    }
     let taken = suggestions_ui(ui, (rect, id), &offered, state.suggestion);
     // Taken, so a dialog around the table neither closes nor answers with them.
     let (enter, escape) = (input::take_key(ui, egui::Key::Enter), input::take_key(ui, egui::Key::Escape));
@@ -684,13 +693,13 @@ fn sort_arrow(sort: Option<Sort>, column: usize) -> &'static str {
 fn header_ui(ui: &mut Ui, grid: &Grid<'_>, model: &dyn TableModel, state: &TableState) -> Option<usize> {
     let (painter, palette) = (&grid.painter, grid.palette);
     let top = grid.origin.y + grid.viewport.min.y;
-    let header = Rect::from_min_size(egui::pos2(grid.origin.x, top), Vec2::new(grid.total_width, ROW_HEIGHT));
+    let header = Rect::from_min_size(egui::pos2(grid.origin.x, top), Vec2::new(grid.total_width, grid.row_height));
     painter.rect_filled(header, 0.0, palette.surface);
     painter.hline(header.x_range(), header.bottom(), palette.line(palette.border_strong));
     let mut clicked = None;
     let mut left = grid.origin.x + TABLE_NUMBER_WIDTH;
     for (column, width) in grid.widths.iter().enumerate() {
-        let rect = Rect::from_min_size(egui::pos2(left, top), Vec2::new(*width, ROW_HEIGHT));
+        let rect = Rect::from_min_size(egui::pos2(left, top), Vec2::new(*width, grid.row_height));
         left += width;
         let response = ui.interact(rect, grid.id.with(("title", column)), Sense::click());
         title_ui(ui, grid, model, state, column, rect);

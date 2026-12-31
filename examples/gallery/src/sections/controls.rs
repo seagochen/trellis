@@ -148,6 +148,15 @@ fn tools(ui: &mut Ui) {
         layout::enabled(ui, false, |ui| {
             controls::IconAction::new(Icon::Trash, "IconAction with a tooltip, disabled").tooltip().show(ui)
         });
+        for (icon, label) in [
+            (Icon::Refresh, "Refresh"),
+            (Icon::Sync, "Sync"),
+            (Icon::Transfer, "Transfer"),
+            (Icon::Pull, "Pull"),
+            (Icon::Push, "Push"),
+        ] {
+            controls::icon_action(ui, icon, label).on_hover_text(label);
+        }
         controls::IconAction::new(Icon::Sync, "Sync").counts("3↓ 1↑").show(ui);
         controls::close_action(ui, "Close");
         controls::more_action(ui, "More");

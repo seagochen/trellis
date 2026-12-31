@@ -175,6 +175,15 @@ fn tree(ui: &mut Ui, state: &mut State) {
     nav::quick_row(ui, Some((Icon::File.into(), tint)), "main.rs", Some("src"), None, true);
     nav::quick_row(ui, Some((Icon::Settings.into(), tint)), "Preferences", None, Some("Ctrl+,"), false);
     nav::quick_row(ui, None, "Go to line…", None, Some("Ctrl+G"), false);
+    ui.add_space(tokens::SPACE_S);
+    caption(ui, "Rows of two lines, tall enough for a finger, with an action:");
+    for (name, place, selected) in
+        [("GPU server", "me@gpu.example.org:22", true), ("Lab", "lab.example.org:2222", false)]
+    {
+        nav::detail_row(ui, (Icon::Server.into(), tint), name, Some(place), selected, |ui| {
+            controls::IconAction::new(Icon::More, "More").tooltip().show(ui);
+        });
+    }
 }
 
 /// A menu as its popup shows it: a heading, items with keys, checked, disabled and dangerous,
@@ -217,6 +226,7 @@ fn bars(ui: &mut Ui) {
                             nav::activity_item(ui, Icon::Files, "Explorer", None, true);
                             nav::activity_item(ui, Icon::Search, "Search", None, false);
                             nav::activity_item(ui, Icon::SourceControl, "Source control", Some(3), false);
+                            nav::activity_item_inked(ui, (Icon::Remote.into(), Ink::Accent), "Connected", false);
                             nav::activity_text_item(ui, "Py", "Python", false);
                         }
                         Part::Status => {

@@ -5,9 +5,8 @@
 
 use crate::icons::{self, Icon};
 use crate::look::{
-    ACTION_SIZE, CONTROL_HEIGHT, COUNTED_OVERLAP, COUNTED_PADDING, DISMISS_SIZE, DisabledStyle, ICON_SIZE, ICON_SMALL,
-    MIX_HOVER, MIX_PRESS, MIX_PRESS_STEP, Palette, RADIUS, ROW_HEIGHT, SMALL_SIZE, SPACE_XXS, focus_ring_for, mix,
-    press_from,
+    ACTION_SIZE, COUNTED_OVERLAP, COUNTED_PADDING, Density, DisabledStyle, ICON_SIZE, ICON_SMALL, MIX_HOVER, MIX_PRESS,
+    MIX_PRESS_STEP, Palette, RADIUS, SMALL_SIZE, SPACE_XXS, focus_ring_for, mix, press_from,
 };
 use egui::{Color32, ImageSource, IntoAtoms, Rect, Response, RichText, Sense, Ui, Vec2};
 
@@ -255,7 +254,8 @@ impl<'a> Button<'a> {
 
     /// Add it to `ui`. Its response: clicked when pressed.
     pub fn show(self, ui: &mut Ui) -> Response {
-        let height = if self.compact { ROW_HEIGHT } else { CONTROL_HEIGHT };
+        let density = Density::of(ui);
+        let height = if self.compact { density.row_height() } else { density.control_height() };
         let icon_alone = matches!(self.face, Face::Icon { .. });
         let min_size = self.min_size.unwrap_or(if icon_alone { Vec2::splat(height) } else { Vec2::new(0.0, height) });
         if !self.compact {
@@ -406,7 +406,7 @@ fn compact(ui: &mut Ui, text: &RichText, room: f32, add: impl FnOnce(&mut Ui) ->
     wrap_before(ui, galley.size().x + room + 2.0 * ui.spacing().button_padding.x);
     ui.scope(|ui| {
         // egui holds a button to the controls' height at least: lowered here alone.
-        ui.spacing_mut().interact_size.y = ROW_HEIGHT;
+        ui.spacing_mut().interact_size.y = Density::of(ui).row_height();
         add(ui)
     })
     .inner
@@ -513,7 +513,7 @@ impl<'a> IconAction<'a> {
         let Self { icon, label, selected, counts, tooltip } = self;
         let response = match counts {
             Some(counts) => counted(ui, icon, &label, &counts, selected),
-            None => action(ui, icon, &label, selected, ACTION_SIZE, ICON_SIZE),
+            None => action(ui, icon, &label, selected),
         };
         if tooltip { response.on_hover_text(&label).on_disabled_hover_text(label) } else { response }
     }
@@ -523,12 +523,18 @@ impl<'a> IconAction<'a> {
 /// tool bar. `label` is its accessible name; the caller adds its tooltip. The rest of its
 /// kind are made with [`IconAction`].
 pub fn icon_action<'a>(ui: &mut Ui, icon: impl Into<ImageSource<'a>>, label: &str) -> Response {
-    action(ui, icon.into(), label, false, ACTION_SIZE, ICON_SIZE)
+    action(ui, icon.into(), label, false)
 }
 
-/// A frameless `icon` `mark` square in a button `side` square, filled under the pointer, lit
-/// when `on`, saying `label`.
-fn action(ui: &mut Ui, icon: ImageSource<'_>, label: &str, on: bool, side: f32, mark: f32) -> Response {
+/// A frameless `icon` in a tool button's square, filled under the pointer, lit when `on`,
+/// saying `label`.
+fn action(ui: &mut Ui, icon: ImageSource<'_>, label: &str, on: bool) -> Response {
+    let side = Density::of(ui).action_size();
+    sized_action(ui, icon, label, on, (side, ICON_SIZE))
+}
+
+/// [`action`] in a square of the given side, its icon `mark` square.
+fn sized_action(ui: &mut Ui, icon: ImageSource<'_>, label: &str, on: bool, (side, mark): (f32, f32)) -> Response {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(side), Sense::click());
     let ink = paint_action(ui, rect, &response, label, on);
     icons::paint_raw(ui.painter(), Rect::from_center_size(rect.center(), Vec2::splat(mark)), icon, ink);
@@ -540,20 +546,28 @@ fn counted_text(ui: &Ui, counts: &str, ink: Color32) -> std::sync::Arc<egui::Gal
     ui.painter().layout_no_wrap(counts.to_owned(), egui::FontId::proportional(crate::look::LABEL_SIZE), ink)
 }
 
+/// How far the counts start inside a button `side` square: a point after its icon
+/// ([`COUNTED_OVERLAP`]), whatever the square's own margin.
+fn counted_overlap(side: f32) -> f32 {
+    COUNTED_OVERLAP + (side - ACTION_SIZE) / 2.0
+}
+
 /// The width an [`IconAction`] showing `counts` ([`IconAction::counts`]) takes.
 pub fn counted_action_width(ui: &Ui, counts: &str) -> f32 {
-    ACTION_SIZE - COUNTED_OVERLAP + counted_text(ui, counts, Color32::PLACEHOLDER).size().x + COUNTED_PADDING
+    let side = Density::of(ui).action_size();
+    side - counted_overlap(side) + counted_text(ui, counts, Color32::PLACEHOLDER).size().x + COUNTED_PADDING
 }
 
 /// A frameless `icon` action followed by `counts`, lit when `on`, saying `label` then `counts`.
 fn counted(ui: &mut Ui, icon: ImageSource<'_>, label: &str, counts: &str, on: bool) -> Response {
-    let size = egui::vec2(counted_action_width(ui, counts), ACTION_SIZE);
+    let side = Density::of(ui).action_size();
+    let size = egui::vec2(counted_action_width(ui, counts), side);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     let ink = paint_action(ui, rect, &response, &format!("{label} {counts}"), on);
-    let square = Rect::from_min_size(rect.min, Vec2::splat(ACTION_SIZE));
+    let square = Rect::from_min_size(rect.min, Vec2::splat(side));
     icons::paint_raw(ui.painter(), Rect::from_center_size(square.center(), Vec2::splat(ICON_SIZE)), icon, ink);
     let text = counted_text(ui, counts, ink);
-    let at = egui::pos2(square.right() - COUNTED_OVERLAP, rect.center().y - text.size().y / 2.0);
+    let at = egui::pos2(square.right() - counted_overlap(side), rect.center().y - text.size().y / 2.0);
     ui.painter().with_clip_rect(ui.clip_rect().intersect(rect)).galley(at, text, ink);
     hand(ui, response)
 }
@@ -561,21 +575,22 @@ fn counted(ui: &mut Ui, icon: ImageSource<'_>, label: &str, counts: &str, on: bo
 /// The × that closes a dialog or a panel: an [`icon_action`] showing the cross; `label` is its
 /// accessible name and tooltip.
 pub fn close_action(ui: &mut Ui, label: &str) -> Response {
-    action(ui, Icon::Close.source(), label, false, ACTION_SIZE, ICON_SIZE).on_hover_text(label)
+    action(ui, Icon::Close.source(), label, false).on_hover_text(label)
 }
 
 /// The ⋯ that opens a thing's menu (a card's, a row's): an [`icon_action`] showing three
 /// dots; `label` names what it opens (accessible name and tooltip). Open the menu with
 /// [`crate::nav::menu_popup`].
 pub fn more_action(ui: &mut Ui, label: &str) -> Response {
-    action(ui, Icon::More.source(), label, false, ACTION_SIZE, ICON_SIZE).on_hover_text(label)
+    action(ui, Icon::More.source(), label, false).on_hover_text(label)
 }
 
 /// The × that dismisses a notice or removes a row's thing: small, frameless, filled under the
 /// pointer; `hint` says what it does (tooltip and accessible name). Its response: clicked
 /// when dismissed.
 pub fn dismiss_button(ui: &mut Ui, hint: &str) -> Response {
-    action(ui, Icon::Close.source(), hint, false, DISMISS_SIZE, ICON_SMALL).on_hover_text(hint)
+    sized_action(ui, Icon::Close.source(), hint, false, (Density::of(ui).dismiss_size(), ICON_SMALL))
+        .on_hover_text(hint)
 }
 
 #[cfg(test)]

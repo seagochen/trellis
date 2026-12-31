@@ -5,7 +5,7 @@ use egui::{Color32, CornerRadius, FontFamily, FontId, Shadow, Stroke, TextStyle,
 
 use super::colour::opaque;
 use super::tokens::*;
-use super::{Look, Palette, focus};
+use super::{Density, Look, Palette, focus};
 
 impl Look {
     /// Install both themes' styles in this look, and keep it in `ctx` for [`Palette::of`] and
@@ -16,9 +16,13 @@ impl Look {
     pub fn install(self, ctx: &egui::Context) {
         let look = self.effective();
         ctx.data_mut(|data| data.insert_temp(look_id(), look));
+        let density = Density::of_ctx(ctx);
         for (theme, dark) in [(egui::Theme::Light, false), (egui::Theme::Dark, true)] {
             let palette = Palette::in_ctx(ctx, dark);
-            ctx.style_mut_of(theme, |style| apply(style, &palette));
+            ctx.style_mut_of(theme, |style| {
+                apply(style, &palette);
+                density.apply(&mut style.spacing);
+            });
         }
         ctx.add_plugin(focus::FocusRing::default());
     }
@@ -59,7 +63,7 @@ pub fn apply(style: &mut egui::Style, palette: &Palette) {
 fn apply_spacing(spacing: &mut egui::style::Spacing) {
     spacing.item_spacing = Vec2::new(SPACE_S, SPACE_S - SPACE_XXS);
     spacing.button_padding = Vec2::new(SPACE_M, SPACE_XS);
-    spacing.interact_size = Vec2::new(ROW_HEIGHT + SPACE_M, CONTROL_HEIGHT);
+    Density::Pointer.apply(spacing);
     spacing.window_margin = WINDOW_MARGIN;
     spacing.menu_margin = POPUP_MARGIN;
     spacing.indent = FOLD_LEAD;

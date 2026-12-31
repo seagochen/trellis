@@ -12,7 +12,9 @@ use crate::look::{Palette, RADIUS_SMALL, SPACE_M, SPACE_S, SPACE_XS};
 /// What the host presented and what is known of it: `host` as people write it (the port
 /// only when not 22), whether its key `changed`, the keys recorded for it and the one
 /// presented (`(type, fingerprint)`), the known-hosts file it is written to, whether a
-/// terminal's `ssh` reads that file too, and the last error, if any.
+/// terminal's `ssh` reads that file too, and the last error, if any. `known_hosts` is empty where
+/// people have no files and no terminal of their own, a tablet: the app then says that it remembers
+/// the key, and names no file.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct HostKeyFacts {
     pub host: String,
@@ -73,9 +75,12 @@ pub fn body(ui: &mut Ui, facts: &HostKeyFacts) -> Response {
         let paragraph = |ui: &mut Ui, text: String, colour| {
             ui.add(egui::Label::new(RichText::new(text).color(colour)).wrap());
         };
+        let on_device = facts.known_hosts.is_empty();
+        let either = |device, desktop| say(if on_device { device } else { desktop }, &[]);
         ui.add_space(SPACE_S);
         if facts.changed {
-            paragraph(ui, say("trellis-hostkey-changed-warning", &[]), colours.text);
+            let warning = either("trellis-hostkey-changed-warning-device", "trellis-hostkey-changed-warning");
+            paragraph(ui, warning, colours.text);
             ui.add_space(SPACE_M);
             for (recorded_type, recorded) in &facts.recorded {
                 let label = say("trellis-hostkey-recorded", &[("key_type", key_name(recorded_type).into())]);
@@ -86,15 +91,15 @@ pub fn body(ui: &mut Ui, facts: &HostKeyFacts) -> Response {
             ui.add_space(SPACE_M);
             paragraph(ui, say("trellis-hostkey-changed-steps", &[]), colours.text_muted);
         } else {
-            paragraph(ui, say("trellis-hostkey-unknown", &[]), colours.text);
+            paragraph(ui, either("trellis-hostkey-unknown-device", "trellis-hostkey-unknown"), colours.text);
             ui.add_space(SPACE_M);
             let label = say("trellis-hostkey-fingerprint", &[("key_type", key_name(key_type).into())]);
             fingerprint_row(ui, &colours, &label, fingerprint);
             ui.add_space(SPACE_M);
-            let hint = if facts.shared_with_terminal {
-                "trellis-hostkey-trust-hint"
-            } else {
-                "trellis-hostkey-trust-hint-app"
+            let hint = match facts.shared_with_terminal {
+                _ if on_device => "trellis-hostkey-trust-hint-device",
+                true => "trellis-hostkey-trust-hint",
+                false => "trellis-hostkey-trust-hint-app",
             };
             let text = say(hint, &[("known_hosts", facts.known_hosts.clone().into())]);
             ui.add(egui::Label::new(RichText::new(text).small().color(colours.text_muted)).wrap());
@@ -195,6 +200,24 @@ mod tests {
             } else {
                 assert!(at("SHA256:old").is_none(), "{shown:?}");
                 assert!(shown.iter().any(|text| text.contains("~/.ssh/known_hosts")), "{shown:?}");
+            }
+        }
+    }
+    /// Where people have no files, none is named, for a first key and for one that changed.
+    #[test]
+    fn a_device_without_files_names_none() {
+        let ctx = egui::Context::default();
+        for language in trellis_i18n::LANGUAGES {
+            trellis_i18n::set_thread_language(Some(language));
+            for changed in [false, true] {
+                let facts = HostKeyFacts { known_hosts: String::new(), shared_with_terminal: false, ..facts(changed) };
+                let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+                    body(ui, &facts);
+                });
+                output.textures_delta.clear();
+                let shown = texts(&output.shapes).join("\n");
+                let named = ["known_hosts", "ssh ", "trellis-"].iter().any(|word| shown.contains(word));
+                assert!(!named, "{language}: {shown}");
             }
         }
     }

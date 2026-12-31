@@ -12,7 +12,7 @@ use crate::look::shell::{
     COMMAND_CENTRE_MAX_WIDTH, EDITOR_MIN_WIDTH, MENU_BAR_MENU_WIDTH, PANEL_HEIGHT, SIDE_BAR_MIN_WIDTH, SIDE_BAR_WIDTH,
     STATUS_BAR_HEIGHT, TITLE_BAR_HEIGHT, WELCOME_MAX_WIDTH, WINDOW_BUTTON_WIDTH,
 };
-use crate::look::{ACTIVITY_SIZE, ROW_HEIGHT, SPACE_S, TAB_HEIGHT};
+use crate::look::{ACTIVITY_SIZE, Density, ROW_HEIGHT, SPACE_S, TAB_HEIGHT};
 use crate::testing::icon;
 use crate::testing::{click, frame_ctx, key, screen, themed};
 
@@ -258,6 +258,69 @@ fn the_command_centre_s_quick_pick_takes_what_is_typed() {
 /// high contrast).
 fn near(actual: f32, expected: f32) {
     assert!((actual - expected).abs() <= crate::look::LINE_WIDTH_HIGH, "{actual} is not {expected}");
+}
+
+/// Laid out for touch, a bar that would leave the text too narrow covers the editing area and the
+/// panel; in a wider window it is beside them, and a pointer's workbench never changes.
+#[test]
+fn a_bar_too_wide_for_a_touch_window_covers_the_text_instead_of_squeezing_it() {
+    use crate::look::shell::{AUXILIARY_WIDTH, EDITOR_TOUCH_WIDTH, SIDE_BAR_WIDTH};
+    for (density, width, covered) in [
+        (Density::Touch, 1180.0, false),
+        (Density::Touch, 744.0, false),
+        (Density::Touch, 590.0, true),
+        (Density::Touch, 320.0, true),
+        (Density::Pointer, 320.0, false),
+    ] {
+        let ctx = themed(false);
+        density.install(&ctx);
+        let size = egui::vec2(width, 600.0);
+        let bench = Workbench::new("touch").activity_bar().side_bar(SideWidth::Dragged).panel(PanelShape::Open);
+        workbench_frame(&ctx, size, &bench);
+        let parts = workbench_frame(&ctx, size, &bench);
+        assert_eq!(parts.contains_key(&Part::Editor), !covered, "{density:?} {width}");
+        assert_eq!(parts.contains_key(&Part::Panel), !covered);
+        let side = parts[&Part::Side];
+        if covered {
+            assert_eq!((side.left(), side.right()), (crate::look::ACTIVITY_SIZE, width));
+        } else if density.is_touch() {
+            assert!(parts[&Part::Editor].width() >= EDITOR_TOUCH_WIDTH - 2.0, "{width}: {parts:?}");
+        }
+        crate::testing::frame_ctx(&ctx, Vec::new(), |ui| {
+            for (part, least) in [(Part::Side, SIDE_BAR_WIDTH), (Part::Auxiliary, AUXILIARY_WIDTH)] {
+                let just = least + crate::look::ACTIVITY_SIZE + EDITOR_TOUCH_WIDTH;
+                ui.set_max_width(just);
+                assert!(!bench.covers(ui, part));
+                ui.set_max_width(just - 1.0);
+                assert_eq!(bench.covers(ui, part), density.is_touch());
+                ui.set_max_width(1000.0);
+            }
+            assert!(!bench.covers(ui, Part::Editor));
+        });
+        // Without the bar the text has the window.
+        let bench = Workbench::new("touch").activity_bar().panel(PanelShape::Open);
+        assert!(workbench_frame(&ctx, size, &bench).contains_key(&Part::Editor));
+    }
+}
+
+/// The status bar keeps its height laid out for touch, and so do the rows in it.
+#[test]
+fn a_touch_status_bar_s_items_are_as_high_as_the_bar() {
+    let ctx = themed(false);
+    Density::Touch.install(&ctx);
+    let mut item = Rect::NOTHING;
+    for _ in 0..2 {
+        frame_ctx(&ctx, Vec::new(), |ui| {
+            Workbench::new("touch").status_bar(StatusTone::Plain).show(ui, |ui, part| {
+                if part == Part::Status {
+                    ui.horizontal(|ui| {
+                        item = crate::nav::status_item(ui, None, "Ln 1", crate::nav::StatusEmphasis::Plain).rect;
+                    });
+                }
+            });
+        });
+    }
+    assert!(item.height() <= STATUS_BAR_HEIGHT && item.bottom() <= screen().bottom(), "{item:?}");
 }
 
 /// What each part of a workbench was given this frame.

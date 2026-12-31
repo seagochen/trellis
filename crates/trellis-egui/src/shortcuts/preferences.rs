@@ -13,7 +13,7 @@ use super::{
 use crate::controls::{Button, ButtonVariant};
 use crate::feedback::error_text;
 use crate::look::{
-    CONTROL_HEIGHT, Palette, SHORTCUT_ACTION_MIN_WIDTH, SHORTCUT_KEYS_WIDTH, SHORTCUT_RESET_WIDTH, SPACE_S, SPACE_XS,
+    Density, Palette, SHORTCUT_ACTION_MIN_WIDTH, SHORTCUT_KEYS_WIDTH, SHORTCUT_RESET_WIDTH, SPACE_S, SPACE_XS,
 };
 
 /// Changing keys: the shortcut waiting for its new key, and why the last one was refused.
@@ -199,7 +199,7 @@ fn row_ui(
     ui.horizontal(|ui| {
         // Both columns a control high at least, centred on the row: one line for all.
         let layout = egui::Layout::left_to_right(egui::Align::Center).with_main_wrap(true);
-        ui.allocate_ui_with_layout(egui::vec2(SHORTCUT_KEYS_WIDTH, CONTROL_HEIGHT), layout, |ui| {
+        ui.allocate_ui_with_layout(egui::vec2(SHORTCUT_KEYS_WIDTH, Density::of(ui).control_height()), layout, |ui| {
             ui.set_width(SHORTCUT_KEYS_WIDTH);
             if !rebindable(shortcut) {
                 keycaps(ui, &keys_text(shortcut, words));
@@ -218,7 +218,7 @@ fn row_ui(
             }
         });
         let width = (ui.available_width() - SHORTCUT_RESET_WIDTH).max(SHORTCUT_ACTION_MIN_WIDTH);
-        ui.allocate_ui_with_layout(egui::vec2(width, CONTROL_HEIGHT), layout, |ui| {
+        ui.allocate_ui_with_layout(egui::vec2(width, Density::of(ui).control_height()), layout, |ui| {
             ui.set_width(width);
             ui.add(egui::Label::new(words(shortcut.action)).wrap());
         });

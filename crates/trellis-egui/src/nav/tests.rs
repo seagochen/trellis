@@ -8,8 +8,8 @@ use egui_kittest::kittest::Queryable;
 use super::menu::MENU_TRAILING_INSET;
 use super::*;
 use crate::look::{
-    ACTIVITY_SIZE, CONTROL_HEIGHT, DARK, DISABLED_EDGE_WIDTH, Ink, LIGHT, MENU_TEXT_INSET, NAV_ROW_HEIGHT, ROW_HEIGHT,
-    SPACE_XS, TAB_HEIGHT, TAB_MIN_WIDTH, Tone,
+    ACTIVITY_SIZE, CONTROL_HEIGHT, DARK, DETAIL_ROW_HEIGHT, DISABLED_EDGE_WIDTH, Density, Ink, LIGHT, MENU_TEXT_INSET,
+    NAV_ROW_HEIGHT, ROW_HEIGHT, SPACE_XS, TAB_HEIGHT, TAB_MIN_WIDTH, TOUCH_SIZE, Tone,
 };
 use crate::testing::{click, frame_ctx, key, themed, with_icons};
 use crate::testing::{fills, icon};
@@ -1358,4 +1358,123 @@ fn a_status_spinner_takes_the_ink_of_the_bar_it_is_in() {
     frame_ctx(&ctx, Vec::new(), |ui| {
         assert!(!status_spinner(ui, StatusEmphasis::Plain).sense.senses_click());
     });
+}
+
+/// The foot's items stay at the activity bar's bottom, the first lowest, clear of the views
+/// above them; in a bar with no room left they follow the views.
+#[test]
+fn an_activity_bar_s_foot_stays_at_its_bottom_and_covers_nothing() {
+    for height in [400.0, 2.0 * ACTIVITY_SIZE + 10.0] {
+        let ctx = themed(false);
+        let mut rects = Vec::new();
+        frame_ctx(&ctx, Vec::new(), |ui| {
+            let bar = Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(ACTIVITY_SIZE, height));
+            ui.scope_builder(egui::UiBuilder::new().max_rect(bar), |ui| {
+                ui.spacing_mut().item_spacing = egui::Vec2::ZERO;
+                rects.push(activity_item(ui, icon(), "Explorer", None, true).rect);
+                rects.push(activity_item(ui, icon(), "Search", None, false).rect);
+                rects.push(activity_foot(ui, |ui| activity_item(ui, icon(), "Settings", None, false)).inner.rect);
+            });
+        });
+        let (views, foot) = (rects[1], rects[2]);
+        assert!(foot.top() >= views.bottom(), "{height}: over the views");
+        assert_eq!((foot.left(), foot.width()), (views.left(), ACTIVITY_SIZE));
+        if height > 3.0 * ACTIVITY_SIZE {
+            assert_eq!(foot.bottom(), height);
+        }
+    }
+}
+
+/// Where the look is laid out for touch, rows and entries are tall enough for a finger in every theme, the texts
+/// clear of the trailing control however long, and each clicked on its own.
+#[test]
+fn rows_and_entries_for_touch_are_tall_and_keep_their_parts_apart() {
+    for theme in crate::look::Theme::ALL {
+        let ctx = crate::testing::in_theme(theme);
+        Density::Touch.install(&ctx);
+        let mut rects = [Rect::NOTHING; 3];
+        let mut clicks = [0; 3];
+        let mut scene = |ui: &mut Ui| {
+            ui.set_width(170.0);
+            let mut more = None;
+            let row =
+                detail_row(ui, (icon(), Ink::Muted), &"name ".repeat(20), Some(&"where ".repeat(20)), false, |ui| {
+                    more = Some(crate::controls::IconAction::new(icon(), "More").show(ui));
+                });
+            let entry = MenuItem::new("Preferences").show(ui);
+            for (at, response) in [Some(row), more, Some(entry)].into_iter().flatten().enumerate() {
+                rects[at] = response.rect;
+                clicks[at] += usize::from(response.clicked());
+            }
+        };
+        let output = frame_ctx(&ctx, Vec::new(), &mut scene);
+        for (text, rect) in painted_text(&output).into_iter().filter(|(text, _)| text != "Preferences") {
+            assert!(rect.right() <= 170.0 - TOUCH_SIZE, "{text} {rect:?}");
+        }
+        frame_ctx(&ctx, Vec::new(), &mut scene);
+        for x in [30.0, 150.0] {
+            for event in click(egui::pos2(x, DETAIL_ROW_HEIGHT / 2.0)) {
+                frame_ctx(&ctx, vec![event], &mut scene);
+            }
+        }
+        assert_eq!(clicks, [1, 1, 0], "{}", theme.name());
+        assert_eq!(rects[0].height(), DETAIL_ROW_HEIGHT);
+        assert_eq!(rects[1].size(), egui::Vec2::splat(TOUCH_SIZE));
+        assert_eq!(rects[2].height(), TOUCH_SIZE);
+    }
+}
+
+/// With a finger, a row's and a section's actions and a tab's close button are there before
+/// anything is over them; with a pointer they wait for it, as ever.
+#[test]
+fn what_a_pointer_shows_on_hover_is_always_there_for_a_finger() {
+    for (density, shown) in [(Density::Pointer, false), (Density::Touch, true)] {
+        let ctx = crate::testing::themed(false);
+        density.install(&ctx);
+        crate::testing::with_icons(&ctx);
+        let mut seen = [false; 2];
+        let mut closed = false;
+        let mut tab_rect = Rect::NOTHING;
+        let mut scene = |ui: &mut Ui| {
+            section_header(ui, "Changes", None, &mut false, |_| seen[0] = true);
+            TreeRow::new(icon(), Ink::Text, "a.rs").show(ui, |_, over| seen[1] = over);
+            let drawn = EditorTab {
+                name: "a.rs",
+                icon: icon(),
+                tint: Ink::Text,
+                selected: false,
+                pane_chosen: true,
+                dirty: false,
+                conflict: false,
+            };
+            let answered = editor_tab(ui, &drawn);
+            tab_rect = answered.response.rect;
+            closed |= answered.close;
+        };
+        frame_ctx(&ctx, Vec::new(), &mut scene);
+        assert_eq!(tab_rect.height(), if shown { TOUCH_SIZE } else { TAB_HEIGHT });
+        assert_eq!(seen, [shown; 2], "{density:?}");
+    }
+}
+
+/// An activity on by itself keeps its ink whether its view is chosen or not, and is told from the
+/// chosen one by the bar at its left.
+#[test]
+fn an_inked_activity_keeps_its_ink_chosen_or_not() {
+    let shapes = |ink: Option<Ink>, active: bool| {
+        let ctx = themed(false);
+        let output = frame_ctx(&ctx, Vec::new(), |ui| {
+            match ink {
+                Some(ink) => activity_item_inked(ui, (icon(), ink), "Remote", active),
+                None => activity_item(ui, icon(), "Remote", None, active),
+            };
+        });
+        format!("{:?}", output.shapes)
+    };
+    for active in [false, true] {
+        let plain = if active { Ink::Text } else { Ink::Muted };
+        assert_eq!(shapes(Some(plain), active), shapes(None, active), "the bar's own inks");
+        assert_ne!(shapes(Some(Ink::Accent), active), shapes(None, active));
+    }
+    assert_ne!(shapes(Some(Ink::Accent), true), shapes(Some(Ink::Accent), false), "the chosen one is marked");
 }

@@ -7,8 +7,8 @@ use super::{badge, badge_width, faint, hover_fill, name_line, paint_line};
 use crate::icons;
 use crate::icons::Icon;
 use crate::look::{
-    BODY_SIZE, CARD_RADIUS, CONTROL_HEIGHT, DISMISS_SIZE, DisabledStyle, ICON_SIZE, ICON_SMALL, Ink, Palette, RADIUS,
-    SEGMENT_MIN_WIDTH, SPACE_M, SPACE_S, SPACE_XS, SPACE_XXS, STEP_MIN_WIDTH, TAB_HEIGHT, TAB_MIN_WIDTH, VEIL_CLOSE,
+    BODY_SIZE, CARD_RADIUS, Density, DisabledStyle, ICON_SIZE, ICON_SMALL, Ink, Palette, RADIUS, SEGMENT_MIN_WIDTH,
+    SPACE_M, SPACE_S, SPACE_XS, SPACE_XXS, STEP_MIN_WIDTH, TAB_MIN_WIDTH, VEIL_CLOSE,
 };
 
 /// One segment of a [`segmented`] control: a value, what it is called and, when it cannot be
@@ -110,7 +110,7 @@ fn segment(ui: &mut Ui, palette: &Palette, label: &str, selected: bool, alone: b
         .fill(fill)
         .stroke(stroke)
         .corner_radius(RADIUS)
-        .min_size(Vec2::new(SEGMENT_MIN_WIDTH, CONTROL_HEIGHT - SPACE_XS));
+        .min_size(Vec2::new(SEGMENT_MIN_WIDTH, Density::of(ui).control_height() - SPACE_XS));
     let response = ui.add(button);
     if let Some(style) = dashed {
         style.paint_outline(ui.painter(), response.rect, f32::from(RADIUS));
@@ -184,7 +184,7 @@ pub fn steps<T: Copy + PartialEq>(ui: &mut Ui, current: T, steps: &[(T, impl AsR
                 .inner_margin(egui::Margin::symmetric(SPACE_M as i8, 0))
                 .show(ui, |ui| {
                     ui.add_sized(
-                        Vec2::new(inner_width, CONTROL_HEIGHT - SPACE_XS),
+                        Vec2::new(inner_width, Density::of(ui).control_height() - SPACE_XS),
                         egui::Label::new(segment_text(&palette, label.as_ref(), selected, faint(*step)))
                             .selectable(false)
                             .truncate(),
@@ -258,7 +258,7 @@ pub fn tab(ui: &mut Ui, label: &str, count: Option<usize>, selected: bool) -> Re
     let count = count.filter(|count| *count > 0);
     let badge_room = count.map_or(0.0, |count| badge_width(ui, count) + SPACE_XS);
     let width = SPACE_M + galley.size().x + badge_room + SPACE_M;
-    let (rect, response) = ui.allocate_exact_size(egui::vec2(width, CONTROL_HEIGHT), Sense::click());
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(width, Density::of(ui).control_height()), Sense::click());
     response.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Button, true, selected, label));
     if selected {
         ui.painter().rect_filled(rect, RADIUS, palette.accent_soft);
@@ -336,20 +336,21 @@ pub struct TabResponse {
 }
 
 /// An editor tab, a tab strip's height: its icon and name, then a close button that shows
-/// while the tab is shown or under the pointer, or a dot when it has changes not saved; the
+/// while the tab is shown or under the pointer (always where it is tapped), or a dot when it has changes not saved; the
 /// tab shown has the page's colour and a line along its top (the accent's while its pane is
 /// chosen). Disabled, it neither shows its close button under the pointer nor closes; where
 /// the look has a [`DisabledStyle`] it is drawn in it with a dashed underline, its name italic.
 pub fn editor_tab(ui: &mut Ui, tab: &EditorTab<'_>) -> TabResponse {
     let palette = Palette::of(ui);
+    let density = Density::of(ui);
     let disabled = DisabledStyle::of(ui);
     let ink = disabled.map_or_else(|| editor_tab_ink(&palette, tab), |style| style.text);
     let galley = name_line(ui, tab.name, BODY_SIZE);
     let conflict_mark = conflict_mark(&palette, tab);
     let mark_width = if conflict_mark.is_some() { SPACE_XS + ICON_SMALL } else { 0.0 };
     let name_width = galley.size().x + mark_width;
-    let width = (SPACE_M + ICON_SIZE + SPACE_S + name_width + SPACE_XS + CONTROL_HEIGHT).max(TAB_MIN_WIDTH);
-    let (rect, response) = ui.allocate_exact_size(egui::vec2(width, TAB_HEIGHT), Sense::click());
+    let width = (SPACE_M + ICON_SIZE + SPACE_S + name_width + SPACE_XS + density.control_height()).max(TAB_MIN_WIDTH);
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(width, density.title_height()), Sense::click());
     paint_editor_tab_ground(ui, rect, tab, response.hovered());
     if let Some(style) = disabled {
         // Above the line under the tabs, apart from it.
@@ -365,10 +366,11 @@ pub fn editor_tab(ui: &mut Ui, tab: &EditorTab<'_>) -> TabResponse {
         icons::paint_raw(ui.painter(), Rect::from_center_size(at, Vec2::splat(ICON_SMALL)), mark, ink);
     }
     let close_rect = Rect::from_center_size(
-        egui::pos2(rect.right() - CONTROL_HEIGHT / 2.0, rect.center().y),
-        Vec2::splat(DISMISS_SIZE),
+        egui::pos2(rect.right() - density.control_height() / 2.0, rect.center().y),
+        Vec2::splat(density.dismiss_size()),
     );
-    let over_tab = ui.is_enabled() && ui.rect_contains_pointer(rect);
+    // A finger is never over a tab before it presses it: every tab shows its button.
+    let over_tab = ui.is_enabled() && (density.is_touch() || ui.rect_contains_pointer(rect));
     let close = ui.interact(close_rect, response.id.with("close"), Sense::click());
     if close.hovered() {
         ui.painter().rect_filled(close_rect, RADIUS, palette.veil(VEIL_CLOSE));

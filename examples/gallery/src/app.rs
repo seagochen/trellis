@@ -6,7 +6,7 @@ use egui::{ScrollArea, Ui};
 use trellis::egui::data::{self, QuickAnswer, QuickPick, QuickPopup};
 use trellis::egui::icons::{self, Icon};
 use trellis::egui::layout;
-use trellis::egui::look::{self as tokens, Contrast, Ink, Look, Material, Palette, SystemLook, Theme};
+use trellis::egui::look::{self as tokens, Contrast, Density, Ink, Look, Material, Palette, SystemLook, Theme};
 use trellis::egui::nav::{self, MenuItem, StatusEmphasis};
 use trellis::egui::shell::{self, Part, SideWidth, Slot, StatusTone, TitleBar, Workbench, title_bar};
 use trellis::egui::text::Shorten;
@@ -210,6 +210,11 @@ impl Gallery {
                 if MenuItem::new(name).checked(self.look.contrast == contrast).show(ui).clicked() {
                     self.look.contrast = contrast;
                 }
+            }
+            nav::menu_separator(ui);
+            let touch = Density::of(ui).is_touch();
+            if MenuItem::new("Sizes for touch").checked(touch).show(ui).clicked() {
+                if touch { Density::Pointer } else { Density::Touch }.install(&ctx);
             }
             nav::menu_separator(ui);
             // The system's high contrast and less transparency over the choice above, as

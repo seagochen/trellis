@@ -6,7 +6,7 @@ use egui::{ImageSource, Rect, Response, Sense, Ui, Vec2};
 
 use crate::icons;
 use crate::look::{
-    DisabledStyle, ICON_SIZE, Ink, Palette, RADIUS, ROW_HEIGHT, SMALL_SIZE, SPACE_XL, SPACE_XS, VEIL_FIELD,
+    Density, DisabledStyle, ICON_SIZE, Ink, Palette, RADIUS, SMALL_SIZE, SPACE_XL, SPACE_XS, VEIL_FIELD,
 };
 use crate::text::elided_job;
 
@@ -17,7 +17,7 @@ use crate::text::elided_job;
 pub fn command_centre<'a>(ui: &mut Ui, icon: impl Into<ImageSource<'a>>, text: &str, width: f32) -> Response {
     let palette = Palette::of(ui);
     let disabled = DisabledStyle::of(ui);
-    let (rect, response) = ui.allocate_exact_size(egui::vec2(width, ROW_HEIGHT), Sense::click());
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(width, Density::of(ui).row_height()), Sense::click());
     let fill = if response.hovered() { palette.veil(VEIL_FIELD) } else { palette.page };
     ui.painter().rect_filled(rect, RADIUS, fill);
     let (icon_ink, ink) = match disabled {

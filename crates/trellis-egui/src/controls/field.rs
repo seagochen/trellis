@@ -2,15 +2,103 @@
 //! a search box, a help icon, and path fields whose file picker is the program's.
 //! The words a program shows are its own; the few Trellis says are in `locales/`.
 
-use crate::look::{FIELD_MARGIN, ICON_SIZE, INFO_BOX, Palette, RADIUS, SEARCH_MARGIN, SPACE_XXS};
+use crate::look::{Density, ICON_SIZE, INFO_BOX, Palette, RADIUS, SPACE_XXS};
 use egui::{ImageSource, Response, RichText, TextBuffer, TextEdit, Ui, Vec2};
 
 use super::button::{Button, ButtonVariant};
+use super::touch_text::{TextUse, show_text};
 use crate::icons::Icon;
 
+/// A text field in the look, made by [`text_field`], [`text_area`] or [`search_field`]: egui's
+/// text edit with the margin the look's [`Density`] gives it, answering a finger where the look
+/// is laid out for touch ([`show_text`]). Set up as egui's, then added with `ui.add`.
+#[must_use = "a text field shows nothing until added with ui.add"]
+pub struct TextField<'t> {
+    edit: TextEdit<'t>,
+    search: bool,
+    id: Option<egui::Id>,
+    used: TextUse,
+}
+
+impl<'t> TextField<'t> {
+    fn new(edit: TextEdit<'t>, search: bool) -> Self {
+        Self { edit, search, id: None, used: TextUse::Edited }
+    }
+
+    /// The same field, its text edit set up further as `set` says.
+    fn with(self, set: impl FnOnce(TextEdit<'t>) -> TextEdit<'t>) -> Self {
+        Self { edit: set(self.edit), ..self }
+    }
+
+    /// What it says while empty.
+    pub fn hint_text(self, hint: impl egui::IntoAtoms<'static>) -> Self {
+        self.with(|edit| edit.hint_text(hint))
+    }
+
+    /// How wide it is, as far as there is room; `f32::INFINITY` for all of it.
+    pub fn desired_width(self, width: f32) -> Self {
+        self.with(|edit| edit.desired_width(width))
+    }
+
+    /// How many lines high it is at least.
+    pub fn desired_rows(self, rows: usize) -> Self {
+        self.with(|edit| edit.desired_rows(rows))
+    }
+
+    /// Around it `frame` instead of the look's: none where the program draws one of its own.
+    pub fn frame(self, frame: egui::Frame) -> Self {
+        self.with(|edit| edit.frame(frame))
+    }
+
+    /// In `font` instead of the body text's.
+    pub fn font(self, font: impl Into<egui::FontSelection>) -> Self {
+        self.with(|edit| edit.font(font))
+    }
+
+    /// At most `limit` chars.
+    pub fn char_limit(self, limit: usize) -> Self {
+        self.with(|edit| edit.char_limit(limit))
+    }
+
+    /// What ends a line (in a field of one line: what takes the keyboard from it).
+    pub fn return_key(self, key: impl Into<Option<egui::KeyboardShortcut>>) -> Self {
+        self.with(|edit| edit.return_key(key))
+    }
+
+    /// Its id, for a program that gives it the keyboard; without one, its place in the `Ui`.
+    pub fn id(self, id: impl Into<egui::Id>) -> Self {
+        Self { id: Some(id.into()), ..self }
+    }
+
+    /// Its text shown as dots: a password.
+    pub fn password(self, password: bool) -> Self {
+        let used = if password { TextUse::Secret } else { TextUse::Edited };
+        Self { used, ..self.with(|edit| edit.password(password)) }
+    }
+
+    /// Show it, and what egui says of the text shown.
+    pub fn show(self, ui: &mut Ui) -> egui::text_edit::TextEditOutput {
+        let density = Density::of(ui);
+        let margin = if self.search { density.search_margin() } else { density.field_margin() };
+        let id = self.id.unwrap_or_else(|| {
+            // As egui numbers a text edit given no id.
+            let id = ui.next_auto_id();
+            ui.skip_ahead_auto_ids(1);
+            id
+        });
+        show_text(ui, id, self.edit.margin(margin), self.used)
+    }
+}
+
+impl egui::Widget for TextField<'_> {
+    fn ui(self, ui: &mut Ui) -> Response {
+        self.show(ui).response.response
+    }
+}
+
 /// A single-line text field with the look's margin.
-pub fn text_field(text: &mut dyn TextBuffer) -> TextEdit<'_> {
-    TextEdit::singleline(text).margin(FIELD_MARGIN)
+pub fn text_field(text: &mut dyn TextBuffer) -> TextField<'_> {
+    TextField::new(TextEdit::singleline(text), false)
 }
 
 /// Select the chars `chars` (char indices) of the text in the field `id`, kept in its state
@@ -25,13 +113,13 @@ pub(crate) fn select_chars(ctx: &egui::Context, id: egui::Id, chars: std::ops::R
 }
 
 /// A multi-line text field with the look's margin.
-pub fn text_area(text: &mut dyn TextBuffer) -> TextEdit<'_> {
-    TextEdit::multiline(text).margin(FIELD_MARGIN)
+pub fn text_area(text: &mut dyn TextBuffer) -> TextField<'_> {
+    TextField::new(TextEdit::multiline(text), false)
 }
 
 /// A search box `width` wide saying `hint` while empty.
-pub fn search_field(text: &mut dyn TextBuffer, hint: impl Into<egui::WidgetText>, width: f32) -> TextEdit<'_> {
-    TextEdit::singleline(text).margin(SEARCH_MARGIN).hint_text(hint).desired_width(width)
+pub fn search_field(text: &mut dyn TextBuffer, hint: impl Into<egui::WidgetText>, width: f32) -> TextField<'_> {
+    TextField::new(TextEdit::singleline(text), true).hint_text(hint.into()).desired_width(width)
 }
 
 /// A form field's label: strong, a red `*` when it must be filled.

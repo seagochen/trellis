@@ -145,6 +145,9 @@ pub const ROW_HEIGHT: f32 = 24.0;
 /// Side of a square tool button showing only an icon (`icon_action`), and the height of a
 /// compact button over a canvas or in a bar.
 pub const ACTION_SIZE: f32 = ROW_HEIGHT;
+/// The least side of what a finger presses: a row, a tab, a button or a field of a program laid
+/// out for touch ([`Density::Touch`](super::Density::Touch)).
+pub const TOUCH_SIZE: f32 = 44.0;
 /// Side of the small × that dismisses a notice or removes a row's thing.
 pub const DISMISS_SIZE: f32 = 22.0;
 /// The height of a slider's row: egui sizes the handle from it (a fifth each side of the centre).
@@ -174,6 +177,9 @@ pub const OVERLAY_SIZE: f32 = 12.0;
 pub const FIELD_MARGIN: Margin = Margin::symmetric(8, 5);
 /// A search box's.
 pub const SEARCH_MARGIN: Margin = Margin::symmetric(12, 6);
+/// Any text field's where fields are tapped ([`Density::Touch`](super::Density::Touch)): with a
+/// line of body text, [`TOUCH_SIZE`] tall.
+pub const FIELD_MARGIN_TOUCH: Margin = Margin::symmetric(12, 14);
 /// The inner margin of a strip across a page or dialog: an error, a job.
 pub const BANNER_MARGIN: Margin = Margin::symmetric(12, 8);
 /// The padding around a tag's caption: a chip, a key cap.
@@ -231,6 +237,8 @@ pub const SUGGESTIONS_HEIGHT: f32 = 180.0;
 
 /// A tall row of a side navigation (an icon and a page's name).
 pub const NAV_ROW_HEIGHT: f32 = SPACE_XXL;
+/// The height of a row of two lines (a name over where it is), tall enough for a finger.
+pub const DETAIL_ROW_HEIGHT: f32 = ACTIVITY_SIZE;
 /// How far a tree's level is set in past its parent's.
 pub const TREE_INDENT: f32 = SPACE_S;
 /// The room a tree row whose trailing controls can give way keeps for its name before them.
