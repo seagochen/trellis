@@ -1,7 +1,7 @@
 //! The system's fonts installed in an egui context: what
 //! `trellis_fonts::resolve` finds, the system's interface and code fonts before egui's when
 //! the program asks for them, then the CJK fonts, each moved onto its family's baseline and
-//! placed before egui's symbol font. Only files that read as fonts are installed (the rule
+//! placed before egui's symbol font; egui's code font comes last, for what no other draws. Only files that read as fonts are installed (the rule
 //! of [`trellis_fonts::first_readable`]): a broken file, the program's named font too, is
 //! passed over for the next, and egui's own fonts draw where none is left, so a bad file
 //! never stops the first frame.
@@ -15,6 +15,10 @@ use trellis_fonts::{Choice, Resolved, baseline_shift, line_metrics, resolve};
 /// egui's last fallback, a symbol font that also draws `（` `）` `！` `？` heavier than the
 /// CJK text around them: CJK fonts go before it.
 pub const ICON_FONT: &str = "emoji-icon-font";
+
+/// egui's code font, which draws what its interface fonts have no glyph for, the arrows
+/// `←` `↑` `→` `↓` among them: the interface's last fallback, after [`ICON_FONT`].
+const CODE_FONT: &str = "Hack";
 
 /// The fonts for `choice` ([`definitions`]), installed in `ctx` unless the same choice is
 /// there already (its language, named font, general list and system text; a context keeps
@@ -45,8 +49,8 @@ fn choice_key(choice: &Choice<'_>) -> u64 {
 }
 
 /// The fonts for `choice`: the system's interface and code fonts first when it asks for
-/// them, then the CJK ones on each family's baseline, then egui's; the first CJK font used,
-/// when one was found. Each font is one [`resolve`] gives, so it reads as a
+/// them, then the CJK ones on each family's baseline, then egui's, its code font last in the
+/// interface's too; the first CJK font used, when one was found. Each font is one [`resolve`] gives, so it reads as a
 /// font; what comes back when one does not is as for [`install`].
 pub fn definitions(choice: &Choice<'_>) -> (egui::FontDefinitions, Option<PathBuf>) {
     with(egui::FontDefinitions::default(), &resolve(choice))
@@ -65,6 +69,12 @@ fn with(mut fonts: egui::FontDefinitions, resolved: &Resolved) -> (egui::FontDef
     }
     for cjk in &resolved.cjk {
         add_cjk(&mut fonts, cjk.name, cjk.font.bytes, cjk.index);
+    }
+    if fonts.font_data.contains_key(CODE_FONT) {
+        let names = fonts.families.entry(egui::FontFamily::Proportional).or_default();
+        if !names.iter().any(|name| name == CODE_FONT) {
+            names.push(CODE_FONT.into());
+        }
     }
     let first = resolved.cjk.first().map(|cjk| cjk.font.path.clone());
     (fonts, first)
@@ -147,6 +157,25 @@ mod tests {
         assert_eq!(install(&ctx, &choice(Some(named), &[])), Some(named.to_path_buf()), "the named font");
         assert_eq!(install(&ctx, &choice(None, &["general.ttf"])), Some(PathBuf::from("general.ttf")), "the list");
         assert_eq!(install(&ctx, &choice(None, &[])), None, "back to none");
+    }
+
+    /// Without any font of the system's, the arrows are drawn all the same, and by egui's code font
+    /// only what no other font has.
+    #[test]
+    fn arrows_are_drawn_without_a_cjk_font() {
+        let (fonts, cjk) = definitions(&choice(None, &[]));
+        assert_eq!(cjk, None);
+        let own = &egui::FontDefinitions::default().families[&egui::FontFamily::Proportional];
+        let names = &fonts.families[&egui::FontFamily::Proportional];
+        assert_eq!(names.split_last(), Some((&CODE_FONT.to_string(), own.as_slice())));
+        let ctx = egui::Context::default();
+        ctx.set_fonts(fonts);
+        ctx.run_ui(egui::RawInput::default(), |_| {}).textures_delta.clear();
+        // The code's text has them from that font first; `has_glyph` does not say so of its glyphs
+        // there, since the sign for a missing one is its own too.
+        for arrow in ['←', '↑', '→', '↓'] {
+            assert!(ctx.fonts_mut(|fonts| fonts.has_glyph(&egui::FontId::proportional(14.0), arrow)), "{arrow}");
+        }
     }
 
     #[test]

@@ -110,6 +110,8 @@ struct Touched {
     length: usize,
     /// The height of what is in sight: a keyboard coming up takes from it.
     sight: f32,
+    /// It had the focus.
+    focused: bool,
     /// An input method is composing.
     composing: bool,
 }
@@ -124,6 +126,7 @@ impl Default for Touched {
             selected: (0, 0),
             length: 0,
             sight: f32::INFINITY,
+            focused: false,
             composing: false,
         }
     }
@@ -324,18 +327,28 @@ impl Touched {
     }
 
     /// When a keyboard comes up over the text, what is typed at stays in sight: a field whole, of
-    /// a longer text the caret.
+    /// a longer text the caret. A field given the focus while the keyboard is up (by Tab, or by the
+    /// program) comes into sight too; a longer text stays where it was scrolled to.
     fn keep_in_sight(&mut self, ui: &Ui, output: &TextEditOutput) {
         let clip = ui.clip_rect();
         let raised = clip.height() < self.sight - 0.5;
         self.sight = clip.height();
         let focused = ui.memory(|memory| memory.has_focus(output.response.response.id));
-        if let Some(range) = output.state.cursor.range(&output.galley).filter(|_| raised && focused) {
-            let mut typed = caret_rect(output, range.primary.index.0).expand(SPACE_XS);
-            let field = output.response.response.rect;
-            if field.height() <= clip.height() {
-                typed = Rect::from_x_y_ranges(typed.x_range(), field.y_range());
-            }
+        let entered = !std::mem::replace(&mut self.focused, focused) && focused;
+        let field = output.response.response.rect;
+        let whole = field.height() <= clip.height();
+        if !focused || !(raised || entered && whole) {
+            return;
+        }
+        // One reached by Tab has no caret yet.
+        let caret = output.state.cursor.range(&output.galley);
+        let caret = caret.map(|range| caret_rect(output, range.primary.index.0).expand(SPACE_XS));
+        let typed = match caret {
+            Some(caret) if whole => Some(Rect::from_x_y_ranges(caret.x_range(), field.y_range())),
+            None if whole => Some(field),
+            caret => caret,
+        };
+        if let Some(typed) = typed {
             let none = egui::style::ScrollAnimation::none();
             ui.scroll_to_rect_animation(typed, None, none);
             ui.ctx().request_repaint();
