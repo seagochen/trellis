@@ -45,7 +45,7 @@ The macOS paths are verified in a macOS virtual machine, not yet on Mac hardware
 
 ```toml
 [dependencies]
-trellis = { git = "https://github.com/seagochen/trellis", tag = "v0.0.2", features = ["egui", "i18n"] }
+trellis = { git = "https://github.com/seagochen/trellis", tag = "v0.0.3", features = ["egui", "i18n"] }
 ```
 
 A program's own colours, declared in `colours.toml` beside its code and drawn by name:
